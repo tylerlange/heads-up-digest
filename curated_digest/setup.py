@@ -116,9 +116,10 @@ def _env_values(path: Path) -> dict:
     return vals
 
 
-def _check_env(r: Report, name: str, override: str, keys: tuple, why: str):
+def _check_env(r: Report, name: str, override: str, keys: tuple, why: str,
+               file_only: bool = False):
     path = config.env_file(name, override)
-    if all(os.environ.get(k) for k in keys):
+    if not file_only and all(os.environ.get(k) for k in keys):
         return
     if not path.exists():
         r.errors.append(f"{path} is missing ({why}). Run `bin/curated-digest init`, "
@@ -171,6 +172,11 @@ def check() -> Report:
     if any(t.model.startswith("gemini:") for t in tasks):
         _check_env(r, "gemini.env", "CURATED_DIGEST_GEMINI_KEY_FILE",
                    ("GEMINI_API_KEY",), "Gemini provider")
+    if any(t.model.startswith("anthropic:") for t in tasks):
+        # File only: the provider ignores a process ANTHROPIC_API_KEY (D42), so
+        # the env shortcut _check_env honours for other keys must not apply.
+        _check_env(r, "anthropic.env", "CURATED_DIGEST_ANTHROPIC_KEY_FILE",
+                   ("ANTHROPIC_API_KEY",), "Anthropic provider", file_only=True)
     if any(t.model.startswith("claude:") for t in tasks) and not shutil.which("claude"):
         r.errors.append("a task uses a claude: model but the `claude` CLI is not on PATH.")
     wd = config.env_file("curated-digest.env", "CURATED_DIGEST_ENV")

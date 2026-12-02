@@ -22,7 +22,7 @@ renderer must not touch sources.
 | Curate | relevance + ranking | summarization, grouping, cross-source synthesis |
 | Render | Telegram digest | styled HTML daily edition, email |
 | Deliver | Telegram | file sync to a reading device, ntfy, email |
-| Model provider | local Claude (`claude -p`) | Gemini, other APIs, local models |
+| Model provider | local Claude (`claude -p`) | Gemini, Anthropic API, other APIs, local models |
 
 A styled print/e-reader edition and the Telegram digest are **two renderers over the
 same curated content**, not two projects. This is the load-bearing architectural claim.
