@@ -23,13 +23,27 @@ KEY_FILE = config.env_file("gemini.env", "CURATED_DIGEST_GEMINI_KEY_FILE")
 
 # R43/R44: the spend ceiling needs a number to compare against, and Gemini
 # reports tokens rather than dollars. USD per million tokens (input, output).
+# Paid Standard list prices from aistudio.google.com/docs/pricing (checked
+# 2026-12-02); where an intro price applies the post-2027-01-01 list price is
+# used, because under-reading here makes the ceiling permissive.
 # These drift — they are a ceiling input, not an invoice. An unknown model
 # falls back to the most expensive entry so a pricing change cannot make the
 # ceiling silently permissive.
 PRICING = {
-    "gemini-3.7-flash": (0.15, 0.60),
-    "gemini-3.6-flash": (0.30, 1.20),
-    "gemini-3.5-flash": (0.30, 1.20),
+    "gemini-4-carbon": (4.00, 20.00),
+    "gemini-4-argon": (4.00, 20.00),
+    "gemini-4-neon": (3.00, 15.00),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-3.8-flash": (1.50, 7.50),
+    # Not on the pricing page, so this is an assumption: priced the same as the
+    # neighbouring 3.6 and 3.8 flash rather than guessed lower.
+    "gemini-3.7-flash": (1.50, 7.50),
+    "gemini-3.6-flash": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    # Matching is startswith in dict order, so a lite model must come before
+    # the plain model it is a prefix extension of, or it is billed at the
+    # wrong rate.
+    "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
 }
@@ -123,6 +137,15 @@ class GeminiProvider:
             # would spend all three retries and mark a perfectly healthy task
             # stuck. H14 still catches it if it never clears — 24h of yielding
             # becomes `stuck` and asks for a human.
+            #
+            # 402 is the same shape of problem: a billing failure is the
+            # account's, not the task's, and retrying the task three times
+            # fixes nothing while the next dispatch tick would resubmit it
+            # forever. Yield as "billing" so it never burns a retry; health
+            # reports it (D38), and H14 turns it stuck after 24h.
+            if e.code == 402:
+                raise RateLimited(f"gemini {e.code}: {detail}", "billing",
+                                  int(time.time() + 6 * 3600)) from e
             if e.code in (429, 500, 502, 503, 504):
                 wait = 3600 if e.code == 429 else 600
                 raise RateLimited(f"gemini {e.code}: {detail}", "provider_quota",

@@ -42,6 +42,33 @@ def _interval_seconds(schedule: str) -> int:
     return p["seconds"] if p["kind"] == "every" else 86400
 
 
+def _stuck_tasks(conn) -> list[dict]:
+    """Tasks whose newest unit is stuck. Only the newest: an older stuck unit
+    that a later run superseded is history, not a current fault. Without this
+    a stuck task was silent until stale_tasks fired after 3x its interval
+    (D38)."""
+    rows = conn.execute(
+        """SELECT u.job_id, u.attempts, u.last_error FROM units u
+           WHERE u.job_id LIKE 'task:%' AND u.status='stuck'
+             AND u.rowid = (SELECT u2.rowid FROM units u2
+                            WHERE u2.job_id=u.job_id
+                            ORDER BY u2.created_at DESC, u2.rowid DESC LIMIT 1)
+           ORDER BY u.job_id""").fetchall()
+    return [{"task_id": r["job_id"][len("task:"):], "attempts": r["attempts"],
+             "last_error": r["last_error"] or ""} for r in rows]
+
+
+def _billing(conn) -> list[str]:
+    """Task ids with a unit currently waiting on a billing wall. Nothing the
+    harness does can clear this one, so it is reported rather than waited out
+    silently."""
+    rows = conn.execute(
+        "SELECT DISTINCT job_id FROM units "
+        "WHERE status='rate_limited' AND limit_kind='billing' ORDER BY job_id"
+    ).fetchall()
+    return [r["job_id"].removeprefix("task:") for r in rows]
+
+
 def check(conn, tasks) -> dict:
     """Machine facts only. No model, no judgment."""
     store.ensure_schema(conn)
@@ -63,6 +90,8 @@ def check(conn, tasks) -> dict:
         "broken_sources": [dict(r) for r in store.broken_sources(conn)],
         "unchanged_sources": store.unchanged_sources(conn, source_intervals),
         "stale_tasks": store.stale_tasks(conn, intervals),
+        "stuck_tasks": _stuck_tasks(conn),
+        "billing": _billing(conn),
         "integrity": store.integrity(conn),
     }
 
@@ -71,6 +100,8 @@ def is_healthy(report: dict) -> bool:
     return (not report["broken_sources"]
             and not report.get("unchanged_sources")
             and not report["stale_tasks"]
+            and not report.get("stuck_tasks")
+            and not report.get("billing")
             and report["integrity"] == "ok")
 
 
@@ -114,6 +145,17 @@ def conditions(report: dict) -> list[tuple[str, str]]:
                     f"— may have stopped publishing"))
     for t in report["stale_tasks"]:
         out.append((f"stale:{t}", f"{t}: no output for 3x its schedule"))
+    for t in report.get("stuck_tasks", []):
+        # Key is the task only; the attempt count and error text change.
+        err = " ".join((t["last_error"] or "").split())[-80:]
+        out.append((f"stuck:{t['task_id']}",
+                    f"{t['task_id']}: stuck after {t['attempts']} attempts — {err}"))
+    if report.get("billing"):
+        # The provider is not recorded on the unit, so the key is generic; one
+        # condition however many tasks are waiting on it.
+        out.append(("billing:generic",
+                    "model provider billing error (402): payment or quota needs "
+                    f"attention; affected: {', '.join(report['billing'])}"))
     for e in report.get("broken_tasks", []):
         out.append((f"task:{e[:40]}", f"unloadable task: {e[:120]}"))
     return out

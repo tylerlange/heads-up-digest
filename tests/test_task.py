@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from curated_digest.task import (  # noqa: E402
-    Task, TaskError, in_window, is_due, load_all, load_task, parse_schedule)
+    Task, TaskError, cycle_start, in_window, is_due, load_all, load_task, parse_schedule)
 
 GOOD = """\
 id: {id}
@@ -188,6 +188,29 @@ class ParseScheduleTests(unittest.TestCase):
             with self.subTest(s=s):
                 with self.assertRaises(TaskError):
                     parse_schedule(s)
+
+
+class CycleStartTests(unittest.TestCase):
+    # tz_offset_hours is the fixed-offset test seam, so these do not depend on
+    # the machine's timezone.
+    NOW = 1_700_000_000 - (1_700_000_000 % 86400) + 10 * 3600     # 10:00 UTC
+
+    def test_daily_after_todays_time_starts_today(self):
+        self.assertEqual(cycle_start("daily at 07:30", self.NOW, 0),
+                         self.NOW - 2.5 * 3600)
+
+    def test_daily_before_todays_time_starts_yesterday(self):
+        self.assertEqual(cycle_start("daily at 12:00", self.NOW, 0),
+                         self.NOW - 22 * 3600)
+
+    def test_every_is_one_interval_back(self):
+        self.assertEqual(cycle_start("every 6h", self.NOW), self.NOW - 6 * 3600)
+
+    def test_agrees_with_is_due(self):
+        """A run at the cycle start is not due again; one just before it is."""
+        at = cycle_start("daily at 07:30", self.NOW, 0)
+        self.assertFalse(is_due("daily at 07:30", int(at), self.NOW, 0))
+        self.assertTrue(is_due("daily at 07:30", int(at) - 1, self.NOW, 0))
 
 
 class IsDueTests(unittest.TestCase):

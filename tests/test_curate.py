@@ -281,7 +281,7 @@ class GeminiCostAccounting(unittest.TestCase):
         c = estimate_cost("gemini-3.7-flash",
                           {"promptTokenCount": 1_000_000,
                            "candidatesTokenCount": 1_000_000})
-        self.assertAlmostEqual(c, 0.75, places=2)
+        self.assertAlmostEqual(c, 9.00, places=2)
 
     def test_thinking_tokens_are_counted(self):
         """Billed as output. Omitting them would understate spend on exactly
@@ -300,6 +300,29 @@ class GeminiCostAccounting(unittest.TestCase):
                                 {"promptTokenCount": 0,
                                  "candidatesTokenCount": 1_000_000})
         self.assertEqual(unknown, max(p[1] for p in PRICING.values()) / 1)
+
+
+    def test_a_lite_model_is_not_billed_at_the_plain_models_rate(self):
+        """Matching is startswith in dict order. If the plain 2.5 flash entry
+        came first it would swallow the lite model and bill it 6x too high."""
+        from curated_digest.providers.gemini import estimate_cost
+        usage = {"promptTokenCount": 1_000_000, "candidatesTokenCount": 1_000_000}
+        self.assertAlmostEqual(estimate_cost("gemini-2.5-flash-lite", usage), 0.50)
+        self.assertAlmostEqual(estimate_cost("gemini-2.5-flash", usage), 2.80)
+        self.assertAlmostEqual(estimate_cost("gemini-3.5-flash-lite", usage), 2.80)
+
+    def test_no_entry_shadows_a_longer_one_after_it(self):
+        from curated_digest.providers.gemini import PRICING
+        names = list(PRICING)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                self.assertFalse(b.startswith(a), f"{a} shadows {b}")
+
+    def test_unknown_models_fall_back_to_the_top_tier(self):
+        from curated_digest.providers.gemini import estimate_cost
+        self.assertAlmostEqual(
+            estimate_cost("gemini-99-experimental",
+                          {"candidatesTokenCount": 1_000_000}), 20.00)
 
 
 class EditorialVoice(unittest.TestCase):
@@ -430,6 +453,21 @@ class GeminiInlineRetry(unittest.TestCase):
                                  side_effect=self._err(429)) as up:
             with self.assertRaises(RateLimited):
                 GeminiProvider().complete("p", "m")
+        self.assertEqual(up.call_count, 1)
+
+    def test_a_billing_failure_yields_as_billing_and_is_not_retried(self):
+        """402 is the account's problem, not the task's: it must not burn the
+        task's retries (D38), and it is not worth hammering in-process."""
+        from curated_digest.providers.gemini import GeminiProvider
+        from curated_digest.providers.base import RateLimited
+        with unittest.mock.patch.dict("os.environ", {"GEMINI_API_KEY": "k"}), \
+             unittest.mock.patch("time.sleep"), \
+             unittest.mock.patch("urllib.request.urlopen",
+                                 side_effect=self._err(402)) as up:
+            with self.assertRaises(RateLimited) as ctx:
+                GeminiProvider().complete("p", "m")
+        self.assertEqual(ctx.exception.kind, "billing")
+        self.assertGreater(ctx.exception.resume_after, time.time() + 5 * 3600)
         self.assertEqual(up.call_count, 1)
 
     def test_a_400_is_not_retried(self):

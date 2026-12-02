@@ -364,11 +364,15 @@ def is_due(schedule: str, last_run: int | None, now: float, tz_offset_hours=None
     if parsed["kind"] == "every":
         return now - last_run >= parsed["seconds"]
 
-    # "daily at HH:MM": find the most recent occurrence of that wall-clock
-    # time at or before `now`, then fire if last_run predates it. Anchoring
-    # to the *most recent* occurrence — rather than requiring an exact-minute
-    # match — is what makes a late tick (07:03 for a 07:00 schedule) still
-    # fire instead of silently skipping the whole day.
+    # "daily at HH:MM": fire if last_run predates the most recent occurrence.
+    # Anchoring to the *most recent* occurrence — rather than requiring an
+    # exact-minute match — is what makes a late tick (07:03 for a 07:00
+    # schedule) still fire instead of silently skipping the whole day.
+    return last_run < _daily_occurrence(parsed, now, tz_offset_hours)
+
+
+def _daily_occurrence(parsed, now, tz_offset_hours=None) -> float:
+    """The most recent wall-clock HH:MM at or before `now`."""
     if tz_offset_hours is None:
         now_struct = time.localtime(now)
     else:
@@ -377,8 +381,19 @@ def is_due(schedule: str, last_run: int | None, now: float, tz_offset_hours=None
     occurrence = _combine(now_struct, parsed["hour"], parsed["minute"], tz_offset_hours)
     if occurrence > now:
         occurrence -= 86400  # today's time hasn't happened yet; use yesterday's
+    return occurrence
 
-    return last_run < occurrence
+
+def cycle_start(schedule: str, now: float, tz_offset_hours=None) -> float:
+    """When the current schedule cycle began. Dispatch uses it to decide
+    whether a stuck unit already belongs to this cycle (D38): "daily at
+    07:30" starts at the latest 07:30, "every 6h" is a sliding window of one
+    interval. Shares is_due's occurrence logic so the two cannot disagree
+    about where a day starts."""
+    parsed = parse_schedule(schedule)
+    if parsed["kind"] == "every":
+        return now - parsed["seconds"]
+    return _daily_occurrence(parsed, now, tz_offset_hours)
 
 
 def _combine(struct, hour, minute, tz_offset_hours):

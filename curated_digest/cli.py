@@ -2,9 +2,11 @@
 definition and submission, task commands, and instance setup (init, check)."""
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import replace
+from pathlib import Path
 
 from . import config, ledger, runner
 
@@ -109,8 +111,18 @@ def cmd_task_run(a):
             res = dispatch.run_task(c, t, dry_run=a.dry_run)
             if not a.dry_run:
                 store.record_run(c, t.id)
-    except RateLimited:
-        raise  # the harness classifies this from the exit; do not mask it
+    except RateLimited as e:
+        # A traceback is an exit 1, which the harness counts as an ordinary
+        # failure: three attempts, then stuck (D38). Report it through the
+        # sidecar (H8) and exit EX_TEMPFAIL so the unit yields instead. Run by
+        # hand there is no sidecar, so the JSON on stdout is the whole report.
+        report = {"task": t.id, "outcome": "rate_limited",
+                  "limit_kind": e.kind, "resume_after": e.resume_after}
+        path = os.environ.get(runner.RESULT_ENV)
+        if path:
+            Path(path).write_text(json.dumps(report))
+        print(json.dumps(report))
+        return 75
     except ProviderError as e:
         # A missing or placeholder credential is a setup problem: say what to
         # fix instead of printing a traceback. Exit non-zero so the harness
@@ -171,8 +183,19 @@ def cmd_dispatch(a):
             ledger.define_job(
                 c, job_id, f"{config.REPO}/bin/curated-digest task run {t.id}",
                 cwd=str(config.REPO), timeout_s=1800)
-            if not task.is_due(t.schedule, store.last_run(c, t.id), time.time(),
+            now = time.time()
+            if not task.is_due(t.schedule, store.last_run(c, t.id), now,
                                window=t.window):
+                continue
+            # last_run is only recorded on success, so a unit that went stuck
+            # leaves the task looking due on every tick and would be resubmitted
+            # forever (D38). A stuck unit from this cycle holds the task until
+            # the next occurrence; `requeue` (H14) is the human override.
+            newest = c.execute(
+                "SELECT status, created_at FROM units WHERE job_id=? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1", (job_id,)).fetchone()
+            if (newest and newest["status"] == "stuck"
+                    and newest["created_at"] >= task.cycle_start(t.schedule, now)):
                 continue
             # Never queue a second unit for a task already waiting to run —
             # a rate-limited task would otherwise pile up one unit per tick.
