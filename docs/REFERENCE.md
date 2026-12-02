@@ -17,7 +17,7 @@ There is no heartbeat message. Liveness comes from an external watchdog that a c
 
 ## Safety controls
 
-- The curation model has no tools, filesystem or network (R20). Gemini is a plain HTTPS call. The Claude adapter runs with an empty allow-list, a deny list and no MCP.
+- The curation model has no tools, filesystem or network (R20). Gemini and Anthropic are plain HTTPS calls. The Claude adapter runs with an empty allow-list, a deny list and no MCP.
 - Every item is wrapped in `<untrusted_item>` tags it cannot close. An injection attempt is reported as a finding (R29, R30).
 - Model output is parsed strictly, and any item id it was not sent is discarded (R31).
 - State advances only after confirmed delivery, and only for items the renderer showed (R14).
@@ -45,6 +45,7 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`, or `verbatim:title` to deliver item titles with no model call, D39), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`) |
 | `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | `KEY=value`, mode 0600 |
 | `gemini.env` | `GEMINI_API_KEY` (for `gemini:` models) | `KEY=value`, mode 0600 |
+| `anthropic.env` | `ANTHROPIC_API_KEY` (for `anthropic:` models; read from this file only, never from the environment, D42) | `KEY=value`, mode 0600 |
 | `reddit.env` | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | `KEY=value`, mode 0600 |
 | `curated-digest.env` | `CURATED_DIGEST_HC_PING_URL` (watchdog) | `KEY=value`, mode 0600 |
 | `checks/` | Scripts for `shell` sources. Commands run from the config home | Executables: exit 0 healthy, 1 a finding (stdout is the item), anything else broken (D32) |

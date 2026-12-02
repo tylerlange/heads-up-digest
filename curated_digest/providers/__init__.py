@@ -31,7 +31,7 @@ def resolve(spec: str) -> tuple[Provider, str]:
 
 
 def _bootstrap():
-    from . import claude, gemini          # noqa: F401  (registration side effect)
+    from . import anthropic, claude, gemini  # noqa: F401  (registration side effect)
 
 
 _bootstrap()

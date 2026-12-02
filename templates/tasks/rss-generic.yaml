@@ -18,6 +18,7 @@ criteria: |
   REWRITE: what to cut entirely. Be specific; anything not cut is a candidate.
 schedule: daily at 07:00
 model: gemini:gemini-3.7-flash
+# model: anthropic:claude-haiku-5-5   # alternative; needs anthropic.env (API-billed)
 renderer: telegram
 channel: telegram
 urgency: digest

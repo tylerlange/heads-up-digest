@@ -489,3 +489,34 @@ perceive as different (per-message sound, a separate chat).
   summary have no business sharing one clock.
 - ~~**O5** Rate-limit harness sequencing.~~ **Resolved: harness first (D23).**
 - ~~**O6** Conversational surface.~~ **Resolved: out of scope (D24).**
+
+### D42. Anthropic Messages API provider; key from a file only
+`anthropic:<model>` (for example `anthropic:claude-haiku-5-5`) calls
+`POST /v1/messages` over plain HTTPS, stdlib only (D27). Like Gemini it has no
+tools by construction (R20). Thinking control is per model, because a wrong value is a 400: Haiku sends `thinking: {"type": "disabled"}`, Sonnet `{"type": "between_tools"}`, Opus and unknown models omit `thinking` and send `output_config: {"effort": "low"}`. The body has
+no `temperature` or `top_p`: Haiku 5.5 returns 400 on non-default sampling, so
+the adapter does not set what it cannot set. Cost comes from the usage block
+against a price table (Haiku 5.5 steps up for prompts over 100K tokens; an
+unknown model prices at the most expensive entry, so the R44 ceiling cannot go
+permissive).
+
+The key is read from `anthropic.env` (`ANTHROPIC_API_KEY`, 0600, relocatable
+with `CURATED_DIGEST_ANTHROPIC_KEY_FILE`) and never from the process
+environment. The `claude` adapter runs `claude -p`, which bills the API instead
+of the subscription whenever `ANTHROPIC_API_KEY` is in its environment. A
+provider that honoured that variable would make exporting it for any unrelated
+reason silently move the claude adapter onto the API meter. `check` therefore
+validates the file even when the variable is set.
+
+Errors follow D38. 429, 529, `overloaded_error` and 5xx that persist through
+the inline retries yield as `RateLimited` `provider_quota` (honouring
+`retry-after` when present). A 400 whose body says the credit balance is too
+low yields as `billing`. Other 4xx and network failures are `ProviderError`.
+A `refusal` or `max_tokens` stop reason is a `ProviderError`: a refused or
+truncated answer must not be judged as if it were complete.
+
+Cost: a second credential file and a second price table to keep current.
+
+**Revisit if:** the `claude` adapter stops depending on the environment key, or
+a model accepts sampling parameters that curation would want.
+*2026-12-02*

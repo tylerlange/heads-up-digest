@@ -42,7 +42,7 @@ bin/curated-digest check
 bin/curated-digest task run changelog-watch --dry-run         # nothing sent
 ```
 
-To schedule: copy `systemd/` to `~/.config/systemd/user/` and enable `curated-digest-tick.timer`. Needs a Gemini key or the `claude` CLI, plus a Telegram bot. Gemini is only mock-tested, so dry-run first.
+To schedule: copy `systemd/` to `~/.config/systemd/user/` and enable `curated-digest-tick.timer`. Needs a Gemini key, an Anthropic API key (`anthropic:` models, billed per token), or the `claude` CLI (subscription), plus a Telegram bot. The Gemini and Anthropic providers are only mock-tested, so dry-run first.
 
 Agent-assisted setup: [AGENT-SETUP](docs/AGENT-SETUP.md).
 

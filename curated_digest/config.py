@@ -33,6 +33,7 @@ def config_home() -> Path:
 ENV_OVERRIDES = {
     "telegram.env": "CURATED_DIGEST_TELEGRAM_ENV",
     "gemini.env": "CURATED_DIGEST_GEMINI_KEY_FILE",
+    "anthropic.env": "CURATED_DIGEST_ANTHROPIC_KEY_FILE",
     "reddit.env": "CURATED_DIGEST_REDDIT_ENV",
     "curated-digest.env": "CURATED_DIGEST_ENV",
 }

@@ -73,7 +73,8 @@ Ask one block at a time. Write the answers into
    one with @BotFather (steps are in `telegram.env`).
 2. Batched digest (default), `prompt` (sent on its own soon after), or
    `urgent` (interrupts)? Most tasks are `digest`.
-3. Which model: `gemini:...` (needs a scoped Gemini key) or `claude:...`
+3. Which model: `gemini:...` (needs a scoped Gemini key), `anthropic:...`
+   (needs a scoped Anthropic API key, billed per token) or `claude:...`
    (needs the `claude` CLI signed in on this machine)? For raw internet
    content, docs/DECISIONS.md D28 recommends Gemini.
 
@@ -122,6 +123,7 @@ Tell the user, and stop:
   an editor, never pasted into chat:
   - `telegram.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
   - `gemini.env`: `GEMINI_API_KEY` (only for `gemini:` models)
+  - `anthropic.env`: `ANTHROPIC_API_KEY` (only for `anthropic:` models)
   - `reddit.env`: `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` (only for Reddit sources)
   - `curated-digest.env`: `CURATED_DIGEST_HC_PING_URL`, a dead-man's-switch URL
     from any watchdog service, so a dead pipeline does not look like a quiet one

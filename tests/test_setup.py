@@ -16,7 +16,7 @@ from curated_digest import cli, config, setup  # noqa: E402
 
 VARS = ("CURATED_DIGEST_HOME", "CURATED_DIGEST_TASKS_DIR", "CURATED_DIGEST_STATE_DIR",
         "CURATED_DIGEST_HC_PING_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
-        "GEMINI_API_KEY") + tuple(config.ENV_OVERRIDES.values())
+        "GEMINI_API_KEY", "ANTHROPIC_API_KEY") + tuple(config.ENV_OVERRIDES.values())
 
 
 class Base(unittest.TestCase):
@@ -138,6 +138,39 @@ class Check(Base):
         with self.assertRaises(SystemExit) as e:
             self.run_cli("task", "list")
         self.assertIn("init --task", str(e.exception))
+
+
+    def _anthropic_instance(self):
+        self.run_cli("init", "--task", "changelog-watch")
+        self.fill("telegram.env", "TELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=1\n")
+        self.fill("gemini.env", "GEMINI_API_KEY=k\n")
+        tf = self.home / "tasks" / "changelog-watch.yaml"
+        tf.write_text(tf.read_text().replace("model: gemini:gemini-3.7-flash",
+                                             "model: anthropic:claude-haiku-5-5"))
+
+    def test_anthropic_model_requires_its_key_file(self):
+        self._anthropic_instance()
+        self.fill("anthropic.env", "ANTHROPIC_API_KEY=replace-me\n")
+        self.assertTrue(any("ANTHROPIC_API_KEY is not set" in e for e in setup.check().errors))
+        self.fill("anthropic.env", "ANTHROPIC_API_KEY=k\n")
+        self.assertTrue(setup.check().ok, setup.check().errors)
+
+    def test_anthropic_key_in_process_env_does_not_satisfy_check(self):
+        """The provider ignores the variable (D42), so check must not pass on it."""
+        self._anthropic_instance()
+        (self.home / "anthropic.env").unlink()
+        os.environ["ANTHROPIC_API_KEY"] = "from-env"
+        try:
+            self.assertTrue(any("anthropic.env" in e and "missing" in e
+                                for e in setup.check().errors))
+        finally:
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+
+    def test_gemini_only_instance_does_not_need_anthropic_key(self):
+        self.run_cli("init", "--task", "changelog-watch")
+        self.fill("telegram.env", "TELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=1\n")
+        self.fill("gemini.env", "GEMINI_API_KEY=k\n")
+        self.assertFalse(any("anthropic" in e.lower() for e in setup.check().errors))
 
 
 class Demo(Base):
