@@ -34,7 +34,10 @@ def cmd_submit(a):
 
 
 def cmd_run(a):
-    res = runner.tick()
+    if a.drain:                                     # D40
+        res = runner.drain(budget_seconds=a.budget)
+    else:
+        res = runner.tick()
     print(json.dumps(res))
     return 0
 
@@ -98,7 +101,8 @@ def cmd_task_run(a):
         # model name is refused rather than resolved against some default.
         if not task.valid_model(a.model):
             print(json.dumps(
-                {"error": f"--model {a.model!r} must be 'provider:model'"}))
+                {"error": f"--model {a.model!r} must be 'provider:model' "
+                         f"or {task.VERBATIM_MODEL!r}"}))
             return 2
         # In-memory only, for this one invocation. Nothing writes it back to
         # the YAML or to the store, so trying a model here cannot silently
@@ -204,7 +208,9 @@ def cmd_dispatch(a):
                 "('pending','running','rate_limited')", (job_id,)).fetchone()
             if busy:
                 continue
-            submitted.append({"task": t.id, "run_id": ledger.submit(c, job_id)})
+            # D40: urgent units claim before older digests in a drain.
+            submitted.append({"task": t.id, "run_id": ledger.submit(
+                c, job_id, priority=task.PRIORITY[t.urgency])})
     print(json.dumps({"submitted": submitted, "swept": swept,
                       "broken": [str(e) for e in errors]}))
     return 0
@@ -338,8 +344,14 @@ def main(argv=None):
     x.add_argument("--run-id")
     x.set_defaults(fn=cmd_submit)
 
-    s.add_parser("run", help="one tick: reconcile, sweep, claim, execute"
-                 ).set_defaults(fn=cmd_run)
+    rn = s.add_parser("run", help="one tick: reconcile, sweep, claim, execute")
+    rn.add_argument("--drain", action="store_true",
+                    help="keep claiming units until idle, paused, rate "
+                         "limited or out of budget (D40)")
+    rn.add_argument("--budget", type=int, default=420, metavar="SECONDS",
+                    help="with --drain: claim no new unit after this long "
+                         "(default 420, inside the 10 minute tick)")
+    rn.set_defaults(fn=cmd_run)
     s.add_parser("status", help="counts by state").set_defaults(fn=cmd_status)
 
     pa = s.add_parser("pause", help="stop claiming new work")

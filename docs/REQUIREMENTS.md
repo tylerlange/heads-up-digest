@@ -61,7 +61,8 @@ same curated content**, not two projects. This is the load-bearing architectural
   urgency.
 - **R8.** `model` is per-task and mandatory, expressed as `provider:model`. No implicit
   default — the default is where cost silently accumulates. A cheap relevance filter and
-  an expensive synthesis step may name different providers.
+  an expensive synthesis step may name different providers. One exception: `verbatim:title`
+  names no provider and makes no model call; the item's title is the finding (D39).
 - **R9.** A malformed task fails loudly and in isolation; other tasks still run.
 - **R10.** Tasks are version-controlled alongside the code.
 
@@ -102,10 +103,11 @@ this system can be wrong.
 
 ## 7. Delivery
 
-- **R23.** Three delivery modes (D13), declared per task:
+- **R23.** Two delivery modes, declared per task (three under D13; `prompt` removed, D41):
   - `digest` — batched into the next window. Default.
-  - `prompt` — delivered on its own, within one tick, silent notification. For content
-    that is timely but not an emergency (a summary of a new database row).
+  - ~~`prompt` — delivered on its own, within one tick, silent notification. For content
+    that is timely but not an emergency (a summary of a new database row).~~ *(removed,
+    D41: a task file naming it is a load error.)*
   - `urgent` — interrupts. Earned by the host being broken or an explicit flag.
 - **R24.** *(removed — was an urgent-volume cap. Urgency is a property of the content;
   capping it by count would suppress real signal to satisfy a quota.)*

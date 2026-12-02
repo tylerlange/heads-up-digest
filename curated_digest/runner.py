@@ -1,6 +1,7 @@
 """H3/H4/H5/H15/H16: one tick of work.
 
-A tick claims at most one unit, runs it, and records the outcome. Waiting is
+A tick claims at most one unit, runs it, and records the outcome. A drain (D40)
+is the same step repeated under a time budget. Waiting is
 never a loop inside a process (H10) — a rate-limited unit records when its
 window reopens and the tick exits. The next scheduled tick picks it up with no
 human involved (H13).
@@ -198,6 +199,51 @@ def reconcile(conn, cfg) -> int:
                 "process died mid-flight; side effect not confirmed",
                 cfg["retry"]["max_attempts"])
     return len(rows)
+
+
+def drain(conn=None, cfg=None, budget_seconds=420, now_fn=time.monotonic) -> dict:
+    """D40: a bounded sequence of units, not one. Six tasks due together used to
+    deliver ten minutes apart over an hour.
+
+    Stops at the first of: nothing left to claim; paused (H16, checked before
+    every claim); the time budget spent (checked before every claim, so a unit
+    already started finishes); a `rate_limited` outcome. The last because
+    providers are shared across tasks, so the rest of the queue would run into
+    the same wall, and urgent units already went first by priority. Reconcile
+    and sweep run once, not per unit. H10 still holds: nothing here waits.
+    """
+    cfg = cfg or config.load()
+    close = conn is None
+    ctx = ledger.connect() if close else None
+    conn = ctx.__enter__() if close else conn
+    try:
+        if paused():
+            return {"action": "drained", "ran": [], "stopped": "paused"}
+        reconciled = reconcile(conn, cfg)             # H4
+        swept = ledger.sweep_stuck(conn, cfg)         # H14
+        start = now_fn()
+        ran, done, stopped = [], set(), "idle"
+        while True:
+            if paused():
+                stopped = "paused"
+                break
+            if now_fn() - start > budget_seconds:
+                stopped = "budget"
+                break
+            unit = ledger.claim(conn, skip=done)
+            if unit is None:
+                break
+            done.add((unit["job_id"], unit["run_id"]))
+            outcome = execute(conn, unit, cfg)
+            ran.append({"job_id": unit["job_id"], "outcome": outcome})
+            if outcome == "rate_limited":
+                stopped = "rate_limited"
+                break
+        return {"action": "drained", "ran": ran, "stopped": stopped,
+                "reconciled": reconciled, "swept": swept}
+    finally:
+        if close:
+            ctx.__exit__(None, None, None)
 
 
 def tick(conn=None, cfg=None) -> dict:

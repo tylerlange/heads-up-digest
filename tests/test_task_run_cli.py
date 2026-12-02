@@ -101,6 +101,17 @@ class CliFixture(unittest.TestCase):
 
 
 class ModelOverride(CliFixture):
+    def test_verbatim_override_runs_without_any_provider(self):
+        """D39: `--model verbatim:title` is accepted and never reaches one."""
+        code, _ = self._run("--dry-run", "--model", "verbatim:title")
+        self.assertEqual(code, 0)
+        self.assertEqual(RecordingProvider.models, [])
+
+    def test_unknown_verbatim_override_is_refused(self):
+        code, out = self._run("--dry-run", "--model", "verbatim:body")
+        self.assertEqual(code, 2)
+        self.assertIn("verbatim:title", out)
+
     def test_without_the_flag_the_file_decides(self):
         """Guards the baseline: if this ever stops being 'cheap', the override
         test below proves nothing."""
@@ -222,10 +233,7 @@ class RateLimitReachesHarness(CliFixture):
         self.assertEqual(u["resume_after"], 4_000_000_000)
 
 
-class DispatchStuckGuard(unittest.TestCase):
-    """D38: last_run is only recorded on success, so a stuck unit left its
-    task due on every tick and dispatch resubmitted it forever."""
-
+class DispatchFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -247,6 +255,11 @@ class DispatchStuckGuard(unittest.TestCase):
         with redirect_stdout(buf):
             cli.main(["dispatch"])
         return json.loads(buf.getvalue())["submitted"]
+
+
+class DispatchStuckGuard(DispatchFixture):
+    """D38: last_run is only recorded on success, so a stuck unit left its
+    task due on every tick and dispatch resubmitted it forever."""
 
     def _stuck(self, created_at):
         from curated_digest import ledger
@@ -290,6 +303,54 @@ class DispatchStuckGuard(unittest.TestCase):
         with ledger.connect() as c:
             self.assertEqual(ledger.requeue(c, "task:probe"), 1)
         self.assertEqual(self._dispatch(), [])      # pending: already queued
+
+
+class DispatchPriorityAndDrain(DispatchFixture):
+    """D40: urgency sets the claim priority, and `run --drain` drains."""
+
+    def _units(self):
+        from curated_digest import ledger
+        with ledger.connect() as c:
+            return {r["job_id"]: r["priority"]
+                    for r in c.execute("SELECT job_id, priority FROM units")}
+
+    def test_urgency_maps_to_priority(self):
+        for urgency, want in (("digest", 0), ("urgent", 10)):
+            with self.subTest(urgency=urgency):
+                (self.root / "tasks" / "probe.yaml").write_text(
+                    TASK.replace("urgency: digest", f"urgency: {urgency}"))
+                self._dispatch()
+                self.assertEqual(self._units()["task:probe"], want)
+                from curated_digest import ledger
+                with ledger.connect() as c:
+                    c.execute("DELETE FROM units")
+
+    def test_run_drain_flag_calls_drain_with_the_budget(self):
+        buf = io.StringIO()
+        with unittest.mock.patch(
+                "curated_digest.runner.drain",
+                return_value={"action": "drained", "ran": [], "stopped": "idle"}
+        ) as d, redirect_stdout(buf):
+            cli.main(["run", "--drain", "--budget", "60"])
+        d.assert_called_once_with(budget_seconds=60)
+        self.assertEqual(json.loads(buf.getvalue())["stopped"], "idle")
+
+    def test_plain_run_is_still_one_tick(self):
+        with unittest.mock.patch(
+                "curated_digest.runner.tick", return_value={"action": "idle"}
+        ) as t, unittest.mock.patch("curated_digest.runner.drain") as d, \
+                redirect_stdout(io.StringIO()):
+            cli.main(["run"])
+        t.assert_called_once()
+        d.assert_not_called()
+
+    def test_default_budget_is_420(self):
+        with unittest.mock.patch(
+                "curated_digest.runner.drain",
+                return_value={"action": "drained", "ran": [], "stopped": "idle"}
+        ) as d, redirect_stdout(io.StringIO()):
+            cli.main(["run", "--drain"])
+        d.assert_called_once_with(budget_seconds=420)
 
 
 def load_model(path) -> str:

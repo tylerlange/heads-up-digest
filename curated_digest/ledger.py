@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS units (
   rate_limited_since INTEGER,
   baseline           TEXT,          -- side-effect witness captured at claim
   cost_usd           REAL NOT NULL DEFAULT 0.0,
+  priority           INTEGER NOT NULL DEFAULT 0,   -- D40: urgent claims first
   PRIMARY KEY (job_id, run_id)
 );
 
@@ -55,6 +56,22 @@ CREATE TABLE IF NOT EXISTS events (
 """
 
 
+def _migrate(conn):
+    """CREATE TABLE IF NOT EXISTS never alters a table that already exists, so a
+    column added to SCHEMA is missing from every ledger created before it.
+    Idempotent: guarded by table_info, and a concurrent connect that wins the
+    race is not an error."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(units)")}
+    if "priority" not in cols:                                   # D40
+        try:
+            conn.execute("ALTER TABLE units ADD COLUMN priority "
+                         "INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(units)")}
+            if "priority" not in cols:
+                raise
+
+
 @contextmanager
 def connect(path=None):
     conn = sqlite3.connect(path or config.db_path(), timeout=30, isolation_level=None)
@@ -65,6 +82,7 @@ def connect(path=None):
     conn.execute("PRAGMA busy_timeout=30000")
     try:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         yield conn
     finally:
         conn.close()
@@ -107,34 +125,45 @@ def define_job(conn, job_id, cmd, verify_cmd=None, cwd=None, kind="generic",
         log(conn, "job_defined", job_id=job_id)
 
 
-def submit(conn, job_id, run_id=None) -> str:
-    """H2: the row exists before anything runs."""
+def submit(conn, job_id, run_id=None, priority=0) -> str:
+    """H2: the row exists before anything runs. `priority` (D40) orders claims:
+    higher first, so a drain delivers urgent units before older digests."""
     if not conn.execute("SELECT 1 FROM jobs WHERE job_id=?", (job_id,)).fetchone():
         raise KeyError(f"no such job: {job_id}")
     run_id = run_id or uuid.uuid4().hex[:12]
     ts = now()
     conn.execute(
-        "INSERT INTO units(job_id, run_id, status, created_at, next_at) "
-        "VALUES (?,?,'pending',?,?)", (job_id, run_id, ts, ts),
+        "INSERT INTO units(job_id, run_id, status, created_at, next_at, priority) "
+        "VALUES (?,?,'pending',?,?,?)", (job_id, run_id, ts, ts, int(priority)),
     )
     log(conn, "submitted", job_id=job_id, run_id=run_id)
     return run_id
 
 
-def claim(conn, at=None) -> sqlite3.Row | None:
-    """H12: oldest eligible first — pending, or rate_limited whose window has
-    reopened. Exactly one unit per call; the runner never loops (H15)."""
+def claim(conn, at=None, skip=()) -> sqlite3.Row | None:
+    """H12: highest priority, then oldest eligible — pending, or rate_limited
+    whose window has reopened. Exactly one unit per call.
+
+    `skip` is a collection of (job_id, run_id) a drain has already run (D40). A
+    failed attempt goes back to pending with next_at=now (H7), so without it a
+    drain would spend all of a unit's retries back to back instead of one per
+    tick."""
     at = at or now()
+    skip_sql, skip_args = "", []
+    if skip:
+        skip_sql = ("AND (job_id || char(31) || run_id) NOT IN (%s)"
+                    % ",".join("?" * len(skip)))
+        skip_args = [f"{j}\x1f{r}" for j, r in skip]
     row = conn.execute(
         """UPDATE units SET status='running', started_at=?
            WHERE (job_id, run_id) = (
              SELECT job_id, run_id FROM units
-             WHERE status='pending'
+             WHERE (status='pending'
                 OR (status='rate_limited' AND resume_after IS NOT NULL
-                    AND resume_after <= ?)
-             ORDER BY next_at, attempts, rowid LIMIT 1)
-           RETURNING *""",
-        (at, at),
+                    AND resume_after <= ?)) %s
+             ORDER BY priority DESC, next_at, attempts, rowid LIMIT 1)
+           RETURNING *""" % skip_sql,
+        (at, at, *skip_args),
     ).fetchone()
     if row:
         log(conn, "claimed", job_id=row["job_id"], run_id=row["run_id"])

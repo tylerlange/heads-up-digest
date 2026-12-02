@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 from . import editorial
 from .providers import RateLimited, resolve   # noqa: F401 (RateLimited re-exported)
+from .renderers.telegram import BULLET, LINE_CHARS
 
 MAX_BODY_CHARS = 1200          # R22: a relevance call does not need the full text
 DELIM_RE = re.compile(r"</?untrusted_item\b[^>]*>", re.I)
@@ -202,6 +203,56 @@ def parse_judgments(text: str, known_ids: set) -> list[Judgment]:
     return out
 
 
+# D39: `model: verbatim:title` skips the model. The item text is already the
+# finding, so there is nothing to judge and no provider to depend on (R42b).
+VERBATIM_PREFIX = "verbatim:"
+VERBATIM_SPEC = "verbatim:title"
+
+# Characters that must not reach a phone from a feed. Whitespace is collapsed
+# first (so \n and \t become spaces rather than vanishing), then this set is
+# deleted: C0/C1 controls, bidi controls (U+202A-202E, U+2066-2069), which can
+# reorder a line so it reads as something it is not, and zero-width characters.
+_STRIP_RE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069"
+    "\u200b-\u200d\u2060\ufeff]")
+
+
+def _sanitise_line(text: str) -> str:
+    """No model rewrote this text, so the sanitising is the only thing between
+    a hostile feed title and the reader (R29). Whitespace is collapsed again
+    after the strip because deleting a character can leave two spaces."""
+    text = " ".join((text or "").split())
+    text = _STRIP_RE.sub("", text)
+    text = " ".join(text.split())
+    # LINE_CHARS is the whole visible line, "• " included (renderer _text).
+    budget = LINE_CHARS - len(BULLET)
+    if len(text) > budget:
+        text = text[:budget - 1].rstrip() + "…"
+    return text
+
+
+def _verbatim_line(item) -> str:
+    line = _sanitise_line(item.title)
+    if line:
+        return line
+    for raw in (item.body or "").splitlines():
+        line = _sanitise_line(raw)
+        if line:
+            return line
+    return ""
+
+
+def _curate_verbatim(items):
+    """Every item kept, tier act, line = the title. The injection flag is
+    still computed (R30): deterministic detection never needed the model."""
+    judgments = [
+        Judgment(it.id, True, "act", "", looks_like_injection(it),
+                 _verbatim_line(it))
+        for it in items
+    ]
+    return judgments, judgments, 0.0
+
+
 def curate(items, criteria: str, model_spec: str, *, timeout=180):
     """Returns (kept_judgments, all_judgments, cost_usd).
 
@@ -209,6 +260,10 @@ def curate(items, criteria: str, model_spec: str, *, timeout=180):
     """
     if not items:
         return [], [], 0.0
+    if model_spec.startswith(VERBATIM_PREFIX):
+        # Before resolve(): there is no provider to resolve, and a quota wall
+        # must not be able to stop an urgent alert (R42b, D39).
+        return _curate_verbatim(items)
     provider, model = resolve(model_spec)
     completion = provider.complete(
         build_prompt(items, criteria), model,
