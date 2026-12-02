@@ -51,7 +51,10 @@ waiting.
   legacy `Claude usage limit reached. Your limit will reset at <time>`. API errors
   (`API Error:`, `429`, `529`) are a *different* class and do not count.
 - **H9.** On rate limit the unit becomes `rate_limited` — **not** `failed` — and
-  does **not** consume a retry.
+  does **not** consume a retry. A job can also report this itself by writing
+  `{"outcome": "rate_limited", "limit_kind", "resume_after"}` to
+  `$CURATED_DIGEST_RESULT`; `task run` does so for a provider's capacity or
+  billing wall (D38).
 - **H10.** Waiting is not a loop inside one process. Record when the window
   reopens and exit; the next scheduled tick re-checks the ledger. Reset time comes
   from the statusline sidecar (`rate_limits.five_hour.resets_at`, Unix epoch
@@ -74,6 +77,8 @@ waiting.
 
 - **H14.** A unit at its retry ceiling, or `rate_limited` for more than **24h**,
   becomes `stuck` and is excluded from auto-resume until a human requeues it.
+  A task whose newest unit is `stuck` is not resubmitted by dispatch until its
+  next schedule cycle (D38), and health reports it.
 - **H15.** The runner never busy-loops. Each check-then-skip is one bounded action.
 
 ## Yielding the quota back

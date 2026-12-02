@@ -123,6 +123,23 @@ class Harness(Base):
             self.assertEqual(u["attempts"], 0)            # H9
             self.assertGreater(u["resume_after"], time.time())
 
+    def test_job_reported_rate_limit_via_sidecar_wins_over_exit_text(self):
+        """D38: a job that writes the result sidecar is classified from it,
+        with no signature text anywhere in its output and an exit code
+        (75) that classify() has never heard of."""
+        resume = int(time.time()) + 3 * 3600
+        report = json.dumps({"outcome": "rate_limited", "limit_kind": "billing",
+                             "resume_after": resume})
+        with self.ledger.connect() as c:
+            self.job(c, f"echo '{report}' > \"$CURATED_DIGEST_RESULT\"; exit 75")
+            out = self.runner.tick(c, self.cfg)
+            u = self.unit(c)
+            self.assertEqual(out["outcome"], "rate_limited")
+            self.assertEqual(u["status"], "rate_limited")
+            self.assertEqual(u["limit_kind"], "billing")
+            self.assertEqual(u["resume_after"], resume)
+            self.assertEqual(u["attempts"], 0)
+
     def test_rate_limited_unit_is_not_claimed_until_window_reopens(self):
         with self.ledger.connect() as c:
             self.job(c, "echo \"you've hit your session limit\" >&2; exit 1")

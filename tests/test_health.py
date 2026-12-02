@@ -106,6 +106,59 @@ class HealthTests(Base):
             self.assertFalse(self.health.ping("https://hc-ping.com/x"))
 
 
+class StuckAndBilling(Base):
+    """D38: a stuck task used to be silent until stale_tasks fired at 3x its
+    interval, and a billing wall looked like ordinary waiting."""
+
+    def _unit(self, job, status, **cols):
+        self.ledger.define_job(self.c, job, "true")
+        rid = self.ledger.submit(self.c, job)
+        sets = ", ".join(f"{k}=?" for k in ("status", *cols))
+        self.c.execute(f"UPDATE units SET {sets} WHERE job_id=? AND run_id=?",
+                       (status, *cols.values(), job, rid))
+        return rid
+
+    def test_a_stuck_task_is_reported_with_a_stable_key(self):
+        self._unit("task:digest", "stuck", attempts=3,
+                   last_error="exit 1: line one\nTraceback boom")
+        report = self.health.check(self.c, [T("digest")])
+        self.assertFalse(self.health.is_healthy(report))
+        (key, line), = [kv for kv in self.health.conditions(report)
+                        if kv[0].startswith("stuck:")]
+        self.assertEqual(key, "stuck:digest")
+        self.assertIn("digest: stuck after 3 attempts", line)
+        self.assertNotIn("\n", line)
+        self.assertLessEqual(len(line.split("— ")[1]), 80)
+
+    def test_a_superseded_stuck_unit_is_history(self):
+        self._unit("task:digest", "stuck", attempts=3, created_at=1000)
+        self._unit("task:digest", "done")
+        report = self.health.check(self.c, [T("digest")])
+        self.assertEqual(report["stuck_tasks"], [])
+
+    def test_non_task_jobs_are_not_reported(self):
+        self._unit("build", "stuck", attempts=3)
+        self.assertEqual(self.health.check(self.c, [])["stuck_tasks"], [])
+
+    def test_billing_is_one_condition_naming_every_affected_task(self):
+        self._unit("task:b", "rate_limited", limit_kind="billing")
+        self._unit("task:a", "rate_limited", limit_kind="billing")
+        self._unit("task:c", "rate_limited", limit_kind="provider_quota")
+        report = self.health.check(self.c, [T("a"), T("b"), T("c")])
+        self.assertFalse(self.health.is_healthy(report))
+        billing = [kv for kv in self.health.conditions(report)
+                   if kv[0].startswith("billing:")]
+        self.assertEqual(len(billing), 1)
+        key, line = billing[0]
+        self.assertEqual(key, "billing:generic")
+        self.assertIn("billing error (402)", line)
+        self.assertTrue(line.endswith("affected: a, b"))
+
+    def test_an_ordinary_quota_wait_is_still_healthy(self):
+        self._unit("task:a", "rate_limited", limit_kind="provider_quota")
+        self.assertTrue(self.health.is_healthy(self.health.check(self.c, [T("a")])))
+
+
 class AlertThrottling(Base):
     """R16: a condition that persists escalates, rather than repeating
     identically until the reader mutes the channel."""

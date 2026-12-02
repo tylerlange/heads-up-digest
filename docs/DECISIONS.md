@@ -382,6 +382,36 @@ damp it if it gets noisy.
 
 **Revisit if:** a source needs both behaviours, or flapping checks become noise.
 
+### D38. A provider's capacity or billing wall reaches the harness as a rate limit, and a stuck task waits for its next cycle
+The Gemini adapter already raised `RateLimited` for 429 and 5xx, and `task run`
+re-raised it expecting the harness to classify it from the exit. Nothing wrote
+the result sidecar and `ratelimit.classify` only knows Claude CLI signatures,
+so the traceback was an ordinary exit 1: three attempts, then `stuck`. A 402
+(billing) was a plain `ProviderError` and did the same. Dispatch only treats
+pending/running/rate_limited as busy and `last_run` is only recorded on
+success, so the next tick submitted a fresh unit: a fail, stuck, resubmit loop
+(69 stuck units in 14 days, with deliveries landing hours after their
+schedule). Health never looked at stuck units, so a stuck task was silent
+until `stale_tasks` fired at 3x its interval.
+
+Now `task run` catches `RateLimited`, writes the H8 sidecar
+(`outcome: rate_limited`, `limit_kind`, `resume_after`) and exits 75
+(EX_TEMPFAIL), so the unit yields without burning a retry (H9). A 402 is a
+`RateLimited` of kind `billing`: it is the account's fault, not the task's,
+and H14 still turns it stuck after 24h. Dispatch no longer submits for a task
+whose newest unit is `stuck` and was created in the current schedule cycle
+(`task.cycle_start`: the latest occurrence for "daily at", one interval back
+for "every"); it waits for the next occurrence, and `requeue` remains the
+human override. Health reports `stuck:<task>` and `billing:generic`
+conditions and counts both as unhealthy.
+
+Cost: a task that goes stuck skips the rest of its cycle instead of retrying
+on the next tick. That is the point; the retries it replaces were the loop.
+
+**Revisit if:** a provider needs a wall kind that is neither a wait nor a
+failure, or per-provider billing attribution is wanted (the key is generic
+because units do not record a provider).
+
 ## Open
 
 - ~~**O1** Repo name.~~ **Resolved: `curated-digest`.**
