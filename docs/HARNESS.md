@@ -80,6 +80,10 @@ waiting.
   A task whose newest unit is `stuck` is not resubmitted by dispatch until its
   next schedule cycle (D38), and health reports it.
 - **H15.** The runner never busy-loops. Each check-then-skip is one bounded action.
+  A drain (`run --drain`, D40) is a bounded *sequence* of those actions: it stops when
+  idle, paused, past its time budget (checked before each claim, so a started unit
+  finishes) or at the first `rate_limited` outcome. It never waits; plain `run` is still
+  exactly one action.
 
 ## Yielding the quota back
 

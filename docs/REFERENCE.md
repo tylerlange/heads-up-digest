@@ -11,7 +11,7 @@
 | Render | Telegram HTML, one phone screen, each bullet linked to its item. |
 | Deliver | Telegram send with confirmed success. |
 
-Tasks are YAML files in your config home. Adding one needs no code change and no restart. Each declares sources, criteria, schedule, a required `provider:model`, renderer, channel and urgency (`digest`, `prompt`, `urgent`). Three templates ship in `templates/tasks/`: `changelog-watch`, `multi-subreddit` and `rss-generic`. Their criteria are placeholders to rewrite.
+Tasks are YAML files in your config home. Adding one needs no code change and no restart. Each declares sources, criteria, schedule, a required `provider:model`, renderer, channel and urgency (`digest` or `urgent`; `prompt` was removed, D41). Three templates ship in `templates/tasks/`: `changelog-watch`, `multi-subreddit` and `rss-generic`. Their criteria are placeholders to rewrite.
 
 There is no heartbeat message. Liveness comes from an external watchdog that a clean run pings and an unhealthy one does not. An empty run is normal: `after_prefilter: 0` means every unreported item was older than the task's `max_age_days`.
 
@@ -42,7 +42,7 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 
 | File | Holds | Format |
 |---|---|---|
-| `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`) |
+| `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`, or `verbatim:title` to deliver item titles with no model call, D39), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`) |
 | `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | `KEY=value`, mode 0600 |
 | `gemini.env` | `GEMINI_API_KEY` (for `gemini:` models) | `KEY=value`, mode 0600 |
 | `reddit.env` | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | `KEY=value`, mode 0600 |

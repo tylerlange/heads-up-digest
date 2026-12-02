@@ -19,7 +19,16 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 SCHEDULE_EVERY_RE = re.compile(r"^every (\d+)(m|h)$")
 SCHEDULE_DAILY_RE = re.compile(r"^daily at (\d{2}):(\d{2})$")
 WINDOW_RE = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
-URGENCIES = ("digest", "prompt", "urgent")
+URGENCIES = ("digest", "urgent")
+# D41: `prompt` was removed. Named here so a task file that still says it gets
+# a message that says what happened, not a generic "must be one of".
+REMOVED_URGENCIES = ("prompt",)
+# D40: claim order in a drain. Urgent ahead of digest, whatever their age.
+PRIORITY = {"urgent": 10, "digest": 0}
+# D39: the one non-provider model spec. Items are delivered as their own title,
+# no model call. Any other `verbatim:<x>` is an error rather than a guess.
+VERBATIM_PREFIX = "verbatim:"
+VERBATIM_MODEL = "verbatim:title"
 # How a digest bullet is built. `line` is the curator's sentence alone, which
 # suits news. `title+line` links the item's own title and puts the curator's
 # line under it as the reason, for items whose title is the fact (a job
@@ -63,10 +72,10 @@ class Task:
     sources: tuple           # tuple[Source, ...] — one digest may span several
     criteria: str
     schedule: str               # raw string, as written
-    model: str                  # "provider:model"
+    model: str                  # "provider:model" or verbatim:title (D39)
     renderer: str               # "telegram"
     channel: str                # "telegram"
-    urgency: str                # digest | prompt | urgent
+    urgency: str                # digest | urgent (D41)
     heading: str
     link: str | None = None
     window: str | None = None   # "HH:MM-HH:MM" local; outside it, never runs
@@ -94,6 +103,8 @@ def valid_model(spec) -> bool:
     shares one rule with the schema. Two copies would drift, and the copy that
     drifts loosest is the one on the command line, where nothing reviews it.
     """
+    if isinstance(spec, str) and spec.startswith(VERBATIM_PREFIX):
+        return spec == VERBATIM_MODEL           # D39: one allowed value
     return (isinstance(spec, str) and ":" in spec
             and not spec.startswith(":") and not spec.endswith(":"))
 
@@ -139,9 +150,19 @@ def load_task(path) -> Task:
 
     model = d["model"]
     if not valid_model(model):
-        raise TaskError(path, f"model {model!r} must be 'provider:model'")
+        if isinstance(model, str) and model.startswith(VERBATIM_PREFIX):
+            raise TaskError(
+                path, f"model {model!r}: the only verbatim model is "
+                      f"{VERBATIM_MODEL!r} (D39)")
+        raise TaskError(
+            path, f"model {model!r} must be 'provider:model' "
+                  f"or {VERBATIM_MODEL!r}")
 
     urgency = d["urgency"]
+    if urgency in REMOVED_URGENCIES:
+        raise TaskError(
+            path, f"urgency {urgency!r} was removed (D41); use 'digest' or "
+                  f"'urgent'")
     if urgency not in URGENCIES:
         raise TaskError(path, f"urgency {urgency!r} must be one of {URGENCIES}")
 

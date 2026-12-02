@@ -412,6 +412,73 @@ on the next tick. That is the point; the retries it replaces were the loop.
 failure, or per-provider billing attribution is wanted (the key is generic
 because units do not record a provider).
 
+### D39. `verbatim:title` curation: no model for tasks whose items are already the finding
+Four production tasks had criteria that said "keep every item": shell checks
+and pre-filtered feeds whose item text *is* the finding. Their only model
+dependency was wording the line, and that dependency stalled a health-check
+task on a provider quota. R42b says the urgent path must not depend on a model;
+a task whose model has nothing to judge is the same case wearing a task file.
+
+A task's `model` may now be `verbatim:title` (R8's `provider:model` shape, with
+no provider). `curate()` returns before `resolve()`: every item kept, tier
+`act`, `line` the title with whitespace collapsed, C0/C1 controls, bidi
+controls and zero-width characters stripped, and capped to the renderer's
+visible budget (`LINE_CHARS` less the bullet), with `…` on truncation. An
+empty title falls back to the first non-empty body line. Cost is 0.0 and `why`
+is empty. `looks_like_injection` still runs and sets the flag as the model path
+does (R30). Any other `verbatim:<x>` is a `TaskError` naming the allowed value;
+`task run --model` shares the rule through `valid_model`.
+
+Cost: no rewording, no relevance judgment. A feed that needs either must name a
+real model. The sanitising is now the only defence on that text (R29), so it
+is a fixed list rather than a configurable one.
+
+**Revisit if:** a task wants the body, or a templated line, rather than the
+title (add a second allowed value, not a free-form one).
+*2026-12-02*
+
+### D40. A tick drains the queue, urgent first
+`run` executed one unit per 10-minute tick, so six tasks due together
+delivered about ten minutes apart over an hour. `run --drain [--budget N]`
+(`runner.drain`) now repeats the tick step. Units carry a `priority` column
+(migrated into existing ledgers by `connect`): dispatch submits `urgent` at 10
+and `digest` at 0, and `claim` orders `priority DESC, next_at, attempts,
+rowid`. A drain stops when idle, when paused (checked before every claim,
+H16), when the elapsed time passes the budget (default 420s, checked before
+each claim, so a started unit finishes), or on the first `rate_limited`
+outcome: providers are shared across tasks, so the rest of the queue would run
+into the same wall, and urgent units already went first. Reconcile and sweep
+run once per drain. A unit run in a drain is not claimed again in that drain,
+so a failed attempt waits for the next tick (H7) instead of spending its whole
+retry budget back to back. `tick()` and plain `run` are unchanged.
+
+Cost: a tick can now run for the whole budget, so the budget must sit well
+inside the timer interval and leave room for `health --notify` after it. One
+slow unit can still delay the units behind it by its own duration.
+
+**Revisit if:** units need concurrency, or a rate limit on one provider should
+not stop tasks that use another.
+*2026-12-02*
+
+### D41. The `prompt` urgency is removed
+D13 added `prompt` as a third delivery mode: its own message, silent
+notification. No task used it, the delivery layer never implemented the
+silence, and the operator found a silent tier indistinguishable from the
+others: with notification sound off for the whole channel, silent and loud
+look the same. A tier with no observable effect is a setting that misleads.
+
+`URGENCIES` is now `("digest", "urgent")`. A task file naming `prompt` is a
+`TaskError` saying it was removed (D41) and to use `digest` or `urgent`, rather
+than the generic "must be one of". R23 shows the tier struck through, as R24
+shows its removal; D13 and D33's mention of it stand as history.
+
+Cost: none for existing tasks. A future need for timely-but-quiet delivery has
+to be designed against a reader who has already muted the channel.
+
+**Revisit if:** a channel gains a delivery mode the reader can actually
+perceive as different (per-message sound, a separate chat).
+*2026-12-02*
+
 ## Open
 
 - ~~**O1** Repo name.~~ **Resolved: `curated-digest`.**

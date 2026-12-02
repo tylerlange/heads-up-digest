@@ -118,6 +118,43 @@ class LoadTaskTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             load_task(p)
 
+    # -- D41: the prompt tier is gone, and the error says so
+    def test_removed_prompt_urgency_is_rejected_with_a_reason(self):
+        body = GOOD.format(id="x").replace("urgency: digest", "urgency: prompt")
+        p = write(self.dir, "x.yaml", body)
+        with self.assertRaises(TaskError) as cm:
+            load_task(p)
+        self.assertIn("removed", cm.exception.reason)
+        self.assertIn("D41", cm.exception.reason)
+        self.assertIn("digest", cm.exception.reason)
+        self.assertIn("urgent", cm.exception.reason)
+
+    def test_urgent_urgency_still_loads(self):
+        body = GOOD.format(id="x").replace("urgency: digest", "urgency: urgent")
+        self.assertEqual(load_task(write(self.dir, "x.yaml", body)).urgency,
+                         "urgent")
+
+    # -- D39: verbatim:title is the one non-provider model
+    def test_verbatim_title_model_loads(self):
+        body = GOOD.format(id="x").replace(
+            "model: gemini:gemini-3.6-flash", "model: verbatim:title")
+        self.assertEqual(load_task(write(self.dir, "x.yaml", body)).model,
+                         "verbatim:title")
+
+    def test_other_verbatim_models_are_rejected_naming_the_allowed_one(self):
+        for spec in ("verbatim:body", "verbatim:", "verbatim:Title"):
+            with self.subTest(spec=spec):
+                body = GOOD.format(id="x").replace(
+                    "model: gemini:gemini-3.6-flash", f"model: '{spec}'")
+                with self.assertRaises(TaskError) as cm:
+                    load_task(write(self.dir, "x.yaml", body))
+                self.assertIn("verbatim:title", cm.exception.reason)
+
+    def test_valid_model_shares_the_verbatim_rule(self):
+        from curated_digest.task import valid_model
+        self.assertTrue(valid_model("verbatim:title"))
+        self.assertFalse(valid_model("verbatim:body"))
+
     # -- id must match filename stem, or state silently orphans
     def test_id_filename_mismatch_is_rejected(self):
         p = write(self.dir, "other-name.yaml", GOOD.format(id="claude-changelog"))

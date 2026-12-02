@@ -321,3 +321,132 @@ class Confinement(Base):
             self.assertEqual((self.dir / "tok.txt").read_text().strip(), "absent")
         finally:
             os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+
+
+class Drain(Base):
+    """D40: a drain is a bounded sequence of units, stopped by idle, pause, a
+    time budget or the first rate limit."""
+
+    def submit(self, c, jid, cmd="echo x >> runs.txt", priority=0):
+        self.ledger.define_job(c, jid, cmd, cwd=str(self.dir))
+        return self.ledger.submit(c, jid, priority=priority)
+
+    def test_drains_everything_pending_urgent_first(self):
+        with self.ledger.connect() as c:
+            self.submit(c, "digest-old", "echo digest-old >> order.txt")
+            self.submit(c, "digest-new", "echo digest-new >> order.txt")
+            self.submit(c, "alert", "echo alert >> order.txt", priority=10)
+            out = self.runner.drain(c, self.cfg)
+        self.assertEqual(out["action"], "drained")
+        self.assertEqual(out["stopped"], "idle")
+        self.assertEqual([r["job_id"] for r in out["ran"]],
+                         ["alert", "digest-old", "digest-new"])
+        self.assertTrue(all(r["outcome"] == "done" for r in out["ran"]))
+        self.assertEqual((self.dir / "order.txt").read_text().split(),
+                         ["alert", "digest-old", "digest-new"])
+
+    def test_idle_returns_cleanly(self):
+        with self.ledger.connect() as c:
+            out = self.runner.drain(c, self.cfg)
+        self.assertEqual((out["action"], out["ran"], out["stopped"]),
+                         ("drained", [], "idle"))
+
+    def test_stops_at_the_first_rate_limit_and_leaves_the_rest_pending(self):
+        limited = "echo \"you've hit your session limit\" >&2; exit 1"
+        with self.ledger.connect() as c:
+            self.submit(c, "alert", limited, priority=10)
+            self.submit(c, "digest")
+            out = self.runner.drain(c, self.cfg)
+            self.assertEqual(out["stopped"], "rate_limited")
+            self.assertEqual([r["outcome"] for r in out["ran"]], ["rate_limited"])
+            self.assertEqual(self.unit(c, "digest")["status"], "pending")
+        self.assertEqual(self.runs(), 0)
+
+    def test_stops_on_budget_but_never_mid_unit(self):
+        ticks = iter([0, 0, 100, 500, 500])     # start, check1, check2, check3
+        with self.ledger.connect() as c:
+            for j in ("a", "b", "c"):
+                self.submit(c, j)
+            out = self.runner.drain(c, self.cfg, budget_seconds=420,
+                                    now_fn=lambda: next(ticks))
+            self.assertEqual(out["stopped"], "budget")
+            self.assertEqual(len(out["ran"]), 2)
+            self.assertEqual(self.ledger.counts(c)["pending"], 1)
+
+    def test_stops_when_paused_and_claims_nothing(self):
+        with self.ledger.connect() as c:
+            self.submit(c, "a")
+            self.config.pause_flag().parent.mkdir(parents=True, exist_ok=True)
+            self.config.pause_flag().write_text("test")
+            out = self.runner.drain(c, self.cfg)
+            self.assertEqual((out["ran"], out["stopped"]), ([], "paused"))
+            self.assertEqual(self.unit(c, "a")["status"], "pending")
+
+    def test_pause_mid_drain_stops_before_the_next_claim(self):
+        flag = self.config.pause_flag()
+        with self.ledger.connect() as c:
+            self.submit(c, "a", f"mkdir -p {flag.parent} && touch {flag}",
+                        priority=10)
+            self.submit(c, "b")
+            out = self.runner.drain(c, self.cfg)
+            self.assertEqual(out["stopped"], "paused")
+            self.assertEqual([r["job_id"] for r in out["ran"]], ["a"])
+            self.assertEqual(self.unit(c, "b")["status"], "pending")
+
+    def test_a_failing_unit_gets_one_attempt_per_drain(self):
+        """H6/H7: retries are spread across ticks. Re-claiming a failed unit in
+        the same drain would burn its whole retry budget back to back."""
+        with self.ledger.connect() as c:
+            self.submit(c, "bad", "exit 3")
+            out = self.runner.drain(c, self.cfg)
+            self.assertEqual(len(out["ran"]), 1)
+            self.assertEqual(self.unit(c, "bad")["attempts"], 1)
+            self.assertEqual(self.unit(c, "bad")["status"], "pending")
+
+    def test_tick_still_runs_exactly_one_unit(self):
+        with self.ledger.connect() as c:
+            self.submit(c, "a")
+            self.submit(c, "b")
+            self.runner.tick(c, self.cfg)
+            self.assertEqual(self.ledger.counts(c)["pending"], 1)
+
+
+class Priority(Base):
+    def test_claim_orders_priority_then_age(self):
+        with self.ledger.connect() as c:
+            for j in ("old", "new", "hot"):
+                self.ledger.define_job(c, j, "true", cwd=str(self.dir))
+            self.ledger.submit(c, "old")
+            self.ledger.submit(c, "new")
+            self.ledger.submit(c, "hot", priority=10)
+            order = [self.ledger.claim(c)["job_id"] for _ in range(3)]
+        self.assertEqual(order, ["hot", "old", "new"])
+
+    def test_priority_defaults_to_zero(self):
+        with self.ledger.connect() as c:
+            self.ledger.define_job(c, "j", "true")
+            self.ledger.submit(c, "j")
+            self.assertEqual(c.execute("SELECT priority FROM units").fetchone()[0], 0)
+
+    def test_migration_adds_the_column_to_an_existing_ledger(self):
+        import sqlite3
+        db = self.dir / "old.db"
+        legacy = self.ledger.SCHEMA.replace(
+            "  priority           INTEGER NOT NULL DEFAULT 0,"
+            "   -- D40: urgent claims first\n", "")
+        self.assertNotIn("priority", legacy)
+        raw = sqlite3.connect(db)
+        raw.executescript(legacy)
+        raw.execute("INSERT INTO jobs(job_id, cmd, created_at) VALUES ('j','true',1)")
+        raw.execute("INSERT INTO units(job_id, run_id, status, created_at, next_at) "
+                    "VALUES ('j','r','pending',1,1)")
+        raw.commit()
+        raw.close()
+        for _ in range(2):                      # idempotent on the second open
+            with self.ledger.connect(db) as c:
+                cols = [r["name"] for r in c.execute("PRAGMA table_info(units)")]
+                self.assertEqual(cols.count("priority"), 1)
+                self.assertEqual(
+                    c.execute("SELECT priority FROM units").fetchone()[0], 0)
+        with self.ledger.connect(db) as c:
+            self.assertEqual(self.ledger.claim(c)["run_id"], "r")
