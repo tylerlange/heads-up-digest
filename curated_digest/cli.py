@@ -1,5 +1,6 @@
 """H16/H18: the CLI. Verbs are run, status, pause, resume, requeue, plus job
-definition and submission, task commands, and instance setup (init, check)."""
+definition and submission, task commands, instance setup (init, check) and the
+inline-button poller (callbacks, D43)."""
 import argparse
 import json
 import os
@@ -301,6 +302,16 @@ def cmd_health(a):
     return 0
 
 
+def cmd_callbacks(a):
+    """D43: answer inline-button taps for up to --budget seconds, then exit.
+    Run by its own one-minute timer; a run that finds another holding the lock
+    exits 0 at once."""
+    from . import callbacks
+    res = callbacks.main(budget=a.budget)
+    print(json.dumps(res))
+    return 1 if res.get("error") else 0
+
+
 def cmd_pause(a):
     config.pause_flag().write_text(f"{a.reason or 'manual'}\n")
     print("paused — no new work will be claimed; work in flight continues")
@@ -402,6 +413,14 @@ def main(argv=None):
     hl.add_argument("--notify", action="store_true",
                     help="send an alert to the channel when unhealthy")
     hl.set_defaults(fn=cmd_health)
+
+    cb = s.add_parser("callbacks", help="answer inline-button taps (D43): "
+                      "long-poll Telegram for callback queries, run the action "
+                      "handler, exit")
+    cb.add_argument("--budget", type=int, default=50, metavar="SECONDS",
+                    help="stop polling after this long (default 50, under the "
+                         "one-minute timer)")
+    cb.set_defaults(fn=cmd_callbacks)
 
     ev = s.add_parser("events", help="recent ledger events")
     ev.add_argument("--limit", type=int, default=30)

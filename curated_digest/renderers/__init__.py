@@ -15,3 +15,7 @@ class Artifact:
     # exactly these — a renderer that caps its tiers has dropped findings the
     # curator kept, and marking those reported loses them for good (R14).
     rendered_ids: tuple[str, ...] = ()
+    # D43: inline buttons, as rows of (label, callback data). Formatting is the
+    # renderer's (R28); a channel that cannot show buttons ignores them, and
+    # the text still stands on its own.
+    buttons: tuple = ()

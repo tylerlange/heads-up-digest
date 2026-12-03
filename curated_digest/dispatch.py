@@ -9,7 +9,7 @@ most. Two in particular:
 """
 import time
 
-from . import store
+from . import actions, store
 from .channels import telegram as tg_channel
 from .curate import curate
 from .providers import RateLimited          # noqa: F401  (callers catch it)
@@ -110,7 +110,9 @@ def _run(conn, task, dry_run, now) -> dict:
     artifact = renderer.render(
         judged, by_id, heading=_heading(task, now), link=task.link,
         broken_sources=store.broken_sources(conn),
-        label_sources=len(task.sources) > 1, bullet=task.bullet)
+        label_sources=len(task.sources) > 1, bullet=task.bullet,
+        actions=task.actions,
+        button=_button_maker(conn, task, by_id) if task.actions else None)
 
     if artifact is None:
         out["outcome"] = "silent"        # R26: the normal, correct outcome
@@ -147,6 +149,24 @@ def _run(conn, task, dry_run, now) -> dict:
     else:
         out["outcome"] = "delivery_failed"
     return out
+
+
+def _button_maker(conn, task, by_id):
+    """D43: callback data for an item's button, minting one token per item.
+
+    Only item ids the renderer presents reach this, and the token row records
+    the ids from our own store, so what a tap can later hand the action
+    handler is fixed here, at send time, by the engine. Nothing the model
+    wrote is involved: the curator's line is display text only (R31)."""
+    tokens = {}
+
+    def button(item_id, action_id):
+        if item_id not in tokens:
+            it = by_id[item_id]
+            tokens[item_id] = actions.mint_token(
+                conn, task.id, it.source_id, item_id, it.title)
+        return actions.callback_data(task.id, action_id, tokens[item_id])
+    return button
 
 
 def _enrich(task, candidates):

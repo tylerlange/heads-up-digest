@@ -46,6 +46,8 @@ BODY_CHARS = 4000
 TITLE_CHARS = 200
 TIMEOUT_SECONDS = 60
 FINDINGS_ARE_CURRENT = True
+# Addressed by `run`, not `url`, in a task file (task._parse_sources).
+COMMAND_SOURCE = True
 
 # R32: no process handling content destined for a prompt carries secrets. These
 # checks are the most privileged thing in the pipeline — they run shell on the
