@@ -77,11 +77,15 @@ def cmd_task_list(a):
     tasks, errors = task.load_all(_tasks_dir())
     with ledger.connect() as c:
         store.ensure_schema(c)
+        owner = task.bundle_of(tasks)
         for t in tasks:
             lr = store.last_run(c, t.id)
             due = task.is_due(t.schedule, lr, time.time(), window=t.window)
-            print(f"  {t.id:<24} {t.schedule:<16} {t.model:<28} "
-                  f"{'DUE' if due else 'waiting'}")
+            # D45: a member is never due itself; say which bundle runs it.
+            state = (f"in {owner[t.id].id}" if t.schedule == task.BUNDLED and t.id in owner
+                     else "DUE" if due else "waiting")
+            model = f"bundle of {len(t.members)}" if t.kind == "bundle" else t.model
+            print(f"  {t.id:<24} {t.schedule:<16} {model:<28} {state}")
     # R9: broken tasks are surfaced, never silently skipped.
     for e in errors:
         print(f"  BROKEN  {e}")
@@ -110,10 +114,28 @@ def cmd_task_run(a):
         # become the model every scheduled run afterwards uses.
         t = replace(t, model=a.model)
 
+    if t.kind == "bundle" and a.model:
+        print(json.dumps({"error": "--model does not apply to a bundle; each "
+                                   "member names its own (D45)"}))
+        return 2
+
     from .providers import ProviderError, RateLimited
     try:
         with ledger.connect() as c:
-            res = dispatch.run_task(c, t, dry_run=a.dry_run)
+            if t.kind == "bundle":
+                # D45. Problems are reported in the message and by `check`;
+                # they never stop the members that did load.
+                members, problems = task.bundle_members(t, tasks)
+                res = dispatch.run_bundle(c, t, members, problems=problems,
+                                          dry_run=a.dry_run)
+                if not a.dry_run:
+                    # A member's runs are its bundle's, so R37's staleness
+                    # check sees a member that stopped running.
+                    for m in members:
+                        if res["members"][m.id]["outcome"] != "rate_limited":
+                            store.record_run(c, m.id)
+            else:
+                res = dispatch.run_task(c, t, dry_run=a.dry_run)
             if not a.dry_run:
                 store.record_run(c, t.id)
     except RateLimited as e:
@@ -138,8 +160,11 @@ def cmd_task_run(a):
         return 1
     if a.dry_run and res.get("artifact"):
         print(res["artifact"])
+        # D43: the keyboard, as rows of labels. Callback data is never printed.
+        for row in res.get("buttons") or ():
+            print("  ".join(f"[{label}]" for label, _ in row))
         print("---")
-    print(json.dumps({k: v for k, v in res.items() if k != "artifact"}))
+    print(json.dumps({k: v for k, v in res.items() if k not in ("artifact", "buttons")}))
     return 0
 
 

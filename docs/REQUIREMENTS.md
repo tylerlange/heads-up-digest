@@ -60,7 +60,8 @@ same curated content**, not two projects. This is the load-bearing architectural
 - **R6.** A task is a declarative data file, validated against a schema (D9). Adding a
   task means adding a file — no code change, no new unit, no restart.
 - **R7.** Every task declares: id, source, criteria, schedule, model, renderer, channel,
-  urgency.
+  urgency. A bundle (D45) declares id, members, schedule, renderer, channel, urgency
+  and heading; its members keep everything else.
 - **R8.** `model` is per-task and mandatory, expressed as `provider:model`. No implicit
   default — the default is where cost silently accumulates. A cheap relevance filter and
   an expensive synthesis step may name different providers. One exception: `verbatim:title`
@@ -106,11 +107,13 @@ this system can be wrong.
 ## 7. Delivery
 
 - **R23.** Two delivery modes, declared per task (three under D13; `prompt` removed, D41):
-  - `digest` — batched into the next window. Default.
+  - `digest` — batched into the next window. Default. Several digest tasks can be
+    delivered as one message by a bundle (D45); otherwise each task is its own message.
   - ~~`prompt` — delivered on its own, within one tick, silent notification. For content
     that is timely but not an emergency (a summary of a new database row).~~ *(removed,
     D41: a task file naming it is a load error.)*
   - `urgent` — interrupts. Earned by the host being broken or an explicit flag.
+    Never bundled (D45).
 - **R24.** *(removed — was an urgent-volume cap. Urgency is a property of the content;
   capping it by count would suppress real signal to satisfy a quota.)*
 - **R25.** Urgent is delivered within one dispatcher tick; the tick interval is **≤ 10
@@ -120,7 +123,11 @@ this system can be wrong.
   interest. One phone screen. No tables. Self-contained lines. Each bullet links
   to the item it came from; a task-level footer link is single-source only.
   Tiers are capped, so the renderer reports which items it actually showed and
-  only those are marked reported — an item goes in whole or waits (R14).
+  only those are marked reported — an item goes in whole or waits (R14). A bundle
+  (D45) is one message for several tasks: a verdict line first, then a section per
+  member with something new, needs-you sections ahead of FYI-only ones; each member
+  is marked reported on exactly what it showed, and only after the one send is
+  confirmed.
 - **R28.** Formatting rules live in the renderer, never in the pipeline.
 
 ## 8. Security
@@ -190,7 +197,8 @@ configuration, none tested behaviour, and three failures shipped looking correct
   is lost (D33). The health alerter is exempt: R25/R42b still interrupt at any hour.
 - **R52.** Every delivered artifact is **archived as sent** (D34). Without it no
   change to criteria, prompt or voice can be evaluated after the fact.
-- **R53.** A task may declare `actions`: buttons on each delivered item (D43). The
+- **R53.** A task may declare `actions`: buttons on each delivered item (D43). In a
+  bundle (D45) buttons are numbered across the whole message. The
   only inbound input is a callback query from the configured chat (and user, when
   set). Its data is validated and resolved through an expiring token in the store;
   the handler gets ids from the store as argv, no shell, a scrubbed environment

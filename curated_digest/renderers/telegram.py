@@ -9,6 +9,7 @@ All formatting rules live here. The pipeline knows nothing about phones.
 """
 import html
 import re
+from dataclasses import dataclass
 
 from . import Artifact
 
@@ -223,3 +224,127 @@ def render(judgments, items_by_id, *, heading, link=None,
     return Artifact("\n".join(parts), kind="html", title=heading,
                     rendered_ids=rendered,
                     buttons=keyboard(rendered, actions, button) if button else ())
+
+
+# --- D45: one message for several tasks -----------------------------------
+
+@dataclass(frozen=True)
+class Section:
+    """One member task's share of a bundle, as the pipeline hands it over.
+
+    `broken` are lines saying what did not work for this member this run (a
+    source that failed, a model that errored). They are shown, never dropped
+    (R36), and they count as content: a member that is only broken still gets
+    its heading.
+    """
+    key: str                     # member task id; state is keyed on it
+    title: str
+    judgments: tuple
+    items_by_id: dict
+    link: str | None = None
+    label_sources: bool = False
+    bullet: str = "line"
+    actions: tuple = ()
+    button: object = None        # (item_id, action_id) -> callback data
+    broken: tuple = ()
+
+
+def section_title(heading: str) -> str:
+    """A member's heading without its date: the bundle's first line already
+    carries one. "Jobs · {date}" -> "Jobs"."""
+    t = heading.replace("{date}", "").replace("{time}", "")
+    return t.strip(" ·-—–:|,") or heading
+
+
+def _verdict(need: int, fyi: int, broken: int) -> str:
+    parts = []
+    if need:
+        parts.append(f"{need} need{'s' if need == 1 else ''} you")
+    if fyi:
+        parts.append(f"{fyi} FYI")
+    if broken:
+        parts.append(f"{broken} not working")
+    return " · ".join(parts)
+
+
+def render_bundle(sections, *, heading, broken_sources=(), problems=()) -> Artifact | None:
+    """D45: every member's findings as one message, or None.
+
+    The first line is the verdict, so the notification preview alone says
+    whether anything needs the reader. Sections with something to act on (or
+    something broken) come first, then the FYI-only ones, each in the bundle's
+    member order. A member with nothing new contributes nothing at all (R26);
+    if every member is empty there is no message.
+
+    Buttons (D43) are numbered across the whole message, so a keyboard row
+    can only mean one bullet however many members carry buttons. Each row
+    records the body line of its bullet, so a split message can put the row
+    under it.
+
+    `broken_sources` are failing sources (R36) that no member line already
+    shows; `problems` are (member id, reason) pairs for listed tasks the
+    bundle could not run. Both go in a closing "Not working" block.
+    """
+    blocks, injected = [], 0
+    need = fyi_n = broken_n = 0
+    for s in sections:
+        kept = [j for j in s.judgments if j.keep]
+        act, fyi, rendered = _select(kept, s.items_by_id)
+        injected += len({j.item_id for j in s.judgments if j.injection})
+        if not act and not fyi and not s.broken:
+            continue                    # R26: nothing new adds nothing
+        need += len(act)
+        fyi_n += len(fyi)
+        broken_n += len(s.broken)
+        blocks.append((bool(act or s.broken), s, act, fyi, rendered))
+    broken_n += len(broken_sources) + len(problems)
+
+    if not blocks and not broken_sources and not problems and not injected:
+        return None
+
+    # Needs-you first; sorted() is stable, so member order holds within each.
+    blocks.sort(key=lambda b: not b[0])
+
+    lines = [f"<b>{html.escape(_verdict(need, fyi_n, broken_n) or 'Heads up')}"
+             f"</b> · {html.escape(heading)}"]
+    buttons, anchors, sections_out, number = [], [], [], 0
+    for _, s, act, fyi, rendered in blocks:
+        title = html.escape(s.title)
+        if s.link and SAFE_URL.match(s.link):
+            title = f'<a href="{html.escape(s.link, quote=True)}">{title}</a>'
+        lines += ["", f"<b>{title}</b>"]
+        numbers = {}
+        if s.actions and s.button:
+            for iid in rendered:
+                number += 1
+                numbers[iid] = number
+        first_line = {}
+        for j in act + fyi:
+            first_line.setdefault(j.item_id, len(lines))
+            lines += _bullet(s.items_by_id[j.item_id], j, s.label_sources, s.bullet,
+                             numbers.get(j.item_id)).split("\n")
+        for b in s.broken:
+            lines.append(f"⚠ {html.escape(b)}")
+        for iid in rendered:
+            if iid in numbers:
+                buttons.append(tuple((f"{numbers[iid]} {a.label}", s.button(iid, a.id))
+                                     for a in s.actions))
+                anchors.append(first_line[iid])
+        sections_out.append((s.key, rendered))
+
+    if broken_sources or problems:
+        lines += ["", "Not working"]
+        for src in broken_sources:
+            lines.append(f"• {html.escape(str(src['source_id']))} — "
+                         f"{src['consecutive_failures']} failed fetches")
+        for mid, why in problems:
+            lines.append(f"• {html.escape(mid)} — {html.escape(why)}")
+
+    if injected:
+        lines += ["", f"⚠ {injected} item(s) contained text addressed to the "
+                      f"filter. Judged on subject matter, not obeyed."]
+
+    return Artifact("\n".join(lines), kind="html", title=heading,
+                    rendered_ids=tuple(i for _, ids in sections_out for i in ids),
+                    buttons=tuple(buttons), button_lines=tuple(anchors),
+                    sections=tuple(sections_out))

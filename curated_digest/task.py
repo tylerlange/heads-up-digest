@@ -39,8 +39,18 @@ REQUIRED = ("id", "source", "criteria", "schedule", "model", "renderer",
             "channel", "urgency", "heading")
 # R7 lists id/source/criteria/schedule/model/renderer/channel/urgency; heading
 # is required too so a rendered message never has to invent a title.
-OPTIONAL = ("link", "prefilter", "window", "bullet", "actions")
+OPTIONAL = ("link", "prefilter", "window", "bullet", "actions", "kind")
 KNOWN_KEYS = set(REQUIRED) | set(OPTIONAL)
+
+# D45: a bundle delivers several tasks as one message. It has no source,
+# criteria or model of its own: its members keep all of that and only give up
+# delivering on their own schedule.
+KINDS = ("task", "bundle")
+BUNDLE_REQUIRED = ("id", "kind", "members", "schedule", "renderer", "channel",
+                   "urgency", "heading")
+BUNDLE_OPTIONAL = ("window",)
+# A member's schedule. It is never due by itself; its bundle runs it.
+BUNDLED = "bundled"
 
 
 @dataclass(frozen=True)
@@ -94,6 +104,8 @@ class Task:
     bullet: str = "line"         # see BULLETS
     actions: tuple = ()          # tuple[Action, ...]; buttons per item (D43)
     path: str = ""               # file it came from
+    kind: str = "task"           # task | bundle (D45)
+    members: tuple = ()          # bundle only: member task ids, display order
 
 
 class TaskError(Exception):
@@ -139,6 +151,12 @@ def load_task(path) -> Task:
     # R9's isolation guarantee is only as good as this check: an unrecognised
     # key (a typo'd `critera:`) must fail loudly rather than be silently
     # dropped and quietly disable whatever it was meant to configure.
+    kind = d.get("kind", "task")
+    if kind not in KINDS:
+        raise TaskError(path, f"kind {kind!r} must be one of {KINDS}")
+    if kind == "bundle":
+        return _load_bundle(path, d)
+
     unknown = set(d) - KNOWN_KEYS
     if unknown:
         raise TaskError(path, f"unknown field(s): {', '.join(sorted(unknown))}")
@@ -146,15 +164,7 @@ def load_task(path) -> Task:
     for key in REQUIRED:
         _require(d, key, path)
 
-    task_id = d["id"]
-    if not isinstance(task_id, str) or not ID_RE.match(task_id):
-        raise TaskError(path, f"id {task_id!r} is not filename-safe")
-    # R15/state key off id, keyed by filename elsewhere — a mismatch here
-    # silently orphans state under a stale id the next time the file is
-    # renamed, so id and filename stem must always agree.
-    if task_id != path.stem:
-        raise TaskError(
-            path, f"id {task_id!r} does not match filename {path.stem!r}")
+    task_id = _check_id(path, d["id"])
 
     sources = _parse_sources(path, d["source"], task_id)
 
@@ -182,10 +192,20 @@ def load_task(path) -> Task:
     schedule = d["schedule"]
     if not isinstance(schedule, str):
         raise TaskError(path, "schedule must be a string")
-    try:
-        parse_schedule(schedule)
-    except TaskError:
-        raise TaskError(path, f"schedule {schedule!r} is not a recognised form")
+    if schedule == BUNDLED:
+        # D45: urgent never waits for a batch (R25, R42b), and a member's hours
+        # are its bundle's, so a window here could only disagree with them.
+        if urgency == "urgent":
+            raise TaskError(path, "an urgent task is never bundled (D45); give "
+                                  "it its own schedule")
+        if d.get("window") is not None:
+            raise TaskError(path, "a bundled task has no window of its own; "
+                                  "set it on the bundle (D45)")
+    else:
+        try:
+            parse_schedule(schedule)
+        except TaskError:
+            raise TaskError(path, f"schedule {schedule!r} is not a recognised form")
 
     link = d.get("link")
     if link is not None and (not isinstance(link, str) or not re.match(r"^https?://", link)):
@@ -244,6 +264,129 @@ def load_task(path) -> Task:
     )
 
 
+def _check_id(path, task_id) -> str:
+    if not isinstance(task_id, str) or not ID_RE.match(task_id):
+        raise TaskError(path, f"id {task_id!r} is not filename-safe")
+    # R15/state key off id, keyed by filename elsewhere — a mismatch here
+    # silently orphans state under a stale id the next time the file is
+    # renamed, so id and filename stem must always agree.
+    if task_id != path.stem:
+        raise TaskError(
+            path, f"id {task_id!r} does not match filename {path.stem!r}")
+    return task_id
+
+
+def _load_bundle(path, d) -> Task:
+    """D45: `kind: bundle`. Only what delivery needs: when, where, under what
+    heading, and which tasks in which order. Anything a member owns (source,
+    criteria, model, actions) is refused here rather than ignored, so nobody
+    edits a field that does nothing."""
+    unknown = set(d) - set(BUNDLE_REQUIRED) - set(BUNDLE_OPTIONAL)
+    if unknown:
+        raise TaskError(path, f"field(s) not allowed on a bundle: "
+                              f"{', '.join(sorted(unknown))} (D45: members own them)")
+    for key in BUNDLE_REQUIRED:
+        _require(d, key, path)
+    task_id = _check_id(path, d["id"])
+
+    members = d["members"]
+    if (not isinstance(members, list) or not members
+            or not all(isinstance(m, str) and ID_RE.match(m) for m in members)):
+        raise TaskError(path, "members must be a non-empty list of task ids")
+    dup = sorted({m for m in members if members.count(m) > 1})
+    if dup:
+        raise TaskError(path, f"duplicate member(s): {', '.join(dup)}")
+    if task_id in members:
+        raise TaskError(path, "a bundle cannot contain itself")
+
+    if d["urgency"] != "digest":
+        raise TaskError(path, "a bundle's urgency must be 'digest': urgent is "
+                              "never bundled (D45)")
+    schedule = d["schedule"]
+    try:
+        if not isinstance(schedule, str) or schedule == BUNDLED:
+            raise TaskError(path, "")
+        parse_schedule(schedule)
+    except TaskError:
+        raise TaskError(path, f"schedule {schedule!r} is not a recognised form")
+    window = d.get("window")
+    if window is not None:
+        if not isinstance(window, str) or not WINDOW_RE.match(window):
+            raise TaskError(path, f"window {window!r} must be 'HH:MM-HH:MM'")
+        try:
+            parse_window(window)
+        except TaskError as e:
+            raise TaskError(path, e.reason)
+
+    return Task(id=task_id, sources=(), criteria="", schedule=schedule, model="",
+                renderer=str(d["renderer"]), channel=str(d["channel"]),
+                urgency="digest", heading=str(d["heading"]), window=window,
+                path=str(path), kind="bundle", members=tuple(members))
+
+
+def _bundles(tasks) -> list:
+    """Bundles by id: the order that decides which claims a shared member."""
+    return sorted((t for t in tasks if getattr(t, "kind", "task") == "bundle"),
+                  key=lambda t: t.id)
+
+
+def bundle_members(bundle, tasks) -> tuple[list, list]:
+    """D45: the member tasks a bundle runs, in its order, and the problems
+    that kept any listed id out: (members, [(member id, reason), ...]).
+
+    One bad member must not take the morning message down with it (R9, R35),
+    so a problem excludes that member and is reported, never raised. A member
+    claimed by two bundles stays with the first by id, so it can never be
+    delivered twice."""
+    by_id = {t.id: t for t in tasks}
+    claimed = {}
+    for b in _bundles(tasks):
+        for m in b.members:
+            claimed.setdefault(m, b.id)
+    members, problems = [], []
+    for mid in bundle.members:
+        t = by_id.get(mid)
+        if t is None:
+            problems.append((mid, "task file missing or did not load"))
+        elif t.kind == "bundle":
+            problems.append((mid, "is a bundle; bundles do not nest"))
+        elif t.urgency == "urgent":
+            problems.append((mid, "is urgent; urgent is never bundled"))
+        elif t.schedule != BUNDLED:
+            problems.append((mid, f"has its own schedule; set `schedule: {BUNDLED}`"))
+        elif claimed.get(mid) != bundle.id:
+            problems.append((mid, f"already in bundle {claimed.get(mid)}"))
+        elif (t.renderer, t.channel) != (bundle.renderer, bundle.channel):
+            problems.append((mid, "renderer or channel differs from the bundle's"))
+        else:
+            members.append(t)
+    return members, problems
+
+
+def bundle_errors(tasks) -> list:
+    """Cross-file problems as TaskErrors, for load_all (R9: loud, isolated).
+    A bundled task no bundle lists would otherwise never run, silently."""
+    errors = []
+    listed = set()
+    for b in _bundles(tasks):
+        listed |= set(b.members)
+        _, problems = bundle_members(b, tasks)
+        errors += [TaskError(b.path, f"member {mid} {why} (D45)") for mid, why in problems]
+    errors += [TaskError(t.path, f"`schedule: {BUNDLED}` but no bundle lists "
+                                 f"{t.id}, so it never runs (D45)")
+               for t in tasks if t.schedule == BUNDLED and t.id not in listed]
+    return errors
+
+
+def bundle_of(tasks) -> dict:
+    """member id -> the bundle that runs it (the first by id, as above)."""
+    out = {}
+    for b in _bundles(tasks):
+        for m in b.members:
+            out.setdefault(m, b)
+    return out
+
+
 def _parse_actions(path, raw) -> tuple:
     """D43. Optional; absent or empty means no buttons, exactly as before."""
     from .actions import ACTION_ID_RE, LABEL_MAX, MAX_ACTIONS
@@ -284,6 +427,7 @@ def load_all(directory) -> tuple[list[Task], list[TaskError]]:
             errors.append(e)
         except Exception as e:  # noqa: BLE001 - any surprise still isolates
             errors.append(TaskError(path, f"unexpected error: {e}"))
+    errors += bundle_errors(tasks)
     return tasks, errors
 
 
@@ -417,6 +561,9 @@ def is_due(schedule: str, last_run: int | None, now: float, tz_offset_hours=None
     This deliberately does not touch the health alerter (R25/R42b): the host being
     broken still interrupts at any hour. Only content digests keep hours.
     """
+    if schedule == BUNDLED:
+        return False            # D45: its bundle runs it, never the dispatcher
+
     if not in_window(window, now, tz_offset_hours):
         return False
 

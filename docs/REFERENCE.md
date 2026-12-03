@@ -30,7 +30,7 @@ There is no heartbeat message. Liveness comes from an external watchdog that a c
 bin/curated-digest task list                  # schedules, models, what is due
 bin/curated-digest task run <id> --dry-run    # real output, no state written
 bin/curated-digest task run <id> --model gemini:gemini-3.7-flash   # try another model once
-bin/curated-digest task sent [<id>] -n 5      # digests as they were actually delivered
+bin/curated-digest task sent [<id>] -n 5      # digests as they were actually delivered (a bundle under its own id)
 bin/curated-digest status                     # harness counts and anything needing attention
 bin/curated-digest health                     # self-check, pings the watchdog if clean
 bin/curated-digest pause                      # stop new runs without killing work in flight
@@ -44,6 +44,7 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | File | Holds | Format |
 |---|---|---|
 | `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`, or `verbatim:title` to deliver item titles with no model call, D39), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`), `actions` (up to 4 `{id, label}` buttons per delivered item, D43) |
+| `tasks/<bundle>.yaml` | One message for several tasks (D45) | YAML: `id`, `kind: bundle`, `members` (task ids, display order), `schedule`, `renderer`, `channel`, `urgency` (`digest` only), `heading`; optional `window`. Each member says `schedule: bundled` and keeps its own sources, criteria, model and actions |
 | `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, optional `TELEGRAM_ALLOWED_USER_ID` (the only user whose button taps count, D43) | `KEY=value`, mode 0600 |
 | `gemini.env` | `GEMINI_API_KEY` (for `gemini:` models) | `KEY=value`, mode 0600 |
 | `anthropic.env` | `ANTHROPIC_API_KEY` (for `anthropic:` models; read from this file only, never from the environment, D42) | `KEY=value`, mode 0600 |

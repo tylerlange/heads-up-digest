@@ -598,3 +598,84 @@ is a broken check (R36), never fewer findings.
 
 **Revisit if:** a check wants per-item urgency or tier, rather than the task's.
 *2026-12-02*
+
+### D45. Bundles: several tasks, one message
+D6 promised one message instead of a trickle, but the unit of batching was
+the task: every digest task due at the same hour sent its own message, so a
+morning with four tasks due at 07:00 arrived as four notifications in three
+minutes (D40 made them arrive together; it did not make them one). The
+operator asked for one morning message.
+
+A task file may declare `kind: bundle` with `members: [task ids]`, a
+`schedule`, an optional `window`, `renderer`, `channel`, `urgency` and
+`heading`, and nothing a member owns (source, criteria, model, prefilter,
+bullet, link, actions are load errors). A member declares
+`schedule: bundled`: it is never due on its own (`is_due` is false), and its
+sources, prefilter, model, curation, dedup and actions are unchanged. When the
+bundle runs, each member runs through the same `_prepare` a task uses, up to
+rendering, and the renderer's `render_bundle` builds one message:
+
+- **First line is the verdict**, for the notification preview: "3 need you ·
+  2 FYI · 1 not working", parts with zero left out, then the heading. A
+  member's `act` findings count as "need you".
+- **Sections** are the member's heading without its date, as a bold line
+  (linked when the member has a `link`), then its bullets as the task's own
+  digest would show them (tier caps per member, R27). Members with `act`
+  findings or a broken line come first, then FYI-only members, each group in
+  `members` order.
+- **A member with nothing new adds nothing** (R26). If every member is empty
+  there is no message. There is no "All quiet": a message that says nothing
+  happened is the heartbeat D7 rules out.
+- **Buttons (D43)** are numbered across the whole message, so a keyboard row
+  can only mean one bullet. Only items with buttons are numbered, and in a
+  bundle they are numbered even when there is one. Tokens are minted per
+  member exactly as before, so a token still maps to (member task, item) and
+  the callbacks poller and handler are unchanged. Each row records the body
+  line of its bullet (`Artifact.button_lines`), and the channel puts it on the
+  chunk holding that line; without anchors (a single task) rows stay on the
+  last chunk, as D43 had it.
+
+R14 applies to the message: nothing advances until the one send is
+confirmed, then the archive row (`kind: bundle`, under the bundle's id) and
+every member's `reported` rows are written in one savepoint, each member on
+exactly the item ids it showed (`Artifact.sections`). A failed or refused
+send advances no member. Rejections are still settled at curation, as for a
+single task (R22).
+
+Failure stays visible and isolated (R35, R36):
+
+- A member source that failed **this run** is a line under that member
+  ("disk not working (1 failed fetch)"). A standalone digest waits for three
+  consecutive failures; a bundle that runs once a day would then hide a dead
+  check for three days. Failing sources of tasks outside the bundle are listed
+  in a closing "Not working" block, as every digest does today.
+- A member whose curation raises a `ProviderError`, or anything unexpected, is
+  a line ("not run: model error"); the error text never reaches the message,
+  because it can carry fetched or model text (R31). Its findings wait.
+- A member listed but not runnable (file did not load, urgent, its own
+  schedule, already in another bundle, another channel) is excluded and named
+  under "Not working", and `load_all` reports it as a task error, so `check`
+  and `health` see it. A `schedule: bundled` task no bundle lists is a task
+  error too: it would otherwise never run, silently.
+- A member that hits a provider wall (`RateLimited`) is held, not shown. The
+  rest is delivered, then the bundle raises `RateLimited` so the harness
+  yields and retries it (D38). The retry re-runs every member; those already
+  delivered have nothing new, so the retry says only what was held.
+
+**Urgent is never bundled.** A task with `urgency: urgent` may not say
+`schedule: bundled`, a bundle's own urgency must be `digest`, and an urgent
+task listed as a member is excluded. Urgent delivery stays on its own message
+within one tick (R25, R42b).
+
+Health treats a member's interval as its bundle's (R37), and a real bundle run
+records a run for every member it ran, so a member that stops running is
+still flagged stale.
+
+Cost: a member's own hour and its standalone "Not working" report go away; a
+held member waits for the bundle's retry rather than its own; a long bundle
+splits into several Telegram messages at 4096 characters. The tier caps stay
+per member, so a bundle of many busy members can be long.
+
+**Revisit if:** a member needs its own hours inside a bundle, a bundle needs a
+cap across members, or two bundles want the same member.
+*2026-12-03*
