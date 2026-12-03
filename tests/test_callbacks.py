@@ -138,6 +138,25 @@ class Poller(unittest.TestCase):
             self.assertLessEqual(f["timeout"] + callbacks.HTTP_GRACE, 50)
         self.assertNotIn("error", res)
 
+    def test_an_instant_empty_answer_is_not_a_busy_loop(self):
+        """Seen in an end-to-end run: a fake API that answered at once made
+        700k calls in 12 seconds. Empty answers are paced and capped."""
+        api, clock, naps = FakeApi(), Clock(), []
+
+        def nap(s):
+            naps.append(s)
+            clock.t += s
+        callbacks.poll(self.c, api=api, tasks=TASKS, budget=50, runner=self.runner(),
+                       clock=clock, sleep=nap)
+        self.assertLessEqual(len(api.polls()), callbacks.MAX_CALLS)
+        self.assertTrue(naps and all(n >= callbacks.MIN_CALL_SECONDS for n in naps))
+
+    def test_calls_are_capped_per_run(self):
+        api = FakeApi()
+        callbacks.poll(self.c, api=api, tasks=TASKS, budget=10 ** 6, runner=self.runner(),
+                       clock=Clock(), sleep=lambda s: None)
+        self.assertEqual(len(api.polls()), callbacks.MAX_CALLS)
+
     def test_offset_is_persisted_and_used_on_the_next_run(self):
         api = FakeApi([tap(41, self.data())])
         self.poll(api)

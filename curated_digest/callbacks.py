@@ -41,6 +41,10 @@ POLL_SECONDS = 40           # Telegram long-poll per getUpdates call
 HTTP_GRACE = 8              # socket timeout beyond the long poll
 HANDLER_TIMEOUT = 30
 ANSWER_CHARS = 60
+# A long poll that returns at once with nothing (a proxy, a misbehaving API)
+# must not turn the budget into a busy loop against Telegram.
+MIN_CALL_SECONDS = 1.0
+MAX_CALLS = 30
 OFFSET_KEY = "telegram_update_offset"
 
 
@@ -176,7 +180,8 @@ def _lock(path):
 
 
 def poll(conn, *, api=None, tasks=None, budget=BUDGET_SECONDS,
-         runner=subprocess.run, clock=time.monotonic, now=time.time) -> dict:
+         runner=subprocess.run, clock=time.monotonic, now=time.time,
+         sleep=time.sleep) -> dict:
     """One bounded run. Returns a summary; `error` is set when getUpdates failed."""
     store.ensure_schema(conn)
     vals = telegram.settings()
@@ -196,7 +201,7 @@ def poll(conn, *, api=None, tasks=None, budget=BUDGET_SECONDS,
 
     p = _Poller(conn, api, tasks, chat_id, allowed, handler_argv(), runner, now)
     start, calls, seen = clock(), 0, 0
-    while True:
+    while calls < MAX_CALLS:
         remaining = budget - (clock() - start)
         wait = int(min(POLL_SECONDS, remaining - HTTP_GRACE))
         if wait < 1:
@@ -206,6 +211,7 @@ def poll(conn, *, api=None, tasks=None, budget=BUDGET_SECONDS,
         offset = _get_offset(conn)
         if offset is not None:
             fields["offset"] = offset
+        began = clock()
         try:
             updates = api("getUpdates", fields, wait + HTTP_GRACE) or []
         except telegram.DeliveryError as e:
@@ -218,6 +224,8 @@ def poll(conn, *, api=None, tasks=None, budget=BUDGET_SECONDS,
             seen += 1
             _set_offset(conn, u["update_id"] + 1)    # at most once: before handling
             p.handle(u)
+        if not updates and clock() - began < MIN_CALL_SECONDS:
+            sleep(MIN_CALL_SECONDS)
     out = {"action": "callbacks", "calls": calls, "updates": seen, "taps": p.taps}
     if p.errors:
         out["answer_errors"] = p.errors
