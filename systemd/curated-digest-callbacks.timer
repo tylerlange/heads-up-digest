@@ -1,0 +1,12 @@
+[Unit]
+Description=curated-digest inline-button poller, every minute (D43)
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+# A run holds a lock and stops polling after 50s, so runs never overlap; a
+# timer elapse while one is still running is skipped by systemd anyway.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -520,3 +520,81 @@ Cost: a second credential file and a second price table to keep current.
 **Revisit if:** the `claude` adapter stops depending on the environment key, or
 a model accepts sampling parameters that curation would want.
 *2026-12-02*
+
+### D43. Inline buttons: callback-only inbound, narrow exception to D2
+D2 removed the inbound path because a chat surface brought an untrusted-input
+threat model, permission relay, approval fatigue and an always-on daemon. The
+operator asked (2026-12-02) for one thing back: a tap from the phone, to give
+feedback on an item and to approve a prepared action in one step, without
+opening a terminal. Inline buttons do that without bringing back any of what
+D2 removed, so they are an exception to D2 rather than a reversal.
+
+A task may declare `actions: [{id, label}, ...]` (at most 4). Each item the
+renderer presents then gets one row of buttons; in a digest of several items
+the bullets are numbered and each row is labelled with its number, because a
+Telegram keyboard belongs to a message, not a line. The keyboard rides on the
+last chunk. A button's callback data is `<task code>|<action id>|<token>`: 6
+hex of sha256(task id), the action id, and 8 random hex minted per delivered
+item into `action_tokens` (task, source, item, title, created_at). At most 32
+bytes, inside Telegram's 64. Nothing about the item is in the button.
+
+`curated-digest callbacks` answers taps. The constraints that keep D2's threat
+model:
+
+- **No free text.** getUpdates asks for `callback_query` only; anything else
+  is skipped. Messaging the bot still does nothing (N1).
+- **Allowlisted sender.** Only the configured chat and, when
+  `TELEGRAM_ALLOWED_USER_ID` is set, that user. Others are logged `ignored`
+  and get no answer.
+- **Callback data is untrusted.** One anchored pattern, then a token lookup;
+  an unknown, expired (14 days) or mismatched token answers "expired". The
+  action must still be declared by the task file. The handler receives the
+  task, action and item ids from the engine's own row, never a field from the
+  tap.
+- **A deterministic handler.** The operator's program
+  (`CURATED_DIGEST_ACTION_HANDLER`) runs as an argv list with no shell, the
+  R32 allowlisted environment and a 30s timeout. Its first stdout line (60
+  chars) is the answer shown on the phone.
+- **No model in the loop.** Nothing a model wrote reaches the handler; the
+  curator's line is display text only (R31).
+- **No daemon.** A run is a bounded long poll (50s budget) started by a
+  one-minute timer, under a lock. No process waits for messages between runs.
+
+Every tap and its outcome go to `actions`, append-only by trigger. The update
+offset is persisted before a tap is handled, so a crash loses a tap (visible:
+no answer on the phone) rather than running a handler twice. A repeat tap on
+a button that already succeeded answers "already done" for 24 hours without
+running the handler; a failed one can be retried.
+
+Cost: a second process talks to Telegram, and it consumes the bot's update
+queue. Nothing else may call getUpdates (or set a webhook) on the same bot:
+updates it confirms are gone for the other consumer, and `allowed_updates`
+persists per bot. A task with actions also depends on the operator's handler
+being correct; the engine guarantees what reaches it, not what it does.
+
+**Revisit if:** a tap needs a parameter (that is free text by another name),
+an action needs a second confirmation, or a second consumer of the bot's
+updates appears.
+*2026-12-02*
+
+### D44. `shell-items`: a check may report several findings
+D32's revisit condition: "a check needs to report several independent findings
+at once". Buttons (D43) made it real. Five new postings or three finished
+builds folded into one headline are one item, one row of buttons and one
+identity that changes whenever any member changes, so a tap could not say
+which one it meant.
+
+`shell-items` runs a command exactly as `shell` does (config home, allowlisted
+environment, timeout, output cap, the same exit-code contract). Exit 1's
+stdout is one JSON object per line, `{"id", "title", "body"?, "url"?}`. The id
+is the item's identity and what an action handler receives; it must be
+printable, at most 200 chars, with no surrounding space and no leading `-`
+(it becomes an argv element). Findings are states (D37): one the check stops
+emitting is forgotten. A malformed line, a duplicate id or more than 50 lines
+is a broken check (R36), never fewer findings.
+
+`shell` is unchanged; a source type that is addressed by a command declares
+`COMMAND_SOURCE` and takes `run` in a task file.
+
+**Revisit if:** a check wants per-item urgency or tier, rather than the task's.
+*2026-12-02*

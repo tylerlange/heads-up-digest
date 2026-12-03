@@ -39,7 +39,7 @@ REQUIRED = ("id", "source", "criteria", "schedule", "model", "renderer",
             "channel", "urgency", "heading")
 # R7 lists id/source/criteria/schedule/model/renderer/channel/urgency; heading
 # is required too so a rendered message never has to invent a title.
-OPTIONAL = ("link", "prefilter", "window", "bullet")
+OPTIONAL = ("link", "prefilter", "window", "bullet", "actions")
 KNOWN_KEYS = set(REQUIRED) | set(OPTIONAL)
 
 
@@ -67,6 +67,15 @@ class Source:
 
 
 @dataclass(frozen=True)
+class Action:
+    """D43: one inline button. `id` reaches the operator's handler as an argv
+    element and goes into callback data, so it is a short slug; `label` is
+    only shown on the button."""
+    id: str
+    label: str
+
+
+@dataclass(frozen=True)
 class Task:
     id: str
     sources: tuple           # tuple[Source, ...] — one digest may span several
@@ -83,6 +92,7 @@ class Task:
     include: tuple[str, ...] = field(default_factory=tuple)
     exclude: tuple[str, ...] = field(default_factory=tuple)
     bullet: str = "line"         # see BULLETS
+    actions: tuple = ()          # tuple[Action, ...]; buttons per item (D43)
     path: str = ""               # file it came from
 
 
@@ -199,6 +209,8 @@ def load_task(path) -> Task:
     if bullet not in BULLETS:
         raise TaskError(path, f"bullet {bullet!r} must be one of {BULLETS}")
 
+    actions = _parse_actions(path, d.get("actions"))
+
     prefilter = d.get("prefilter") or {}
     if not isinstance(prefilter, dict):
         raise TaskError(path, "prefilter must be a mapping")
@@ -227,8 +239,36 @@ def load_task(path) -> Task:
         include=include,
         exclude=exclude,
         bullet=bullet,
+        actions=actions,
         path=str(path),
     )
+
+
+def _parse_actions(path, raw) -> tuple:
+    """D43. Optional; absent or empty means no buttons, exactly as before."""
+    from .actions import ACTION_ID_RE, LABEL_MAX, MAX_ACTIONS
+    if raw is None or raw == []:
+        return ()
+    if not isinstance(raw, list):
+        raise TaskError(path, "actions must be a list of {id, label}")
+    if len(raw) > MAX_ACTIONS:
+        raise TaskError(path, f"at most {MAX_ACTIONS} actions per task")
+    out, seen = [], set()
+    for a in raw:
+        if not isinstance(a, dict) or set(a) != {"id", "label"}:
+            raise TaskError(path, "each action needs exactly `id` and `label`")
+        aid, label = a["id"], a["label"]
+        if not isinstance(aid, str) or not ACTION_ID_RE.fullmatch(aid):
+            raise TaskError(path, f"action id {aid!r} must match {ACTION_ID_RE.pattern}")
+        if aid in seen:
+            raise TaskError(path, f"duplicate action id {aid!r}")
+        if (not isinstance(label, str) or not label.strip() or len(label) > LABEL_MAX
+                or not label.isprintable()):
+            raise TaskError(path, f"action label {label!r} must be 1-{LABEL_MAX} "
+                                  "printable characters")
+        seen.add(aid)
+        out.append(Action(aid, label.strip()))
+    return tuple(out)
 
 
 def load_all(directory) -> tuple[list[Task], list[TaskError]]:
@@ -273,16 +313,18 @@ def _parse_sources(path, source, task_id) -> tuple:
         # source, and accepting both would leave `locator` silently picking a
         # winner. A shell check with a url is a copy-paste error, not a config.
         url, command = e.get("url"), ""
-        if e["type"] == "shell":
+        # `shell` and `shell-items` (D44) are addressed by a command, not a url.
+        is_command = getattr(SOURCE_TYPES[e["type"]], "COMMAND_SOURCE", False)
+        if is_command:
             if url is not None:
-                raise TaskError(path, "a shell source takes `run`, not `url`")
+                raise TaskError(path, f"a {e['type']} source takes `run`, not `url`")
             command = e.get("run")
             if not isinstance(command, str) or not command.strip():
-                raise TaskError(path, "shell source needs a non-empty `run`")
+                raise TaskError(path, f"{e['type']} source needs a non-empty `run`")
             command, url = command.strip(), ""
         else:
             if "run" in e:
-                raise TaskError(path, f"`run` is shell-only, not {e['type']!r}")
+                raise TaskError(path, f"`run` is for check sources, not {e['type']!r}")
             if not isinstance(url, str) or not re.match(r"^https?://", url):
                 raise TaskError(path, f"source.url {url!r} is not http(s)")
 
@@ -292,8 +334,8 @@ def _parse_sources(path, source, task_id) -> tuple:
             # nothing stable to key state on. Naming it is the cheap fix, and
             # demanding the name is better than inventing `check-2`, which
             # reorders into a different check the day one is deleted.
-            if len(entries) > 1 and e["type"] == "shell":
-                raise TaskError(path, "a shell source in a list needs an `id`")
+            if len(entries) > 1 and is_command:
+                raise TaskError(path, f"a {e['type']} source in a list needs an `id`")
             sid = task_id if len(entries) == 1 else f"{task_id}/{_slug(url)}"
         elif len(entries) > 1 or sid != task_id:
             sid = sid if sid.startswith(f"{task_id}") else f"{task_id}/{sid}"

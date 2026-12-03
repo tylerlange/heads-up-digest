@@ -29,7 +29,9 @@ same curated content**, not two projects. This is the load-bearing architectural
 
 ## 2. Non-goals
 
-- **N1.** No bidirectional chat (D2). Messaging the system does nothing.
+- **N1.** No bidirectional chat (D2). Messaging the system does nothing. The one
+  exception is an inline-button tap from the allowlisted sender, which runs the
+  operator's deterministic handler with ids from the engine's own store (D43).
 - **N2.** Single user. No accounts, no per-user state.
 - **N3.** Not a general agent. It runs the tasks it is given.
 - **N4.** No recommendations on money. Financial sources surface facts and deltas only.
@@ -188,6 +190,14 @@ configuration, none tested behaviour, and three failures shipped looking correct
   is lost (D33). The health alerter is exempt: R25/R42b still interrupt at any hour.
 - **R52.** Every delivered artifact is **archived as sent** (D34). Without it no
   change to criteria, prompt or voice can be evaluated after the fact.
+- **R53.** A task may declare `actions`: buttons on each delivered item (D43). The
+  only inbound input is a callback query from the configured chat (and user, when
+  set). Its data is validated and resolved through an expiring token in the store;
+  the handler gets ids from the store as argv, no shell, a scrubbed environment
+  (R32) and a timeout. A repeat tap within 24h does not re-run it. Every tap is
+  logged append-only. No model is in the path, and nothing runs between polls.
+- **R54.** A check may report several findings, one JSON object per line, each
+  with its own id (`shell-items`, D44). Malformed output is a broken check (R36).
 - **R49.** Facts the system relies on about live systems carry a verification command and
   a last-verified date; stale facts are flagged. *(Gap found in draft 1 review — a stale
   fact caused a real wrong answer.)*
@@ -196,7 +206,7 @@ configuration, none tested behaviour, and three failures shipped looking correct
 
 Market data, long-form news, arbitrary web pages; the print/e-reader renderer;
 file-sync delivery; additional channels; natural-language task definition; any
-interactive surface (D2, D24).
+interactive surface beyond D43's buttons (D2, D24).
 
 ## 13. Open
 

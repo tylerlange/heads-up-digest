@@ -11,6 +11,7 @@ You describe what matters in plain language, like "Tell me when a tool I use shi
 - One YAML task per watch, each with its own criteria and schedule.
 - One-screen digest, each line linked and marked act or FYI.
 - Never repeats an item.
+- Optional buttons on each item (feedback, one-tap approvals) that run your own handler. Taps are the only input it accepts; messages to the bot do nothing.
 
 ## Architecture
 
@@ -23,6 +24,7 @@ sources -> dedup -> prefilter -> curate (model) -> render -> deliver
 - **Deliver.** Items are marked sent only after Telegram confirms.
 - **Failures.** Broken sources raise errors. A watchdog alerts if runs stop.
 - **Harness.** A work ledger survives restarts and rate limits.
+- **Buttons.** A tap from the allowlisted user runs your handler with ids from the store, never with text from the tap ([D43](docs/DECISIONS.md)).
 
 Details: [REQUIREMENTS](docs/REQUIREMENTS.md), [DECISIONS](docs/DECISIONS.md), [HARNESS](docs/HARNESS.md), [REFERENCE](docs/REFERENCE.md).
 

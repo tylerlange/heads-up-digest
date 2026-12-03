@@ -15,7 +15,8 @@ from pathlib import Path
 
 from .. import config
 
-API = "https://api.telegram.org/bot{token}/sendMessage"
+API_BASE = "https://api.telegram.org/bot{token}/"
+API = API_BASE + "sendMessage"
 CHUNK = 3900                 # Telegram hard-limits a message at 4096
 RETRIES = 3
 
@@ -28,14 +29,24 @@ class DeliveryError(Exception):
     pass
 
 
-def _cfg() -> tuple[str, str]:
+def settings() -> dict:
+    """telegram.env as a dict, with the process environment taking priority
+    for the keys this module reads."""
     vals = {}
     if ENV_FILE.exists():
         for line in ENV_FILE.read_text().splitlines():
             k, _, v = line.partition("=")
             vals[k.strip()] = v.strip().strip('"').strip("'")
-    token = os.environ.get("TELEGRAM_BOT_TOKEN") or vals.get("TELEGRAM_BOT_TOKEN")
-    chat = os.environ.get("TELEGRAM_CHAT_ID") or vals.get("TELEGRAM_CHAT_ID")
+    for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_ALLOWED_USER_ID"):
+        if os.environ.get(k):
+            vals[k] = os.environ[k]
+    return vals
+
+
+def _cfg() -> tuple[str, str]:
+    vals = settings()
+    token = vals.get("TELEGRAM_BOT_TOKEN")
+    chat = vals.get("TELEGRAM_CHAT_ID")
     if config.is_placeholder(token) or config.is_placeholder(chat):
         raise DeliveryError(
             f"TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set in {ENV_FILE}")
@@ -55,19 +66,49 @@ def _chunks(text: str):
     return out
 
 
-def _post(token, chat_id, text, timeout, parse_mode=None) -> None:
+def _post(token, chat_id, text, timeout, parse_mode=None, reply_markup=None) -> None:
     fields = {
         "chat_id": chat_id, "text": text,
         "disable_web_page_preview": "true",
     }
     if parse_mode:
         fields["parse_mode"] = parse_mode
+    if reply_markup:
+        fields["reply_markup"] = json.dumps(reply_markup)
     data = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(API.format(token=token), data=data)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         body = json.loads(r.read())
     if not body.get("ok"):
         raise DeliveryError(f"telegram refused: {json.dumps(body)[:300]}")
+
+
+def call(token, method, fields, timeout) -> dict:
+    """Any other Bot API method (D43: getUpdates, answerCallbackQuery). Returns
+    the `result`; raises DeliveryError on a refusal or an HTTP error. The token
+    is in the url, so an error message never includes the url."""
+    data = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(API_BASE.format(token=token) + method, data=data)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        raise DeliveryError(f"telegram {method} {e.code}: {detail}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise DeliveryError(f"telegram {method} unreachable: "
+                            f"{type(e).__name__}") from None
+    if not body.get("ok"):
+        raise DeliveryError(f"telegram {method} refused: {json.dumps(body)[:300]}")
+    return body.get("result")
+
+
+def _markup(buttons) -> dict | None:
+    """D43: Artifact.buttons as Telegram's inline_keyboard."""
+    if not buttons:
+        return None
+    return {"inline_keyboard": [[{"text": label, "callback_data": data}
+                                 for label, data in row] for row in buttons]}
 
 
 def send(artifact, destination=None, *, timeout=20, sleep=time.sleep) -> bool:
@@ -83,11 +124,16 @@ def send(artifact, destination=None, *, timeout=20, sleep=time.sleep) -> bool:
     # not retried — and R14 then leaves the findings undelivered rather than
     # marking them reported.
     parse_mode = "HTML" if artifact.kind == "html" else None
+    # D43: the keyboard goes on the last chunk, under the bullets it numbers.
+    chunks = _chunks(artifact.body)
+    markup = _markup(getattr(artifact, "buttons", ()))
 
-    for chunk in _chunks(artifact.body):
+    for i, chunk in enumerate(chunks):
+        last = i == len(chunks) - 1
         for attempt in range(RETRIES):
             try:
-                _post(token, chat_id, chunk, timeout, parse_mode)
+                _post(token, chat_id, chunk, timeout, parse_mode,
+                      markup if last else None)
                 break
             except urllib.error.HTTPError as e:
                 detail = e.read().decode(errors="replace")[:300]

@@ -91,6 +91,46 @@ CREATE TABLE IF NOT EXISTS deliveries (
   kind     TEXT NOT NULL DEFAULT 'digest'   -- digest | broken-sources
 );
 CREATE INDEX IF NOT EXISTS deliveries_task ON deliveries(task_id, sent_at);
+
+-- D43: inline buttons. A button carries an opaque random token, never an item
+-- id or a title: Telegram echoes callback data back verbatim, so anything in it
+-- is untrusted on the way in. The token is looked up here, and only these
+-- columns, written by the engine itself, ever reach the action handler.
+CREATE TABLE IF NOT EXISTS action_tokens (
+  token       TEXT PRIMARY KEY,      -- 8 lowercase hex
+  task_id     TEXT NOT NULL,
+  source_id   TEXT NOT NULL,
+  item_id     TEXT NOT NULL,
+  title       TEXT,
+  created_at  INTEGER NOT NULL
+);
+
+-- D43: every tap and what came of it, including the ones refused. Append-only:
+-- the triggers below make an UPDATE or DELETE an error, so the record of what a
+-- button did cannot be rewritten by a later bug.
+CREATE TABLE IF NOT EXISTS actions (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          INTEGER NOT NULL,
+  update_id   INTEGER,
+  token       TEXT,
+  task_id     TEXT,
+  item_id     TEXT,
+  action_id   TEXT,
+  sender      TEXT,                  -- Telegram user id of the tap
+  outcome     TEXT NOT NULL,         -- done | failed | duplicate | expired | refused | ignored | invalid
+  detail      TEXT
+);
+CREATE INDEX IF NOT EXISTS actions_token ON actions(token, action_id, at);
+CREATE TRIGGER IF NOT EXISTS actions_no_update BEFORE UPDATE ON actions
+  BEGIN SELECT RAISE(ABORT, 'actions is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS actions_no_delete BEFORE DELETE ON actions
+  BEGIN SELECT RAISE(ABORT, 'actions is append-only'); END;
+
+-- Small persisted values that are not per-task state: the getUpdates offset.
+CREATE TABLE IF NOT EXISTS kv (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
 """
 
 FIRST_RUN_CAP = 10          # R15

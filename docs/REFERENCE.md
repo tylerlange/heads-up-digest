@@ -34,6 +34,7 @@ bin/curated-digest task sent [<id>] -n 5      # digests as they were actually de
 bin/curated-digest status                     # harness counts and anything needing attention
 bin/curated-digest health                     # self-check, pings the watchdog if clean
 bin/curated-digest pause                      # stop new runs without killing work in flight
+bin/curated-digest callbacks                  # answer button taps for 50s, then exit (D43)
 ```
 
 ## Configuration
@@ -42,8 +43,8 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 
 | File | Holds | Format |
 |---|---|---|
-| `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`, or `verbatim:title` to deliver item titles with no model call, D39), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`) |
-| `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | `KEY=value`, mode 0600 |
+| `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`, or `verbatim:title` to deliver item titles with no model call, D39), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`), `actions` (up to 4 `{id, label}` buttons per delivered item, D43) |
+| `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, optional `TELEGRAM_ALLOWED_USER_ID` (the only user whose button taps count, D43) | `KEY=value`, mode 0600 |
 | `gemini.env` | `GEMINI_API_KEY` (for `gemini:` models) | `KEY=value`, mode 0600 |
 | `anthropic.env` | `ANTHROPIC_API_KEY` (for `anthropic:` models; read from this file only, never from the environment, D42) | `KEY=value`, mode 0600 |
 | `reddit.env` | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | `KEY=value`, mode 0600 |
@@ -57,7 +58,8 @@ Path overrides and defaults are in [.env.example](../.env.example). Rate-limit s
 
 ## Extending
 
-- **Source types:** `rss`, `reddit`, `greenhouse` and `ashby` (public job-board APIs, filtered by `office_id=` or `location=` in the url, D35), and `shell`, a check that runs on the host: `{type: shell, id: disk, run: "checks/disk-space.sh 90"}`. Keep volatile numbers out of a check's first line of output: it is the item's identity, so a standing problem is reported once.
+- **Source types:** `rss`, `reddit`, `greenhouse` and `ashby` (public job-board APIs, filtered by `office_id=` or `location=` in the url, D35), and `shell`, a check that runs on the host: `{type: shell, id: disk, run: "checks/disk-space.sh 90"}`. Keep volatile numbers out of a check's first line of output: it is the item's identity, so a standing problem is reported once. `shell-items` takes `run` the same way and reports several findings, one JSON object per line (`{"id", "title", "body", "url"}`), each its own item (D44).
+- **Buttons (D43):** add `actions: [{id: up, label: "👍"}, {id: down, label: "👎"}]` to a task, set `CURATED_DIGEST_ACTION_HANDLER` to your program, and run `bin/curated-digest callbacks` from `systemd/curated-digest-callbacks.timer` (every minute). A tap runs `<handler> <task_id> <action_id> <item_id>` with no shell and a 30s timeout; its first stdout line is the answer shown on the phone. Nothing else may poll the same bot.
 - **A source:** a module in `curated_digest/sources/` that returns normalized `Item`s and raises `SourceError` on failure, never an empty list (R36). Register its `type` in `dispatch.SOURCE_TYPES` and in the allowed types in `task.py`. Anything a judgment needs is computed here, not by the model (R19a).
 - **A provider:** one adapter in `curated_digest/providers/` with `complete(prompt, model) -> Completion`, registered by name. It must have no tool layer, or a locked-down one (R20, D28).
 - **A channel or renderer** (`dispatch.CHANNELS` / `RENDERERS`): channels send and return confirmed success only (R14). Renderers turn judgments into an artifact and report which item ids they showed (R28).

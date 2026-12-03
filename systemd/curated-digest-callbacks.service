@@ -1,0 +1,15 @@
+[Unit]
+Description=curated-digest inline-button poller (D43): answer taps, then exit
+
+[Service]
+Type=oneshot
+# Example unit, installed by hand like the tick (see curated-digest-tick.service).
+# Only needed when a task declares `actions`. One run long-polls Telegram for
+# callback queries for at most 50 seconds and exits; the timer starts the next.
+# There is no daemon. The action handler is the program named by
+# CURATED_DIGEST_ACTION_HANDLER (an Environment= line here or the shell that
+# starts it); without one, taps are answered "not configured".
+WorkingDirectory=%h/curated-digest
+ExecStart=%h/curated-digest/bin/curated-digest callbacks --budget 50
+# The budget is 50s; this is the backstop if a handler or the network wedges.
+TimeoutStartSec=120

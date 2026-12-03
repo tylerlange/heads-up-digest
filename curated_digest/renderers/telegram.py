@@ -63,7 +63,7 @@ def _source_label(item) -> str:
     return sid.rsplit("/", 1)[-1] if "/" in sid else ""
 
 
-def _bullet(item, judgment, label_sources=False, bullet="line") -> str:
+def _bullet(item, judgment, label_sources=False, bullet="line", number=None) -> str:
     """One bullet, linked to the item it came from.
 
     A digest spanning several sources cannot be footnoted with a single link:
@@ -86,9 +86,31 @@ def _bullet(item, judgment, label_sources=False, bullet="line") -> str:
     # Outside the anchor: the label describes where the finding came from, and
     # making it part of the tappable text would imply it is part of the tip.
     label = _source_label(item) if label_sources else ""
+    # D43: with buttons, the bullet glyph becomes the item's number so a row
+    # of buttons can say which bullet it acts on.
+    lead = f"{number}. " if number is not None else BULLET
     if label:
-        return f"{BULLET}<b>{html.escape(label)}</b> · {body}"
-    return f"{BULLET}{body}"
+        return f"{lead}<b>{html.escape(label)}</b> · {body}"
+    return f"{lead}{body}"
+
+
+def keyboard(rendered_ids, actions, button) -> tuple:
+    """D43: one row per presented item, one button per action.
+
+    The digest is one message and Telegram attaches a keyboard to a message,
+    not to a line, so each row is labelled with the bullet number it belongs
+    to. A digest of one item needs no numbers. `button(item_id, action_id)`
+    returns the callback data; the renderer never sees how it is made.
+    """
+    if not actions or not rendered_ids:
+        return ()
+    numbered = len(rendered_ids) > 1
+    rows = []
+    for n, iid in enumerate(rendered_ids, 1):
+        rows.append(tuple(
+            (f"{n} {a.label}" if numbered else a.label, button(iid, a.id))
+            for a in actions))
+    return tuple(rows)
 
 
 def _select(kept, items_by_id):
@@ -138,7 +160,8 @@ def _select(kept, items_by_id):
 
 
 def render(judgments, items_by_id, *, heading, link=None,
-           broken_sources=(), label_sources=False, bullet="line") -> Artifact | None:
+           broken_sources=(), label_sources=False, bullet="line",
+           actions=(), button=None) -> Artifact | None:
     """Returns None when there is nothing worth sending.
 
     R26: silence is the default and correct outcome. Returning an empty digest
@@ -157,9 +180,12 @@ def render(judgments, items_by_id, *, heading, link=None,
         return None
 
     parts = [html.escape(heading)]
+    numbers = ({iid: n for n, iid in enumerate(rendered, 1)}
+               if actions and button and len(rendered) > 1 else {})
 
     def bullets(js):
-        return [_bullet(items_by_id[j.item_id], j, label_sources, bullet) for j in js]
+        return [_bullet(items_by_id[j.item_id], j, label_sources, bullet,
+                        numbers.get(j.item_id)) for j in js]
 
     if len(act) + len(fyi) < TIER_HEADER_MIN:
         # One blank line, then the findings. Act still comes first, so the
@@ -195,4 +221,5 @@ def render(judgments, items_by_id, *, heading, link=None,
         parts.append(f"\n→ {html.escape(link)}")
 
     return Artifact("\n".join(parts), kind="html", title=heading,
-                    rendered_ids=rendered)
+                    rendered_ids=rendered,
+                    buttons=keyboard(rendered, actions, button) if button else ())
