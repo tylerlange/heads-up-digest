@@ -12,7 +12,7 @@ import time
 from . import actions, store
 from .channels import telegram as tg_channel
 from .curate import curate
-from .providers import RateLimited          # noqa: F401  (callers catch it)
+from .providers import ProviderError, RateLimited
 from .renderers import telegram as tg_renderer
 from .sources import SOURCE_TYPES
 from .sources.base import SourceError
@@ -44,66 +44,18 @@ def run_task(conn, task, *, dry_run=False, now=None) -> dict:
     return result
 
 
+def _new_out(task, dry_run) -> dict:
+    return {"task": task.id, "dry_run": dry_run, "new": 0, "judged": 0,
+            "kept": 0, "reported": 0, "held_back": 0, "delivered": False,
+            "outcome": "ok"}
+
+
 def _run(conn, task, dry_run, now) -> dict:
-    out = {"task": task.id, "dry_run": dry_run, "new": 0, "judged": 0,
-           "kept": 0, "reported": 0, "held_back": 0, "delivered": False,
-           "outcome": "ok"}
-
-    # --- sources ----------------------------------------------------------
-    # One failing source must not cost the digest the others (R35). Each is
-    # fetched, recorded and reported independently; only if every source fails
-    # does the run have nothing to work with.
-    out["sources"] = {}
-    for i, src in enumerate(task.sources):
-        if i:
-            # Reddit 429s on back-to-back requests. Pacing here rather than in
-            # the RSS module keeps politeness a property of running a task,
-            # not of the parser.
-            time.sleep(SOURCE_GAP_SECONDS)
-        out["sources"][src.id] = _fetch_source(conn, src, out)
-
-    if all(v == "failed" for v in out["sources"].values()):
-        out["outcome"] = "source_failed"
+    out = _new_out(task, dry_run)
+    prepared = _prepare(conn, task, out, now)
+    if prepared is None:
         return _maybe_report_broken(conn, task, out, dry_run)
-
-    # --- candidates + prefilter ------------------------------------------
-    from .curate import prefilter
-    rows = store.candidates(conn, task.id, [s.id for s in task.sources])
-    candidates = prefilter(
-        [_Row(r) for r in rows], max_age_days=task.max_age_days,
-        include=list(task.include) or None, exclude=list(task.exclude) or None,
-        now=now)
-
-    # Reported so an empty run explains itself: "nothing new" and "everything
-    # was older than max_age_days" look identical otherwise.
-    out["unreported"] = len(rows)
-    out["after_prefilter"] = len(candidates)
-    if not candidates:
-        return _maybe_report_broken(conn, task, out, dry_run)
-
-    # R19a: enrichment is deterministic and happens here, not inside curation.
-    # Curation stays text-in/text-out with no network, which is what makes R20
-    # achievable at all.
-    candidates = _enrich(task, candidates)
-
-    # --- curate -----------------------------------------------------------
-    kept, judged, cost = curate(candidates, task.criteria, task.model)
-    out.update(judged=len(judged), kept=len(kept), cost_usd=cost)
-
-    by_id = {c.id: c for c in candidates}
-    rows_by_id = {r["item_id"]: r for r in rows}
-
-    # Rejected items are settled now; nothing can be lost by recording them,
-    # and not recording them means paying to re-judge them forever (R22).
-    # Rejection is a property of the item, not of one judgment: a bundled
-    # release note yields several findings and may well keep one and drop two.
-    # Marking it judged on the first `keep: false` writes it off before the kept
-    # finding has been delivered, bypassing R14 for exactly the item it protects.
-    kept_ids = {j.item_id for j in kept}
-    rejected = [rows_by_id[iid] for iid in dict.fromkeys(j.item_id for j in judged)
-                if iid not in kept_ids and iid in rows_by_id]
-    if rejected:
-        store.mark_judged(conn, task.id, rejected)
+    judged, kept, by_id, rows_by_id = prepared
 
     # --- render + deliver -------------------------------------------------
     renderer = RENDERERS[task.renderer]
@@ -118,6 +70,7 @@ def _run(conn, task, dry_run, now) -> dict:
         out["outcome"] = "silent"        # R26: the normal, correct outcome
         return out
     out["artifact"] = artifact.body
+    out["buttons"] = artifact.buttons
 
     if dry_run:
         out["outcome"] = "dry_run"
@@ -149,6 +102,192 @@ def _run(conn, task, dry_run, now) -> dict:
     else:
         out["outcome"] = "delivery_failed"
     return out
+
+
+def _prepare(conn, task, out, now):
+    """Everything up to rendering: fetch, ingest, prefilter, enrich, curate,
+    and settle rejections. Returns (judged, kept, items by id, rows by id), or
+    None when there is nothing to judge (every source failed, or nothing new);
+    `out["outcome"]` and `out["sources"]` say which. Shared by a single task
+    and a bundle's members (D45), so a member is curated exactly as it would
+    be on its own."""
+    # --- sources ----------------------------------------------------------
+    # One failing source must not cost the digest the others (R35). Each is
+    # fetched, recorded and reported independently; only if every source fails
+    # does the run have nothing to work with.
+    out["sources"] = {}
+    for i, src in enumerate(task.sources):
+        if i:
+            # Reddit 429s on back-to-back requests. Pacing here rather than in
+            # the RSS module keeps politeness a property of running a task,
+            # not of the parser.
+            time.sleep(SOURCE_GAP_SECONDS)
+        out["sources"][src.id] = _fetch_source(conn, src, out)
+
+    if all(v == "failed" for v in out["sources"].values()):
+        out["outcome"] = "source_failed"
+        return None
+
+    # --- candidates + prefilter ------------------------------------------
+    from .curate import prefilter
+    rows = store.candidates(conn, task.id, [s.id for s in task.sources])
+    candidates = prefilter(
+        [_Row(r) for r in rows], max_age_days=task.max_age_days,
+        include=list(task.include) or None, exclude=list(task.exclude) or None,
+        now=now)
+
+    # Reported so an empty run explains itself: "nothing new" and "everything
+    # was older than max_age_days" look identical otherwise.
+    out["unreported"] = len(rows)
+    out["after_prefilter"] = len(candidates)
+    if not candidates:
+        return None
+
+    # R19a: enrichment is deterministic and happens here, not inside curation.
+    # Curation stays text-in/text-out with no network, which is what makes R20
+    # achievable at all.
+    candidates = _enrich(task, candidates)
+
+    # --- curate -----------------------------------------------------------
+    kept, judged, cost = curate(candidates, task.criteria, task.model)
+    out.update(judged=len(judged), kept=len(kept), cost_usd=cost)
+
+    by_id = {c.id: c for c in candidates}
+    rows_by_id = {r["item_id"]: r for r in rows}
+
+    # Rejected items are settled now; nothing can be lost by recording them,
+    # and not recording them means paying to re-judge them forever (R22).
+    # Rejection is a property of the item, not of one judgment: a bundled
+    # release note yields several findings and may well keep one and drop two.
+    # Marking it judged on the first `keep: false` writes it off before the kept
+    # finding has been delivered, bypassing R14 for exactly the item it protects.
+    kept_ids = {j.item_id for j in kept}
+    rejected = [rows_by_id[iid] for iid in dict.fromkeys(j.item_id for j in judged)
+                if iid not in kept_ids and iid in rows_by_id]
+    if rejected:
+        store.mark_judged(conn, task.id, rejected)
+    return judged, kept, by_id, rows_by_id
+
+
+def run_bundle(conn, bundle, members, *, problems=(), dry_run=False,
+               now=None) -> dict:
+    """D45: run each member up to rendering, deliver them as one message.
+
+    Members keep their own sources, curation, model, dedup and buttons; the
+    bundle only owns when and how they are delivered. R14 is unchanged and
+    applies to the whole message: no member advances unless the one send was
+    confirmed, and then each advances on exactly the items it showed.
+
+    A member that fails is isolated (R35) and shown as a broken line, never
+    dropped (R36). A member that hits a provider wall is held, not shown: the
+    rest still goes out, and then RateLimited is raised so the harness retries
+    the bundle once the wall lifts (D38); the retry finds the members already
+    delivered with nothing new and only the held one left to say.
+    """
+    now = now or time.time()
+    store.ensure_schema(conn)
+    if dry_run:
+        conn.execute("BEGIN")           # R46, as in run_task
+    try:
+        result, walls = _run_bundle(conn, bundle, members, problems, dry_run, now)
+    finally:
+        if dry_run:
+            conn.execute("ROLLBACK")
+    if walls:
+        # After the rollback, so a dry run still writes nothing.
+        first = next(iter(walls.values()))
+        raise RateLimited(f"held by a provider limit: {', '.join(walls)}",
+                          first.kind,
+                          max((w.resume_after or 0) for w in walls.values()) or None)
+    return result
+
+
+def _run_bundle(conn, bundle, members, problems, dry_run, now):
+    out = {"task": bundle.id, "dry_run": dry_run, "kind": "bundle",
+           "members": {}, "reported": 0, "delivered": False, "outcome": "ok"}
+    sections, walls, shown = [], {}, set()
+    rmod = RENDERERS[bundle.renderer]
+    for m in members:
+        mout = _new_out(m, dry_run)
+        out["members"][m.id] = mout
+        try:
+            prepared = _prepare(conn, m, mout, now)
+        except RateLimited as e:
+            mout["outcome"] = "rate_limited"
+            walls[m.id] = e
+            continue
+        except Exception as e:      # noqa: BLE001 - R35: one member, not the message
+            mout["outcome"] = "error"
+            mout["error"] = f"{type(e).__name__}: {str(e)[:200]}"
+            # The class only: an error's text can carry fetched or model
+            # output, which must not reach the message unescaped or unjudged.
+            sections.append(rmod.Section(
+                key=m.id, title=rmod.section_title(m.heading),
+                judgments=(), items_by_id={},
+                broken=("not run: model error" if isinstance(e, ProviderError)
+                        else f"not run: {type(e).__name__}",)))
+            continue
+        failed = [sid for sid, v in mout.get("sources", {}).items() if v == "failed"]
+        shown |= set(failed)
+        broken = tuple(_failed_line(conn, m, sid) for sid in failed)
+        judged, by_id = (prepared[0], prepared[2]) if prepared else ((), {})
+        sections.append(rmod.Section(
+            key=m.id, title=rmod.section_title(m.heading),
+            judgments=tuple(judged), items_by_id=by_id,
+            link=m.link, label_sources=len(m.sources) > 1, bullet=m.bullet,
+            actions=m.actions, broken=broken,
+            button=_button_maker(conn, m, by_id) if m.actions and by_id else None))
+        if prepared:
+            out["members"][m.id]["_rows"] = prepared[3]
+
+    rows_of = {mid: mo.pop("_rows", {}) for mid, mo in out["members"].items()}
+    out["held"] = sorted(walls)
+    artifact = rmod.render_bundle(
+        sections, heading=_heading(bundle, now), problems=tuple(problems),
+        broken_sources=[b for b in store.broken_sources(conn)
+                        if b["source_id"] not in shown])
+    if artifact is None:
+        out["outcome"] = "silent"        # R26: every member empty, no message
+        return out, walls
+    out["artifact"] = artifact.body
+    out["buttons"] = artifact.buttons
+    if dry_run:
+        out["outcome"] = "dry_run"
+        return out, walls
+
+    delivered = CHANNELS[bundle.channel].send(artifact)
+    out["delivered"] = bool(delivered)
+    if not delivered:
+        out["outcome"] = "delivery_failed"     # R14: nobody advances
+        return out, walls
+
+    # R14 for several tasks at once: the archive and every member's state
+    # move together, or none of them does.
+    conn.execute("SAVEPOINT bundle_delivered")
+    try:
+        store.record_delivery(conn, bundle.id, artifact, kind="bundle")
+        for mid, ids in artifact.sections:
+            rows = rows_of.get(mid, {})
+            reported = [rows[i] for i in ids if i in rows]
+            store.mark_reported(conn, mid, reported)
+            out["members"][mid]["reported"] = len(reported)
+            out["reported"] += len(reported)
+        conn.execute("RELEASE bundle_delivered")
+    except Exception:
+        conn.execute("ROLLBACK TO bundle_delivered")
+        conn.execute("RELEASE bundle_delivered")
+        raise
+    return out, walls
+
+
+def _failed_line(conn, task, source_id) -> str:
+    """R36 inside a bundle: a source that failed this run is said, by name,
+    under its member. Once a day is too rare to wait for the three failures
+    the standalone report waits for."""
+    st = store.source_state(conn, source_id)
+    n = st["consecutive_failures"] if st else 1
+    name = source_id.rsplit("/", 1)[-1] if "/" in source_id else "source"
+    return f"{name} not working ({n} failed fetch{'es' if n != 1 else ''})"
 
 
 def _button_maker(conn, task, by_id):

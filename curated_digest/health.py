@@ -73,9 +73,17 @@ def check(conn, tasks) -> dict:
     """Machine facts only. No model, no judgment."""
     store.ensure_schema(conn)
     intervals, source_intervals = {}, {}
+    owner = taskmod.bundle_of(tasks)
     for t in tasks:
+        schedule = t.schedule
+        if schedule == taskmod.BUNDLED:
+            # D45: a member runs when its bundle does. One no bundle lists is
+            # a task error (load_all), not a health fact.
+            if t.id not in owner:
+                continue
+            schedule = owner[t.id].schedule
         try:
-            intervals[t.id] = _interval_seconds(t.schedule)
+            intervals[t.id] = _interval_seconds(schedule)
         except Exception:
             continue        # a broken schedule is a task error, not a health fact
         for s in t.sources:

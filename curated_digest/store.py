@@ -480,6 +480,12 @@ def unchanged_sources(conn, interval_by_source, *, factor=3, at=None) -> list[di
     return out
 
 
+def source_state(conn, source_id):
+    """One source's fetch record, or None if it has never been fetched."""
+    return conn.execute("SELECT * FROM source_state WHERE source_id=?",
+                        (source_id,)).fetchone()
+
+
 def broken_sources(conn, threshold=3) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM source_state WHERE consecutive_failures >= ? "

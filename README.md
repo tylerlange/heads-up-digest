@@ -9,6 +9,7 @@ You describe what matters in plain language, like "Tell me when a tool I use shi
 **Features.**
 - Watches RSS/Atom feeds and subreddits.
 - One YAML task per watch, each with its own criteria and schedule.
+- Optional bundles: several tasks delivered as one message, verdict line first ("3 need you · 2 FYI"), urgent alerts still on their own ([D45](docs/DECISIONS.md)).
 - One-screen digest, each line linked and marked act or FYI.
 - Never repeats an item.
 - Optional buttons on each item (feedback, one-tap approvals) that run your own handler. Taps are the only input it accepts; messages to the bot do nothing.

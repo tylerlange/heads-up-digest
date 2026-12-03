@@ -55,15 +55,35 @@ def _cfg() -> tuple[str, str]:
 
 def _chunks(text: str):
     """Split on line boundaries so a bullet is never cut in half."""
+    return [c for c, _ in _spans(text)]
+
+
+def _spans(text: str):
+    """`_chunks`, with the index of each chunk's last line (D45)."""
     out, cur = [], ""
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
         if len(cur) + len(line) + 1 > CHUNK and cur:
-            out.append(cur)
+            out.append((cur, i - 1))
             cur = ""
         cur += ("\n" if cur else "") + line
     if cur:
-        out.append(cur)
+        out.append((cur, len(lines) - 1))
     return out
+
+
+def _rows_per_chunk(spans, buttons, anchors) -> list:
+    """D45: each keyboard row rides on the chunk holding its bullet's line, so
+    a row is never a message away from the item it acts on. Without anchors
+    (one task's digest) every row goes on the last chunk, as D43 had it."""
+    per = [[] for _ in spans]
+    for k, row in enumerate(buttons):
+        at = anchors[k] if k < len(anchors) else None
+        idx = len(spans) - 1
+        if at is not None:
+            idx = next((n for n, (_, last) in enumerate(spans) if at <= last), idx)
+        per[idx].append(row)
+    return per
 
 
 def _post(token, chat_id, text, timeout, parse_mode=None, reply_markup=None) -> None:
@@ -124,16 +144,17 @@ def send(artifact, destination=None, *, timeout=20, sleep=time.sleep) -> bool:
     # not retried — and R14 then leaves the findings undelivered rather than
     # marking them reported.
     parse_mode = "HTML" if artifact.kind == "html" else None
-    # D43: the keyboard goes on the last chunk, under the bullets it numbers.
-    chunks = _chunks(artifact.body)
-    markup = _markup(getattr(artifact, "buttons", ()))
+    # D43: the keyboard goes under the bullets it numbers: on the last chunk,
+    # or with anchors (D45) on the chunk that holds each row's bullet.
+    spans = _spans(artifact.body)
+    rows = _rows_per_chunk(spans, getattr(artifact, "buttons", ()),
+                           getattr(artifact, "button_lines", ()))
 
-    for i, chunk in enumerate(chunks):
-        last = i == len(chunks) - 1
+    for i, (chunk, _) in enumerate(spans):
+        markup = _markup(tuple(rows[i]))
         for attempt in range(RETRIES):
             try:
-                _post(token, chat_id, chunk, timeout, parse_mode,
-                      markup if last else None)
+                _post(token, chat_id, chunk, timeout, parse_mode, markup)
                 break
             except urllib.error.HTTPError as e:
                 detail = e.read().decode(errors="replace")[:300]
