@@ -18,7 +18,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from . import editorial
+from . import editorial, textclean
 from .providers import RateLimited, resolve   # noqa: F401 (RateLimited re-exported)
 from .renderers.telegram import BULLET, LINE_CHARS
 
@@ -208,27 +208,12 @@ def parse_judgments(text: str, known_ids: set) -> list[Judgment]:
 VERBATIM_PREFIX = "verbatim:"
 VERBATIM_SPEC = "verbatim:title"
 
-# Characters that must not reach a phone from a feed. Whitespace is collapsed
-# first (so \n and \t become spaces rather than vanishing), then this set is
-# deleted: C0/C1 controls, bidi controls (U+202A-202E, U+2066-2069), which can
-# reorder a line so it reads as something it is not, and zero-width characters.
-_STRIP_RE = re.compile(
-    "[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069"
-    "\u200b-\u200d\u2060\ufeff]")
-
-
 def _sanitise_line(text: str) -> str:
     """No model rewrote this text, so the sanitising is the only thing between
-    a hostile feed title and the reader (R29). Whitespace is collapsed again
-    after the strip because deleting a character can leave two spaces."""
-    text = " ".join((text or "").split())
-    text = _STRIP_RE.sub("", text)
-    text = " ".join(text.split())
+    a hostile feed title and the reader (R29). The strip itself lives in
+    textclean so the inbox source (D46) applies the same rule."""
     # LINE_CHARS is the whole visible line, "• " included (renderer _text).
-    budget = LINE_CHARS - len(BULLET)
-    if len(text) > budget:
-        text = text[:budget - 1].rstrip() + "…"
-    return text
+    return textclean.single_line(text, LINE_CHARS - len(BULLET))
 
 
 def _verbatim_line(item) -> str:

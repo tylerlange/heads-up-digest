@@ -66,6 +66,14 @@ def state_dir() -> Path:
     return d
 
 
+def inbox_dir() -> Path:
+    """D46: where other programs on the host leave notifications for the
+    engine. Not created here: a missing directory is a producer that has not
+    written yet, and only `notify` makes it (0700)."""
+    v = os.environ.get("CURATED_DIGEST_INBOX_DIR")
+    return Path(v).expanduser() if v else state_dir() / "inbox"
+
+
 def db_path() -> Path:
     return state_dir() / "curated_digest.db"
 

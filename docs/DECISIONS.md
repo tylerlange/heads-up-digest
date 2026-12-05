@@ -679,3 +679,64 @@ per member, so a bundle of many busy members can be long.
 **Revisit if:** a member needs its own hours inside a bundle, a bundle needs a
 cap across members, or two bundles want the same member.
 *2026-12-03*
+
+### D46. `inbox`: other programs on the host notify through the engine
+Scripts that wanted to tell the owner something held the bot credential and
+called the chat API themselves. Each carried a secret it did not otherwise
+need and its own throttle, and those hand-rolled throttles were where the
+bugs were (a loop re-sending every run, a recovery that never re-armed). The
+engine already owns curation, dedup, schedule, delivery and R14; a producer
+should only have to say what is true.
+
+`inbox` is a source type: `{type: inbox, id: alerts}` reads
+`<inbox_dir>/alerts/*.json`. `inbox_dir` is `$CURATED_DIGEST_INBOX_DIR`, else
+`<state dir>/inbox`. A file is the current state of one condition, keyed by
+its file name. Writing it opens or updates the item; deleting it, or
+`"state": "resolved"`, resolves it. That is exactly D37's model
+(`FINDINGS_ARE_CURRENT`), so a condition that clears and returns alerts again,
+and the engine never consumes or deletes a producer's file.
+
+A queue is the wrong shape. Consume-on-read loses the message if the process
+dies between the read and a confirmed send (R14), and "the disk is full" sent
+forty times is forty events where the reader needs one state.
+
+Schema: `title` (required), `body`, `link` (http/https, else dropped), `state`
+(`open` | `resolved`), `expires` (epoch seconds; past counts as absent).
+Unknown fields are ignored. There is no urgency field: urgency, schedule,
+heading and bundling belong to the task, so a producer cannot escalate itself
+(R25). Identity is source, key and title (as D32 keys a shell finding on its
+headline): an unchanged title is reported once, a changed one alerts again,
+a body-only change does not.
+
+Untrusted by construction: any local process can write here. Text is stripped
+of control, bidi and zero-width characters and capped (titles 200, bodies
+2000; the same strip as D39, now in `textclean`), symlinks are not followed,
+names are validated at task load and again before the path is built. Inbox
+text is rendered, never obeyed; use `model: verbatim:title` so no model reads
+it at all.
+
+Visibility (R36): a missing directory is a producer that has not written yet,
+so zero items and not broken. A file over 8 KB or that will not parse becomes
+an item `inbox: unreadable entry <key>` and does not hide the other files (one
+younger than 10 s is skipped, as a writer that does not rename may be
+mid-write). More than 50 entries raises `SourceError("inbox flooding: N
+entries")`, so the broken-source report fires. `health` reports a directory
+holding entries that no task reads (`inbox-orphan:<name>`).
+
+`curated-digest notify SOURCE KEY --title T [--body B] [--link URL]
+[--expires EPOCH | --ttl SECONDS] [--resolve]` is the producer side: it
+validates, writes atomically (dot-prefixed temp file, then rename; dirs 0700,
+files 0600) and prints one JSON line; exit 2 on a validation error. It needs
+no credentials and loads no provider or channel.
+
+Cost: delivery is as late as the reading task's schedule, not immediate; use
+a short `every` schedule with `urgency: urgent` for what must be fast. A
+producer on another user account cannot write the 0700 directories. A
+condition that flaps faster than the schedule is seen only in its state at
+each run. A first-run task treats entries already present as the watermark
+(R15) like any source.
+
+**Revisit if:** a producer needs delivery faster than a tick, needs to write as
+a different user, or needs per-message urgency (the task would have to grow
+a mapping; the file still should not).
+*2026-12-05*

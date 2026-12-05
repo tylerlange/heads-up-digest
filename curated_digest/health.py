@@ -69,6 +69,23 @@ def _billing(conn) -> list[str]:
     return [r["job_id"].removeprefix("task:") for r in rows]
 
 
+def _inbox_orphans(tasks) -> list[str]:
+    """D46: inbox directories holding entries that no loaded task reads. A
+    producer writing into a name nobody delivers is the same silent failure as
+    a typo in the task file, and from the producer's side it looks like it
+    worked. Only a directory with a *.json counts: an empty one is a producer
+    that resolved everything."""
+    read = {s.locator for t in tasks for s in t.sources
+            if getattr(s, "type", "") == "inbox"}
+    root = config.inbox_dir()
+    try:
+        names = sorted(p.name for p in root.iterdir() if p.is_dir())
+    except OSError:
+        return []
+    return [n for n in names if n not in read
+            and any(not f.name.startswith(".") for f in (root / n).glob("*.json"))]
+
+
 def check(conn, tasks) -> dict:
     """Machine facts only. No model, no judgment."""
     store.ensure_schema(conn)
@@ -101,6 +118,7 @@ def check(conn, tasks) -> dict:
         "stuck_tasks": _stuck_tasks(conn),
         "billing": _billing(conn),
         "integrity": store.integrity(conn),
+        "inbox_orphans": _inbox_orphans(tasks),
     }
 
 
@@ -110,6 +128,7 @@ def is_healthy(report: dict) -> bool:
             and not report["stale_tasks"]
             and not report.get("stuck_tasks")
             and not report.get("billing")
+            and not report.get("inbox_orphans")
             and report["integrity"] == "ok")
 
 
@@ -164,6 +183,9 @@ def conditions(report: dict) -> list[tuple[str, str]]:
         out.append(("billing:generic",
                     "model provider billing error (402): payment or quota needs "
                     f"attention; affected: {', '.join(report['billing'])}"))
+    for n in report.get("inbox_orphans", []):
+        out.append((f"inbox-orphan:{n}",
+                    f"{n}: inbox entries but no task reads them"))
     for e in report.get("broken_tasks", []):
         out.append((f"task:{e[:40]}", f"unloadable task: {e[:120]}"))
     return out

@@ -47,6 +47,15 @@ bin/curated-digest task run changelog-watch --dry-run         # nothing sent
 
 To schedule: copy `systemd/` to `~/.config/systemd/user/` and enable `curated-digest-tick.timer`. Needs a Gemini key, an Anthropic API key (`anthropic:` models, billed per token), or the `claude` CLI (subscription), plus a Telegram bot. The Gemini and Anthropic providers are only mock-tested, so dry-run first.
 
+### Notify from your own scripts
+
+A script on the same host can raise an alert without holding the bot token. A task with `source: {type: inbox, id: alerts}` and `model: verbatim:title` delivers whatever lands in that inbox; the script only writes a file (D46):
+
+```bash
+bin/curated-digest notify alerts backup-stale --title "Backups are stale" --body "newest is 5 days old"
+bin/curated-digest notify alerts backup-stale --resolve    # condition cleared; a recurrence alerts again
+```
+
 Agent-assisted setup: [AGENT-SETUP](docs/AGENT-SETUP.md).
 
 ## About
