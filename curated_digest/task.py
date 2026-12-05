@@ -63,17 +63,19 @@ class Source:
     type: str
     url: str
     command: str = ""           # `shell` sources only: the check to run
+    inbox: str = ""             # `inbox` sources only: the directory name (D46)
 
     @property
     def locator(self) -> str:
         """What the source implementation is pointed at. A url for anything
-        fetched over the network, a command for a `shell` check.
+        fetched over the network, a command for a `shell` check, a directory
+        name for an `inbox` (D46).
 
         Exists so `_fetch_source` stays free of `if src.type ==` branches: R2
         says adding a source type must not require changes elsewhere, and a
         dispatcher that special-cases one type has already broken that.
         """
-        return self.command or self.url
+        return self.command or self.inbox or self.url
 
 
 @dataclass(frozen=True)
@@ -456,10 +458,23 @@ def _parse_sources(path, source, task_id) -> tuple:
         # `url` and `run` are the two mutually exclusive ways to address a
         # source, and accepting both would leave `locator` silently picking a
         # winner. A shell check with a url is a copy-paste error, not a config.
-        url, command = e.get("url"), ""
+        url, command, inbox = e.get("url"), "", ""
         # `shell` and `shell-items` (D44) are addressed by a command, not a url.
         is_command = getattr(SOURCE_TYPES[e["type"]], "COMMAND_SOURCE", False)
-        if is_command:
+        impl = SOURCE_TYPES[e["type"]]
+        if getattr(impl, "INBOX_SOURCE", False):
+            # D46: addressed by a bare directory name, and that name is the
+            # `id`. It becomes a path under the inbox, so it is checked here
+            # at load, before anything can build a path from it (and again in
+            # the source, which is the one that touches the disk).
+            if url is not None or "run" in e:
+                raise TaskError(path, "an inbox source takes `id`, not `url` or `run`")
+            inbox = e.get("id")
+            if not impl.valid_name(inbox):
+                raise TaskError(path, f"inbox source needs an `id` matching "
+                                      f"{impl.NAME_RE.pattern}, got {inbox!r}")
+            url = ""
+        elif is_command:
             if url is not None:
                 raise TaskError(path, f"a {e['type']} source takes `run`, not `url`")
             command = e.get("run")
@@ -488,7 +503,7 @@ def _parse_sources(path, source, task_id) -> tuple:
         if sid in seen:
             raise TaskError(path, f"duplicate source id {sid!r}")
         seen.add(sid)
-        out.append(Source(sid, e["type"], url, command))
+        out.append(Source(sid, e["type"], url, command, inbox))
     return tuple(out)
 
 

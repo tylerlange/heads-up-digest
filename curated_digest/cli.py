@@ -1,5 +1,5 @@
 """H16/H18: the CLI. Verbs are run, status, pause, resume, requeue, plus job
-definition and submission, task commands, instance setup (init, check) and the
+definition and submission, task commands, `notify` (D46), instance setup (init, check) and the
 inline-button poller (callbacks, D43)."""
 import argparse
 import json
@@ -337,6 +337,36 @@ def cmd_callbacks(a):
     return 1 if res.get("error") else 0
 
 
+def cmd_notify(a):
+    """D46: leave a notification in the inbox for a task to deliver. Writes a
+    file and nothing else: no credential, no provider, no channel, which is the
+    point of routing a script's alerts through here."""
+    from .sources import inbox
+    res = {"source": a.source, "key": a.key}
+    try:
+        if a.resolve:
+            res.update(ok=True, action="resolved",
+                       removed=inbox.resolve_entry(a.source, a.key))
+        else:
+            if a.title is None:
+                raise inbox.NotifyError("--title is required (or use --resolve)")
+            expires = a.expires
+            if a.ttl is not None:
+                if a.ttl <= 0:
+                    raise inbox.NotifyError("--ttl must be positive")
+                expires = int(time.time()) + a.ttl
+            path = inbox.write_entry(a.source, a.key, title=a.title,
+                                     body=a.body or "", link=a.link or "",
+                                     expires=expires)
+            res.update(ok=True, action="written", path=path)
+    except inbox.NotifyError as e:
+        res.update(ok=False, error=str(e))
+        print(json.dumps(res))
+        return 2
+    print(json.dumps(res))
+    return 0
+
+
 def cmd_pause(a):
     config.pause_flag().write_text(f"{a.reason or 'manual'}\n")
     print("paused — no new work will be claimed; work in flight continues")
@@ -446,6 +476,20 @@ def main(argv=None):
                     help="stop polling after this long (default 50, under the "
                          "one-minute timer)")
     cb.set_defaults(fn=cmd_callbacks)
+
+    nt = s.add_parser("notify", help="leave a notification in the inbox for a "
+                      "task to deliver (D46); needs no credentials")
+    nt.add_argument("source", metavar="SOURCE", help="inbox name a task reads")
+    nt.add_argument("key", metavar="KEY", help="one condition; same key updates it")
+    nt.add_argument("--title")
+    nt.add_argument("--body")
+    nt.add_argument("--link", help="http(s) URL")
+    ex = nt.add_mutually_exclusive_group()
+    ex.add_argument("--expires", type=int, metavar="EPOCH")
+    ex.add_argument("--ttl", type=int, metavar="SECONDS")
+    nt.add_argument("--resolve", action="store_true",
+                    help="delete the entry (the condition cleared)")
+    nt.set_defaults(fn=cmd_notify)
 
     ev = s.add_parser("events", help="recent ledger events")
     ev.add_argument("--limit", type=int, default=30)
