@@ -15,14 +15,24 @@
   --gap: 12px;
   --pad: 14px;
   --nav-height: 64px;
-  --accent-1: #e6e6e6;
-  --accent-2: #d9d9d9;
-  --accent-3: #cfd8dc;
-  --accent-4: #d7ccc8;
-  --accent-5: #dcdcc8;
-  --accent-6: #c8d8c8;
-  --accent-7: #d8c8d8;
-  --accent-8: #c8d0e0;
+  /* Tile and screen-head fills, one per channel. Mid-light and muted: black
+     text stays readable on all of them, and they stay distinct in greyscale
+     only by their labels, so nothing may depend on telling two apart. */
+  --accent-1: #9ec5e8;
+  --accent-2: #a8d5a2;
+  --accent-3: #f2c57c;
+  --accent-4: #c9b1e0;
+  --accent-5: #8fd3cf;
+  --accent-6: #e8b4a0;
+  --accent-7: #d6d98a;
+  --accent-8: #b8c4d0;
+  /* Tones: what a line means (card.TONES). Shown as a thick bar plus a fill,
+     always next to text that says the same thing. */
+  --tone-good: #7cc47a;
+  --tone-warn: #f0b84a;
+  --tone-bad: #e58a7a;
+  --tone-info: #8ab8e6;
+  --tone-bar: 10px;
 }
 
 * { box-sizing: border-box; }
@@ -128,3 +138,15 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0 0 var(--gap); }
 
 .end { padding-top: 30vh; text-align: center; }
 .end-home a { display: inline-block; min-height: var(--nav-height); line-height: var(--nav-height); padding: 0 40px; border: var(--rule); font-weight: bold; text-decoration: none; }
+
+/* Tones. The bar carries the colour; the border and text stay black. */
+.fig.tone-good, .b-list li.tone-good, .tile.tone-good { border-left: var(--tone-bar) solid var(--tone-good); }
+.fig.tone-warn, .b-list li.tone-warn, .tile.tone-warn { border-left: var(--tone-bar) solid var(--tone-warn); }
+.fig.tone-bad, .b-list li.tone-bad, .tile.tone-bad { border-left: var(--tone-bar) solid var(--tone-bad); }
+.fig.tone-info, .b-list li.tone-info, .tile.tone-info { border-left: var(--tone-bar) solid var(--tone-info); }
+.fig.tone-good .fig-value { background: var(--tone-good); }
+.fig.tone-warn .fig-value { background: var(--tone-warn); }
+.fig.tone-bad .fig-value { background: var(--tone-bad); }
+.fig.tone-info .fig-value { background: var(--tone-info); }
+.fig[class*="tone-"] .fig-value { display: inline-block; padding: 0 8px; }
+.b-list li[class*="tone-"] { list-style: none; margin-left: -1.2em; padding-left: 10px; }

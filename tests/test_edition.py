@@ -79,6 +79,28 @@ class TestCard(unittest.TestCase):
             with self.subTest(name), self.assertRaises(card.CardError):
                 check(obj)
 
+    def test_tone_is_a_closed_set_and_becomes_a_class(self):
+        d = one({"type": "figures", "items": [
+                    {"label": "l", "value": "v", "tone": "good"}]},
+                {"type": "list", "items": [{"text": "x", "tone": "warn"}, "plain"]})
+        d["tile"]["tone"] = "bad"
+        c = card.validate(d, channel_id="a", max_screens=3)
+        self.assertEqual(c.tile.tone, "bad")
+        html = "".join(site.render_block(b) for b in c.screens[0].blocks)
+        self.assertIn('class="fig tone-good"', html)
+        self.assertIn('<li class="tone-warn">', html)
+        self.assertIn("<li>plain</li>", html)
+        # R31: a tone is never free text that could reach a class attribute.
+        for where in ("tile", "figure", "list"):
+            bad = one({"type": "figures", "items": [{"label": "l", "value": "v"}]},
+                      {"type": "list", "items": [{"text": "x"}]})
+            target = {"tile": bad["tile"],
+                      "figure": bad["screens"][0]["blocks"][0]["items"][0],
+                      "list": bad["screens"][0]["blocks"][1]["items"][0]}[where]
+            target["tone"] = 'x" onclick="y'
+            with self.assertRaises(card.CardError, msg=where):
+                card.validate(bad, channel_id="a", max_screens=3)
+
     def test_limits_are_parameters(self):
         c = one({"type": "text", "text": "x" * 50})
         with self.assertRaises(card.CardError):

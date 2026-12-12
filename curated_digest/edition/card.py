@@ -3,7 +3,8 @@
 A card is JSON, all text plain and never HTML:
 
   {"channel": "<id>", "generated_at": "<ISO 8601>",
-   "tile": {"fact": "<one line>", "detail": "<optional second line>"},
+   "tile": {"fact": "<one line>", "detail": "<optional second line>",
+            "tone": "<optional: good | warn | bad | info>"},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
 Blocks: heading, text, list, figures, table, quote, link (BLOCK_KEYS below
@@ -40,6 +41,12 @@ BLOCK_KEYS = {
 }
 
 
+# What a line means, never how it looks: the theme decides the colour. Meaning
+# must survive a greyscale display, so a tone only ever accompanies text that
+# already says the same thing.
+TONES = ("good", "warn", "bad", "info")
+
+
 class CardError(ValueError):
     """The card is not acceptable; the message says which rule it broke."""
 
@@ -48,6 +55,7 @@ class CardError(ValueError):
 class Tile:
     fact: str
     detail: str | None = None
+    tone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,7 @@ class Text:
 class ListItem:
     text: str
     url: str | None = None
+    tone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,7 @@ class Figure:
     label: str
     value: str
     context: str | None = None
+    tone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +164,12 @@ def _str(value, where, *, required=True, multiline=False, limit=None):
     return value
 
 
+def _tone(value, where):
+    if value is not None and value not in TONES:
+        _fail(where, f"must be one of {', '.join(TONES)}")
+    return value
+
+
 def _url(value, where):
     _str(value, where, limit=2000)
     if not URL_RE.fullmatch(value):
@@ -195,20 +211,22 @@ def _block(raw, where):
             if isinstance(it, str):
                 items.append(ListItem(_str(it, w)))
                 continue
-            _obj(it, w, {"text"}, {"url"})
+            _obj(it, w, {"text"}, {"url", "tone"})
             url = it.get("url")
             items.append(ListItem(_str(it["text"], f"{w}.text"),
-                                  _url(url, f"{w}.url") if url is not None else None))
+                                  _url(url, f"{w}.url") if url is not None else None,
+                                  _tone(it.get("tone"), f"{w}.tone")))
         return ListBlock(tuple(items))
     if kind == "figures":
         figs = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
             w = f"{where}.items[{i}]"
-            _obj(it, w, {"label", "value"}, {"context"})
+            _obj(it, w, {"label", "value"}, {"context", "tone"})
             ctx = it.get("context")
             figs.append(Figure(_str(it["label"], f"{w}.label"),
                                _str(it["value"], f"{w}.value"),
-                               _str(ctx, f"{w}.context") if ctx is not None else None))
+                               _str(ctx, f"{w}.context") if ctx is not None else None,
+                               _tone(it.get("tone"), f"{w}.tone")))
         return Figures(tuple(figs))
     # table
     cols = [_str(c, f"{where}.columns[{i}]")
@@ -248,11 +266,12 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
     except ValueError:
         _fail("card.generated_at", "not an ISO 8601 timestamp")
 
-    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail"})
+    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone"})
     detail = t.get("detail")
     tile = Tile(_str(t["fact"], "card.tile.fact", limit=TILE_LINE_MAX),
                 _str(detail, "card.tile.detail", limit=TILE_LINE_MAX)
-                if detail is not None else None)
+                if detail is not None else None,
+                _tone(t.get("tone"), "card.tile.tone"))
 
     raw_screens = _list(obj["screens"], "card.screens")
     if len(raw_screens) > max_screens:

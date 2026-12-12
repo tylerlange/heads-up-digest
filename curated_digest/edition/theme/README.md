@@ -35,3 +35,11 @@ is a paper-like display's browser.
 
 Accent names come from each channel's `accent` setting (default
 `accent-1` to `accent-8` by position); a theme styles whichever it uses.
+
+## Tones
+
+A tile, a figure and a list item may carry a `tone` (`good`, `warn`, `bad`,
+`info`): what the line means, not how it looks. The renderer adds the class
+`tone-<name>`; the theme picks the colour. A tone must only accompany text
+that already says the same thing, so the page still reads on a greyscale
+display.

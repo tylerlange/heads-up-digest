@@ -782,4 +782,8 @@ per-screen limits, so an overlong card is rejected rather than trimmed.
 **Revisit if:** a device needs scripts or images, a channel needs updates
 between builds, or the model writer wants a layout choice the card cannot
 express.
+**Tones, not colours.** A tile, a figure and a list item may carry a `tone`
+(good, warn, bad, info). A card says what a line means and the theme picks
+the colour, so colour stays a design decision and a card stays valid on a
+greyscale display. The set is closed; a tone never reaches markup as free text.
 *2026-12-12*

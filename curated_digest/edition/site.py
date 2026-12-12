@@ -56,18 +56,25 @@ def _anchor(text, url) -> str:
     return f'<a href="{href}" rel="noopener noreferrer">{_e(text)}</a>'
 
 
+def _tone(tone) -> str:
+    """A class for a card's tone, from the closed set only."""
+    return f" tone-{tone}" if tone in cardmod.TONES else ""
+
+
 def render_block(b) -> str:
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
         return f'<p class="b-text">{_lines(b.text)}</p>'
     if isinstance(b, cardmod.ListBlock):
-        rows = "".join(f"<li>{_anchor(i.text, i.url) if i.url else _e(i.text)}</li>"
-                       for i in b.items)
+        rows = "".join(
+            (f'<li class="{_tone(i.tone).strip()}">' if i.tone else "<li>")
+            + f"{_anchor(i.text, i.url) if i.url else _e(i.text)}</li>"
+            for i in b.items)
         return f'<ul class="b-list">{rows}</ul>'
     if isinstance(b, cardmod.Figures):
         rows = "".join(
-            '<div class="fig">'
+            f'<div class="fig{_tone(i.tone)}">'
             f'<dt class="fig-label">{_e(i.label)}</dt>'
             f'<dd class="fig-value">{_e(i.value)}</dd>'
             + (f'<dd class="fig-context">{_e(i.context)}</dd>' if i.context else "")
@@ -143,6 +150,7 @@ def _tile(e, cards) -> str:
         return (f'<div class="{cls} tile-unavailable">{head}'
                 '<span class="tile-note">Unavailable</span></div>')
     t = cards[e["id"]].tile
+    cls += _tone(t.tone)
     inner = head + f'<span class="tile-fact">{_e(t.fact)}</span>'
     if t.detail:
         inner += f'<span class="tile-detail">{_e(t.detail)}</span>'
