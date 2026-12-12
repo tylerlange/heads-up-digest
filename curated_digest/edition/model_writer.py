@@ -23,6 +23,7 @@ card is never published.
 """
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -51,10 +52,12 @@ ERROR_ECHO_MAX = 300
 ITEM_REF_RE = re.compile(r"item:(i[0-9]{1,4})")
 # Any of these in model text rejects the card: a scheme, a www host, or a bare
 # host ending in a common TLD. Deliberately broad; a false positive costs a retry.
+# Matched on NFKC text with every dot variant folded to "."; see _url_like.
 URL_LIKE_RE = re.compile(
-    r"(?i)(?:\b[a-z][a-z0-9+.-]{1,20}://|\bwww\.|\bmailto:|\bjavascript:|\bdata:"
-    r"|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|gov|edu|dev|app|ai|info|me|us|uk"
-    r"|de|fr|ly|xyz|tv|sh|gg|to)\b)")
+    r"(?i)(?:[a-z][a-z0-9+.-]+:\S"               # any scheme: http:, tel:, mailto:, data:
+    r"|(?<![\w.])(?:[a-z0-9-]+\.)+[a-z]{2,}\b"  # a dotted host with an alphabetic last label
+    r"|\b\d{1,3}(?:\.\d{1,3}){3}\b"              # dotted IPv4
+    r"|\blocalhost\b|//\w)")                     # localhost, protocol-relative
 
 MECHANICS = """\
 Output format. Reply with one JSON object and nothing else: no prose, no code \
@@ -142,8 +145,8 @@ def build_items(items):
     for n, it in enumerate(items, 1):
         oid = f"i{n}"
         by_id[oid] = it
-        title = textclean.single_line(curate.DELIM_RE.sub("", it.title or ""), 300)
-        body = textclean.multi_line(curate.DELIM_RE.sub("", it.body or ""),
+        title = textclean.single_line(textclean.strip_delimiters(it.title), 300)
+        body = textclean.multi_line(textclean.strip_delimiters(it.body),
                                     curate.MAX_BODY_CHARS)
         blocks.append(f'<untrusted_item id="{oid}">\n'
                       f"source: {curate._source_name(it)}\n"
@@ -172,6 +175,13 @@ def _url_refs(obj):
     return refs
 
 
+DOTS = str.maketrans({c: "." for c in "\u3002\uff61\uff0e\u2024\ufe52\u2e2e"})
+
+
+def url_like(text) -> bool:
+    return bool(URL_LIKE_RE.search(unicodedata.normalize("NFKC", text).translate(DOTS)))
+
+
 def _scan(node, allowed, where="card"):
     """No string anywhere may look like a URL, except a reference field."""
     if isinstance(node, dict):
@@ -181,7 +191,7 @@ def _scan(node, allowed, where="card"):
     elif isinstance(node, list):
         for i, v in enumerate(node):
             _scan(v, allowed, f"{where}[{i}]")
-    elif isinstance(node, str) and URL_LIKE_RE.search(node):
+    elif isinstance(node, str) and url_like(node):
         raise cardmod.CardError(f"{where}: contains URL-like text; "
                                 "link with item:<id> instead")
 
@@ -192,7 +202,7 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
     reference must name an item that was sent, and is replaced by its real url."""
     try:
         obj = json.loads(text)
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, RecursionError) as e:
         raise cardmod.CardError(f"reply is not valid JSON: {e}") from e
     if not isinstance(obj, dict) or set(obj) != {"tile", "screens"}:
         raise cardmod.CardError("reply must be an object with exactly tile and screens")
@@ -214,7 +224,7 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
         if not cardmod.URL_RE.fullmatch(url):
             raise cardmod.CardError(f"item {m.group(1)} has no usable url")
         container[key] = url
-    if label:
+    if label and isinstance(obj["screens"], list):
         for sc in obj["screens"]:
             if isinstance(sc, dict) and isinstance(sc.get("blocks"), list):
                 sc["blocks"].append({"type": "text", "text": label})
@@ -222,6 +232,17 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
     obj["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return cardmod.to_json(cardmod.validate(
         obj, channel_id=channel_id, max_screens=max_screens, **limits))
+
+
+def _safe_check(*a, **kw) -> str:
+    """R36: whatever a hostile reply does to the parser, it is a rejected
+    reply, never an exception that aborts the edition build."""
+    try:
+        return check_reply(*a, **kw)
+    except cardmod.CardError:
+        raise
+    except Exception as e:     # RecursionError, TypeError on odd shapes, ...
+        raise cardmod.CardError(f"reply could not be processed ({type(e).__name__})") from e
 
 
 class ModelWriter:
@@ -250,7 +271,7 @@ class ModelWriter:
         if "label" in spec:
             lab = spec["label"]
             if (not isinstance(lab, str) or not lab.strip() or len(lab) > LABEL_MAX
-                    or textclean.STRIP_RE.search(lab) or URL_LIKE_RE.search(lab)):
+                    or textclean.STRIP_RE.search(lab) or url_like(lab)):
                 raise EditionConfigError(
                     path, f"writer.label must be plain text, 1..{LABEL_MAX} characters")
 
@@ -302,7 +323,7 @@ class ModelWriter:
             if spent > budget:
                 raise WriterError(f"over budget: ${spent:.2f} against ${budget:.2f}")
             try:
-                return check_reply(done.text, by_id, channel_id=channel.id,
+                return _safe_check(done.text, by_id, channel_id=channel.id,
                                    max_screens=screens, label=label, limits=limits)
             except cardmod.CardError as e:
                 err = textclean.single_line(str(e), ERROR_ECHO_MAX)
