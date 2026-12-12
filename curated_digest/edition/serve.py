@@ -302,6 +302,11 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if site is not None and site not in ("same-origin", "none"):
             return False
+        if origin == "null":
+            # What a browser sends on a same-origin form POST from a page with
+            # Referrer-Policy: no-referrer (ours), so it says nothing about the
+            # site. Sec-Fetch-Site must then vouch for the request on its own.
+            return site == "same-origin"
         if origin is not None:
             host = urlsplit(origin).netloc.lower()
             ours = {(h.get("Host") or "").strip().lower(),
@@ -339,7 +344,10 @@ class Handler(BaseHTTPRequestHandler):
 
             if method == "POST":
                 if not self._same_origin():
-                    log("refused", "cross-origin request")
+                    # Header values kept (bounded) so a refused real tap can be
+                    # told from an attack.
+                    log("refused", "cross-origin request: site=%.20r origin=%.80r" % (
+                        self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")))
                     return self._message(403, "Not allowed", "Cross-site request refused.")
                 cl = self.headers.get("Content-Length")
                 if cl is not None and not (cl.isascii() and cl.isdigit()):
