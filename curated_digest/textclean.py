@@ -31,3 +31,22 @@ def multi_line(text, limit) -> str:
     lines = [STRIP_RE.sub("", ln).rstrip() for ln in text.split("\n")]
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
     return text[:limit].strip()
+
+
+# R29/R30: the one place an untrusted item is made unable to close its own
+# `<untrusted_item>` block. Controls and zero-width characters go first, so a
+# tag split by one cannot survive; the tag strip then repeats until nothing
+# changes, so nesting like `</untrusted_</untrusted_item>item>` cannot rebuild
+# itself; last, any remaining fragment of the tag name is removed outright.
+DELIM_RE = re.compile(r"</?untrusted_item\b[^>]*>", re.I)
+DELIM_FRAGMENT_RE = re.compile(r"<untrusted_item|</untrusted", re.I)
+
+
+def strip_delimiters(text) -> str:
+    text = (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    text = "\n".join(STRIP_RE.sub("", ln) for ln in text.split("\n"))
+    while True:
+        new = DELIM_FRAGMENT_RE.sub("", DELIM_RE.sub("", text))
+        if new == text:
+            return text
+        text = new

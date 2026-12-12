@@ -505,6 +505,8 @@ def cmd_edition_init(a):
     for cid, text in sample.CHANNELS.items():
         wanted[root / "channels" / f"{cid}.yaml"] = text
         wanted[root / "cards" / f"{cid}.json"] = sample.card_json(cid)
+    for rel, text in sample.MODEL_CHANNEL.items():
+        wanted[root / rel] = text
     for path, text in wanted.items():
         if path.exists():
             print(f"exists   {path}")

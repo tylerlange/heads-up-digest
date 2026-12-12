@@ -774,7 +774,7 @@ template), only the output differs.
 Writers in this change are `shell` (a command, no shell, stdout is the card)
 and `file`. `channels.WRITERS` is the registry where a model writer lands
 next; it keeps the no-tools rule (R20) and parses strictly (R31) like any
-other.
+other. (The `model` writer landed in D49.)
 
 Cost: a nightly build is as stale as its schedule; there is no interactivity
 beyond links. Pagination is the writer's job, capped by `max_screens` and
@@ -876,6 +876,51 @@ service must be reachable from outside the operator's private network, a
 second identity source than the proxy header is needed, or answers should
 trigger anything other than the operator's own handler.
 *2026-12-12*
+
+### D49. The `model` edition writer, and market analysis under a label
+A channel can turn collected source items into a card with a model, no tools
+(R20). The writer is a third kind beside `shell` and `file` in
+`channels.WRITERS`, as D47 anticipated. YAML keys under `writer:` are `type:
+model`, `model` (mandatory `provider:model`, R8), `sources` (the task source
+syntax, so existing collectors and R36 failure handling apply unchanged),
+`prompt` (a file in the edition dir, the operator's trusted instructions),
+`max_items` (default 40), `max_screens` (default 1, at most the channel's),
+`budget_usd` (default 0.50) and optional `label`.
+
+**Containment.** Items reach the model only inside `<untrusted_item>` tags with
+the delimiter stripped from their text, under opaque ids (`i1`, `i2`). The
+model never emits a URL: a link is `item:<id>`, the writer swaps in the real
+url from the source item, and any URL-like text, unknown id, unknown block
+type, extra key or `ask` block rejects the reply. One retry with the validation
+error appended; then WriterError, and D47's stale or unavailable handling
+applies. An `ask` is refused because it is the one block that can lead to
+something inbound (D48) and a model-written one would be attacker-influenceable.
+No source items at all is also a WriterError: a channel that cannot say it saw
+anything must not look quiet.
+
+**Budget.** A ceiling, not a target. Before each call the writer estimates cost
+pessimistically (3 characters a token, a price above any current model's); after
+it, the provider's reported cost replaces the estimate, or the estimate stands
+when none is reported. Either crossing the ceiling makes the channel unavailable;
+a card is never published from a call that went over.
+
+**N4, relaxed in part.** N4 forbade money recommendations in any output. The
+operator wants market analysis from public sources in an edition channel. A
+model-written channel may carry it if it sets `label: "Analysis, not advice"`,
+which the writer appends as a fixed text block on every screen (the model does
+not write it), and its input is only public source items. What is enforced: the
+input is built solely from `sources`; no instance holdings, account data or task
+state is ever added to it (R19a), and the label is rendered by code. What is not
+and cannot be: whether the analysis reads as advice, or whether an operator
+points a `shell` source at private data. That second case is the operator's own
+config and is stated in REFERENCE. Digests and every other writer keep N4 as
+written.
+
+**Cost:** a model call per such channel per build, bounded by `budget_usd`; a
+build of the sample makes none. **Revisit if:** the card needs a field a model
+should fill beyond text (that is a schema change, not a writer one), providers
+report cost reliably enough to drop the estimate, or a channel needs holdings as
+input (that is a different decision, with its own exfiltration review).
 
 ### D50. Edition site: a web app manifest and a device-tuned default theme
 The reading device is a 6.13 inch colour paper-like display, portrait, about 412 x 824

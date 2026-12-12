@@ -105,7 +105,8 @@ def build(date, *, cfg=None, now=None) -> dict:
         entry = {"id": ch.id, "title": ch.title, "accent": ch.accent,
                  "status": "ok", "stale_since": None, "error": None}
         try:
-            text = chan.WRITERS[ch.writer["type"]].run(ch.writer, cfg.edition_dir)
+            text = chan.WRITERS[ch.writer["type"]].run(ch.writer, cfg.edition_dir,
+                                                         channel=ch, limits=limits)
             c = cardmod.loads(text, channel_id=ch.id, max_screens=ch.max_screens,
                               **limits)
             atomic_write(out / f"{ch.id}.json", cardmod.to_json(c))

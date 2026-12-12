@@ -41,6 +41,34 @@ writer:
 """,
 }
 
+# D49: a model channel, written by `edition init` but deliberately NOT listed in
+# EDITION_YAML, so building the sample never calls a model. List it under
+# `channels:` and give `model` a real provider:model to use it.
+MODEL_CHANNEL = {
+    "channels/moss-notes.yaml": """\
+id: moss-notes
+title: Moss notes
+accent: accent-2
+max_screens: 1
+writer:
+  type: model
+  model: provider:model-name       # R8: no default; set a real provider:model
+  sources:
+    - {type: rss, url: "https://example.com/moss-feed.xml"}
+  prompt: prompts/moss-notes.md
+  max_items: 40
+  max_screens: 1
+  budget_usd: 0.50
+  label: "Analysis, not advice"    # the fixed line N4 asks of analysis channels
+""",
+    "prompts/moss-notes.md": """\
+You write a one-screen card summarising today's items about moss gardening.
+Lead with the single most useful item. Group the rest in a short list, one line
+each, and link each line to its item. Plain text, no opinions beyond what the
+items say, no more than six list lines.
+""",
+}
+
 CARDS = {
     "almanac": {
         "channel": "almanac",
