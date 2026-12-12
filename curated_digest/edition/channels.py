@@ -21,6 +21,8 @@ import yaml
 
 from .. import config, runner
 from ..task import ID_RE
+from .errors import EditionConfigError, WriterError  # noqa: F401  (re-exported)
+from .model_writer import ModelWriter
 
 DEFAULT_THEME = Path(__file__).resolve().parent / "theme" / "default"
 DEFAULT_MAX_SCREENS = 3
@@ -43,19 +45,6 @@ MAX_CARD_BYTES = 256_000
 # built up from nothing. Same keep-list as the shell source, plus the instance
 # path variables the runner forwards so a relocated instance still resolves.
 ENV_ALLOW = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ")
-
-
-class EditionConfigError(ValueError):
-    """A config file that cannot be used. The message names the file."""
-
-    def __init__(self, path, why):
-        super().__init__(f"{path}: {why}")
-        self.path = path
-
-
-class WriterError(RuntimeError):
-    """A writer could not produce card text. The channel goes stale or
-    unavailable (R36); the edition still builds."""
 
 
 def _env() -> dict:
@@ -85,7 +74,7 @@ class ShellWriter:
             raise EditionConfigError(path, "writer.timeout must be 1..600 seconds")
 
     @staticmethod
-    def run(spec, edition_dir) -> str:
+    def run(spec, edition_dir, **_kw) -> str:
         argv = shlex.split(spec["command"])
         timeout = spec.get("timeout", 60)
         try:
@@ -115,7 +104,7 @@ class FileWriter:
             raise EditionConfigError(path, "writer.path must be a non-empty string")
 
     @staticmethod
-    def run(spec, edition_dir) -> str:
+    def run(spec, edition_dir, **_kw) -> str:
         p = Path(spec["path"]).expanduser()
         p = p if p.is_absolute() else Path(edition_dir) / p
         try:
@@ -128,10 +117,12 @@ class FileWriter:
 
 # EXTENSION POINT (D47): a writer type is an object with `required`/`optional`
 # key sets, `check(spec, path)` raising EditionConfigError, and
-# `run(spec, edition_dir) -> str` returning card JSON text or raising
-# WriterError. A model writer registers here later; it must keep R20 (no
-# tools) and its output goes through card.validate like any other (R31).
+# `run(spec, edition_dir, *, channel, limits) -> str` returning card JSON text
+# or raising WriterError. The `model` writer (D49) keeps R20 (no tools) and
+# its output goes through card.validate like any other (R31).
 WRITERS = {"shell": ShellWriter, "file": FileWriter}
+
+WRITERS["model"] = ModelWriter
 
 
 @dataclass(frozen=True)
@@ -253,6 +244,8 @@ def load_channel(path, position=0) -> Channel:
     n = d.get("max_screens", DEFAULT_MAX_SCREENS)
     if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_SCREENS_CEILING:
         raise EditionConfigError(path, f"max_screens must be 1..{MAX_SCREENS_CEILING}")
+    if w["type"] == "model" and w.get("max_screens", 1) > n:
+        raise EditionConfigError(path, "writer.max_screens exceeds the channel's max_screens")
     accent = d.get("accent", f"accent-{position % ACCENT_COUNT + 1}")
     if not isinstance(accent, str) or not ACCENT_RE.fullmatch(accent):
         raise EditionConfigError(path, "accent must be a token like accent-1")
