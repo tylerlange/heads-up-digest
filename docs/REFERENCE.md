@@ -39,7 +39,9 @@ bin/curated-digest callbacks                  # answer button taps for 50s, then
 bin/curated-digest edition init               # fictional sample edition in <config home>/edition/ (D47)
 bin/curated-digest edition check              # validate edition.yaml and channels/*.yaml
 bin/curated-digest edition build [--date D] [--no-publish]   # writers -> stored cards -> site; exit 1 if any channel is stale/unavailable, 2 on config errors
-bin/curated-digest edition render [--date D] [--theme DIR] [--out DIR]   # re-render stored cards, runs no writers
+bin/curated-digest edition render [--date D] [--theme DIR] [--out DIR]   # re-render stored cards, runs no writers (never mints answer tokens)
+bin/curated-digest edition answers serve [--bind A] [--port 8771] [--prefix /p] [--allow-non-loopback]   # the answer service (D48); loopback only by default
+bin/curated-digest edition answers list [--date D] [--json]   # recorded answers, for other programs
 ```
 
 ## Configuration
@@ -56,11 +58,61 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | `reddit.env` | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | `KEY=value`, mode 0600 |
 | `curated-digest.env` | `CURATED_DIGEST_HC_PING_URL` (watchdog) | `KEY=value`, mode 0600 |
 | `checks/` | Scripts for `shell` sources. Commands run from the config home | Executables: exit 0 healthy, 1 a finding (stdout is the item), anything else broken (D32) |
-| `edition/edition.yaml` | The edition (D47) | YAML: `title`, `channels` (ids, tile order); optional `theme` (dir), `site_dir`, `limits` (`max_blocks_per_screen`, `max_chars_per_screen`). Relocate with `$CURATED_DIGEST_EDITION_DIR` |
+| `edition/edition.yaml` | The edition (D47) | YAML: `title`, `channels` (ids, tile order); optional `theme` (dir), `site_dir`, `limits` (`max_blocks_per_screen`, `max_chars_per_screen`), and the answers keys (D48): `answers_url` (a path such as `/morning/a`, or an absolute http(s) url; unset disables answers), `back_url` (where Cancel and Back go; default `../../`), `allowed_logins` (list of `Tailscale-User-Login` values), `allowed_hosts` (host[:port] list; the forwarded host must be one of them or the request gets 421), `answer_ttl_hours` (1..720, default 36). Relocate with `$CURATED_DIGEST_EDITION_DIR` |
 | `edition/channels/<id>.yaml` | One channel (D47) | YAML: `id` (the file name), `title`, `writer` (`{type: shell, command, timeout?}` runs a command with no shell and a scrubbed environment, stdout is the card; `{type: file, path}`); optional `max_screens` (1..6, default 3), `accent` (theme token, default `accent-N` by position) |
 | `voice.md` | The voice the digest is written in | Plain text. Defaults to `prompts/voice.md` |
 
 Editions are stored under `<state dir>/edition/editions/<date>/` (one card per channel plus `edition.json`) and published to `<state dir>/edition/site` unless `site_dir` says otherwise. The site directory is replaced wholesale and carries a `.edition-site` marker; publishing refuses a non-empty directory without it.
+
+### Edition answers (D48)
+
+An `ask` block on a card is a question with 1 to 4 fixed answers:
+
+```json
+{"type": "ask", "id": "keep-moss-guide", "text": "Keep the field guide on the list?",
+ "answers": [{"id": "keep", "label": "Keep", "tone": "good"}, {"id": "drop", "label": "Drop"}]}
+```
+
+`id` is 1..64 of `[a-z0-9][a-z0-9._:-]*`, unique in the card; answer ids follow the action id grammar (D43), labels are at most 16 characters. `edition build` mints one token per ask and links each answer to `<answers_url>/<token>/<answer>`. `edition answers serve` answers those links: a GET shows a confirm page, a POST records and runs `CURATED_DIGEST_ACTION_HANDLER` as `<handler> edition:<channel> <answer id> <ask id>` (same rules as D43: no shell, scrubbed environment, 30s). Answers are stored in `<state dir>/edition/answers.db`; read them with `edition answers list --json`, never from the file.
+
+`allowed_logins` compares the `Tailscale-User-Login` request header. That header is a claim by whoever sent it: it means something only when the reverse proxy sets it itself and strips any copy from the client. Any local process on the host can reach loopback and set it, so the check protects against other devices on the network, not against local code. With `allowed_logins` unset, the loopback bind and the proxy are the only wall. A POST must carry `Origin` or `Sec-Fetch-Site`.
+
+Handler contract. Ask ids and answer ids come from the card's writer and are untrusted (a model may write cards later). Your handler must allow-list the (channel, ask id shape, answer) it acts on and never use an id as a path or a command. The confirm page shows the card's label, not what your handler does, so a handler must be safe for a confirmed tap on a misleading label: no destructive or money actions. Name ask ids after the decision, not the day: an id that recurs gets a fresh token each edition date.
+
+The handler runs at most once per token. Exit 0 is `done`. A clean non-zero exit means it did not happen: the token is released and the page offers a retry. A timeout, a crash, a signal or a failure to write the result leaves the token spent and the page says "This may have run. Check before trying again."; check, then rebuild with a new ask id if it should be asked again. An ask that was answered stays answered on rebuilds, whatever its text becomes.
+
+Reverse proxy, any proxy (nginx shown). It must keep the path prefix and must overwrite (not pass through) the identity header, and should set `allowed_hosts` to the host it serves. The upstream is the IPv4 loopback address the service binds by default; write that address in place of `LOOPBACK_V4`, not `localhost`, which may resolve to the IPv6 address first.
+
+```nginx
+location /morning/a/ {
+    proxy_pass http://LOOPBACK_V4:8771;    # prefix is kept: /morning/a/<token>/<answer>
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header Tailscale-User-Login $your_verified_login;   # overwrite, never pass through
+}
+```
+
+systemd user unit (`~/.config/systemd/user/curated-digest-answers.service`, example in `systemd/`):
+
+```ini
+[Service]
+ExecStart=%h/curated-digest/bin/curated-digest edition answers serve --port 8771
+Environment=CURATED_DIGEST_ACTION_HANDLER=%h/.config/curated-digest/bin/action-handler
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only                  # the whole home is read-only ...
+ReadWritePaths=%h/.local/state/curated-digest   # ... except the state dir (answers.db)
+PrivateTmp=yes
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=256M
+LockPersonality=yes
+RestrictSUIDSGID=yes
+```
+
+The handler runs inside this sandbox: it can write only the paths in `ReadWritePaths`. `answers.db` is created mode 0600.
 
 State (ledger, item store, pause flag) lives in `$CURATED_DIGEST_STATE_DIR`, else `$XDG_STATE_HOME/curated-digest`, else `~/.local/state/curated-digest`. Back it up with `bin/backup-state.sh`, which uses SQLite's backup API.
 

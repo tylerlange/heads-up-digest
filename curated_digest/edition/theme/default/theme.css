@@ -150,3 +150,28 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0 0 var(--gap); }
 .fig.tone-info .fig-value { background: var(--tone-info); }
 .fig[class*="tone-"] .fig-value { display: inline-block; padding: 0 8px; }
 .b-list li[class*="tone-"] { list-style: none; margin-left: -1.2em; padding-left: 10px; }
+
+/* Asks (D48): a question and its fixed answers. Each answer is a plain link
+   and a large tap target on a paper-like display; tone is a bar, not a fill. */
+.b-ask { border: var(--rule); padding: var(--pad); }
+.ask-text { margin: 0 0 var(--gap); font-size: var(--size-heading); line-height: 1.2; }
+.ask-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap); }
+.ask-answer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 0 var(--pad);
+  border: var(--rule);
+  color: var(--ink);
+  background: var(--paper);
+  font-weight: bold;
+  text-align: center;
+  text-decoration: none;
+}
+.ask-answer-off { border-style: dashed; font-weight: normal; }
+.ask-note { margin: var(--gap) 0 0; font-size: var(--size-small); font-weight: bold; }
+.ask-answer.tone-good { border-left: var(--tone-bar) solid var(--tone-good); }
+.ask-answer.tone-warn { border-left: var(--tone-bar) solid var(--tone-warn); }
+.ask-answer.tone-bad { border-left: var(--tone-bar) solid var(--tone-bad); }
+.ask-answer.tone-info { border-left: var(--tone-bar) solid var(--tone-info); }

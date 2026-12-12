@@ -787,3 +787,92 @@ express.
 the colour, so colour stays a design decision and a card stays valid on a
 greyscale display. The set is closed; a tone never reaches markup as free text.
 *2026-12-12*
+
+### D48. Edition answers: a fixed-answer tap, a second narrow exception to D2
+A card may ask a question with one to four fixed answers (an `ask` block), and
+a tap on the page is recorded and handed to the operator's existing action
+handler. The operator wanted to act on an edition item from the reading
+device (accept a recommendation, defer it) without a terminal or a phone.
+This is the edition's first inbound path, and the second exception to D2
+after D43.
+
+**What D2 removed.** An untrusted-inbound threat model, permission relay,
+approval fatigue and an always-on daemon. Nothing here brings back the first
+three; the fourth is the cost below.
+
+**Why this stays narrow.**
+- **Fixed answers, no free text.** The page offers one to four answers the card
+  declared. The request carries a token and an answer id and nothing else: no
+  query parameters, the body is never read, there is no field a person types
+  into. The question, channel and allowed answers come from the token's row.
+- **One-use, at most once.** A token takes one answer, ever, and the handler
+  runs at most once: the token is reserved in the database before the handler
+  runs, and a second request finds it spent and shows the first answer. Only a
+  clean non-zero exit (the handler said it did not happen) releases the token
+  for a retry. A timeout, a crash, a killed service or a failed result write
+  leaves it spent, and the page says "This may have run. Check before trying
+  again." An ask is identified by (edition date, channel, ask id): once any
+  token for it is spent, a rebuild mints nothing and the page shows it as
+  answered, whatever the text now says; a changed ask before any answer
+  retires the old token.
+- **A confirm step.** A GET must never change state (browsers, proxies and
+  link previews prefetch), and taps misfire on a touch display. The link opens
+  a confirm page; only its POST records, and a POST must be same-origin
+  (`Sec-Fetch-Site`, `Origin`). No cookies, no sessions.
+- **Loopback plus the operator's private network.** The service binds
+  loopback and refuses anything else without a flag. It is reached through
+  the operator's reverse proxy on a private network, under a path prefix.
+  Optional `allowed_hosts` pins the host the proxy forwards. A POST must carry
+  `Origin` or `Sec-Fetch-Site` and every one present must be same-origin.
+  Reading a request has a 15s wall-clock bound and at most 16 connections.
+- **Optional identity.** Any process on the host can reach loopback and set
+  this header, so the check protects against other devices on the network,
+  not against local code. With `allowed_logins` set, the request must carry a
+  matching `Tailscale-User-Login`. The header is trustworthy only behind a
+  proxy that sets it and strips any client-supplied copy; behind anything else
+  it is a string the client chose. Unset, loopback and the proxy are the only
+  wall, and the docs say so.
+- **A deterministic handler, no model.** Ask ids and answer ids are chosen by
+  the card's writer and are untrusted (a model may write cards later). The
+  handler must allow-list (channel, ask id shape, answer) and never use an id
+  as a path or a command. The confirm page shows the card's label, not what
+  the handler will do, so a handler must be safe for a confirmed tap on a
+  misleading label: no destructive or money actions. Ask ids should name the
+  decision, not the day; an id that recurs gets a fresh token each edition
+  date. `CURATED_DIGEST_ACTION_HANDLER` is run
+  by the same code D43 uses (argv list, no shell, R32 scrubbed environment,
+  30s timeout) with `edition:<channel>`, the answer id and the ask id. Nothing
+  a model wrote reaches it: the ask text is display only and a card is
+  untrusted (R31). With no handler the answer is recorded and nothing else
+  happens.
+- **Append-only log.** Every request on a real token by an allowed caller is
+  a row in `answer_log` (outcome `started`, `done`, `failed`, `uncertain`,
+  `recorded`, `duplicate`, `expired`, `refused` or `invalid`), immutable by
+  trigger. A URL that fails the one anchored pattern, an unknown token and a
+  refused login get a 404 or 403 and one stderr line, not a row, so a
+  stranger cannot grow the table; a successful GET (a confirm page) is not
+  logged either, since prefetch would drown the log. The one mutable table is
+  `token_state`, which is what makes a token spent.
+
+**Tokens** are 32 random hex, minted at build for every ask in a card that
+validated in that build, and stored in `<state dir>/edition/answers.db` rather
+than the engine ledger: D47 keeps the edition off the digest's store, and a
+long-lived listener should reach one small file, not the ledger. A stale card
+carried forward, a `--no-publish` build and `edition render` mint nothing; a
+render reuses live tokens so a theme change does not break open links. Tokens
+expire after 36 hours (`answer_ttl_hours`); the expiry is stored on the token
+at mint, so changing the setting later reopens nothing. `curated-digest edition answers
+list --json` is how other programs read decisions.
+
+**Cost:** a listening process, which D43 avoided: something must keep
+`edition answers serve` running and the proxy configured. The answer a person
+gives is only as safe as the handler that acts on it; the engine guarantees what
+reaches it, not what it does. The reservation lives in the database, so two
+service processes cannot run one token's handler twice. Anyone who can reach the port and passes the
+identity check can answer an open question, which is the point and the limit.
+
+**Revisit if:** an answer needs a parameter (free text by another name), the
+service must be reachable from outside the operator's private network, a
+second identity source than the proxy header is needed, or answers should
+trigger anything other than the operator's own handler.
+*2026-12-12*

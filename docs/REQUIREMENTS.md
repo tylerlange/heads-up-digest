@@ -225,6 +225,29 @@ configuration, none tested behaviour, and three failures shipped looking correct
 - **R59.** Publishing swaps the site in atomically and refuses a non-empty directory
   that lacks its marker file, so a misconfigured path cannot wipe unrelated files.
   Writers run with a scrubbed environment (R32).
+- **R60.** A card may carry an `ask` block: a question with 1 to 4 fixed answers (D48),
+  validated as strictly as any block (R57), with its text and labels in the screen
+  budget. A token (32 random hex) is minted at build only for asks in cards that
+  validated in that build; a stale card, a `--no-publish` build and a re-render mint
+  none. Tokens expire (36h default). With `answers_url` unset an ask renders as plain
+  text and the build reports `answers: disabled`.
+- **R61.** The answer service (D48) binds loopback unless told otherwise. The URL is
+  untrusted: one anchored pattern, 404 before the database is touched; everything
+  shown or run comes from the token's row. A GET never changes state; a POST must be
+  same-origin, and carry an allowed `Tailscale-User-Login` when `allowed_logins` is
+  set. No query parameters, no body, no free text.
+- **R62.** A token takes one answer, ever, and its handler runs at most once: the token
+  is reserved in the database before the handler runs. Only a clean non-zero exit
+  releases it; a timeout, crash or failed result write leaves it spent and the page
+  says it may have run. An answered ask (date, channel, ask id) is never reopened by a
+  rebuild; a changed unanswered ask retires its old token.
+- **R63.** The handler is the operator's action handler run as in R53 (argv, no
+  shell, scrubbed environment R32, timeout), given `edition:<channel>`, the answer id
+  and the ask id. No model is in the path. With no handler the answer is recorded only.
+- **R64.** Every request on a real token by an allowed caller is logged append-only
+  with its outcome; unknown tokens and refused logins get a stderr line only. A
+  request must arrive within a wall-clock bound and a connection cap applies. Every response carries `no-store`, `nosniff`, `no-referrer`, a restrictive
+  CSP and `X-Frame-Options: DENY`; all values on a page are escaped (R29).
 
 ## 12. Deferred
 

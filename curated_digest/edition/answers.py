@@ -1,0 +1,299 @@
+"""D48: the answers store. Tokens minted at build, and the append-only log.
+
+The edition keeps its own SQLite file, `<state dir>/edition/answers.db`, and
+does not use the engine ledger. D47 says the edition touches nothing of the
+digest pipeline's ledger or store, and the answer service is a long-lived
+process that should hold no handle on it: if it were compromised, the
+worst reach is this one file, which holds questions and taps and no credentials.
+
+  answer_tokens  one row per ask minted in a build: token (32 hex, random),
+                 edition date, channel, ask id, ask text, the allowed answers
+                 (JSON), created_at. The page the reader taps only ever names
+                 the token and an answer id; everything else is read from this
+                 row, never from the URL (D48).
+  answer_log     every request on a real token by an allowed caller,
+                 append-only by trigger (as `actions` is for D43), with the
+                 outcome. Unknown tokens and refused logins get a stderr line
+                 instead, so an unauthenticated caller cannot grow the table.
+  token_state    the one small mutable table: a token's presence here means it
+                 is spent. A row is inserted (`started`) BEFORE the handler
+                 runs, so the handler runs at most once; it becomes `done` or
+                 `recorded` after, and is deleted only when the handler exited
+                 cleanly non-zero (it said it did not happen), which allows a
+                 retry. A timeout, a crash, a killed service or a failed
+                 write leaves `started`: spent, and shown as "may have run".
+
+An ask is identified by (edition date, channel, ask id). Once any token for
+that triple is spent, a build mints nothing for it and the page shows it as
+answered; a changed ask before any answer retires the old token (D48).
+"""
+import json
+import os
+import secrets
+import sqlite3
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import card as cardmod
+
+DEFAULT_TTL_HOURS = 36                     # a token older than this answers "expired"
+TOKEN_KEEP = 30 * 86400                    # rows are pruned well after they stop working
+OUTCOMES = ("started", "done", "failed", "uncertain", "recorded", "duplicate",
+            "expired", "refused", "ignored", "invalid")
+DETAIL_MAX = 500
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS answer_tokens (
+  token       TEXT PRIMARY KEY,
+  date        TEXT NOT NULL,
+  channel     TEXT NOT NULL,
+  ask_id      TEXT NOT NULL,
+  ask_text    TEXT NOT NULL,
+  answers     TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  retired_at  INTEGER
+);
+CREATE TABLE IF NOT EXISTS token_state (
+  token      TEXT PRIMARY KEY,
+  answer_id  TEXT NOT NULL,
+  state      TEXT NOT NULL CHECK (state IN ('started', 'done', 'recorded')),
+  at         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS answer_tokens_ask ON answer_tokens(date, channel, ask_id);
+CREATE TABLE IF NOT EXISTS answer_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         INTEGER NOT NULL,
+  token      TEXT,
+  date       TEXT,
+  channel    TEXT,
+  ask_id     TEXT,
+  answer_id  TEXT,
+  login      TEXT,
+  outcome    TEXT NOT NULL,
+  detail     TEXT
+);
+CREATE INDEX IF NOT EXISTS answer_log_token ON answer_log(token, outcome);
+CREATE TRIGGER IF NOT EXISTS answer_log_no_update BEFORE UPDATE ON answer_log
+  BEGIN SELECT RAISE(ABORT, 'answer_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS answer_log_no_delete BEFORE DELETE ON answer_log
+  BEGIN SELECT RAISE(ABORT, 'answer_log is append-only'); END;
+"""
+
+
+def db_path(cfg) -> Path:
+    return cfg.root / "answers.db"
+
+
+def connect(cfg, *, create=True):
+    """A connection in autocommit mode (callers open transactions explicitly),
+    or None when `create` is false and there is no database yet."""
+    path = db_path(cfg)
+    if not create and not path.is_file():
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))   # whatever the umask
+    conn = sqlite3.connect(str(path), timeout=10, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _answers_json(ask) -> str:
+    return json.dumps([{"id": a.id, "label": a.label, "tone": a.tone}
+                       for a in ask.answers], sort_keys=True)
+
+
+def _live_token(conn, date, channel, ask, now):
+    """Newest unexpired, unretired token minted for exactly this ask text and
+    answers, or None."""
+    row = conn.execute(
+        "SELECT token FROM answer_tokens WHERE date=? AND channel=? AND ask_id=? "
+        "AND ask_text=? AND answers=? AND expires_at > ? AND retired_at IS NULL "
+        "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (date, channel, ask.id, ask.text, _answers_json(ask), now)).fetchone()
+    return row["token"] if row else None
+
+
+def _spent(conn, date, channel, ask_id):
+    """The spent token_state row (with its token's answers) for this ask's
+    triple, whatever the text or TTL, or None."""
+    return conn.execute(
+        "SELECT s.answer_id, s.token, t.answers FROM token_state s "
+        "JOIN answer_tokens t ON t.token = s.token "
+        "WHERE t.date=? AND t.channel=? AND t.ask_id=? ORDER BY s.at LIMIT 1",
+        (date, channel, ask_id)).fetchone()
+
+
+def _label(answers_json, answer_id) -> str:
+    try:
+        for a in json.loads(answers_json):
+            if a.get("id") == answer_id:
+                return str(a.get("label", answer_id))
+    except (ValueError, AttributeError):
+        pass
+    return answer_id
+
+
+def ask_state(conn, date, channel, ask, *, now=None):
+    """How the page should show this ask: ("answered", label), ("open", token)
+    or None (no longer open)."""
+    at = now if now is not None else _now()
+    spent = _spent(conn, date, channel, ask.id)
+    if spent:
+        return "answered", _label(spent["answers"], spent["answer_id"])
+    tok = _live_token(conn, date, channel, ask, at)
+    return ("open", tok) if tok else None
+
+
+def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
+    """Mint a token for every ask in the cards just stored for `channel_ids`
+    (the channels that validated in this build; a stale card is never in the
+    list). Per (date, channel, ask id): anything spent mints nothing; an
+    identical live token is reused; a changed ask retires the old token and
+    mints a new one. Returns counts."""
+    at = now if now is not None else _now()
+    counts = {"minted": 0, "reused": 0, "retired": 0, "answered": 0}
+    wanted = []
+    for ch in cfg.channels:
+        if ch.id not in channel_ids:
+            continue
+        path = cfg.root / "editions" / date / f"{ch.id}.json"
+        c = cardmod.loads(path.read_text("utf-8"), channel_id=ch.id,
+                          max_screens=ch.max_screens, **cfg.limits)
+        wanted += [(ch.id, b) for s in c.screens for b in s.blocks
+                   if isinstance(b, cardmod.Ask)]
+    if not wanted:
+        return counts
+    conn = connect(cfg)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM answer_tokens WHERE created_at < ? AND token NOT IN "
+                     "(SELECT token FROM token_state)", (at - TOKEN_KEEP,))
+        for channel, ask in wanted:
+            if _spent(conn, date, channel, ask.id):
+                counts["answered"] += 1
+                continue
+            if _live_token(conn, date, channel, ask, at):
+                counts["reused"] += 1
+                continue
+            counts["retired"] += conn.execute(
+                "UPDATE answer_tokens SET retired_at=? WHERE date=? AND channel=? "
+                "AND ask_id=? AND retired_at IS NULL AND expires_at > ?",
+                (at, date, channel, ask.id, at)).rowcount
+            conn.execute(
+                "INSERT INTO answer_tokens(token, date, channel, ask_id, ask_text, "
+                "answers, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+                (secrets.token_hex(16), date, channel, ask.id, ask.text,
+                 _answers_json(ask), at, at + cfg.answer_ttl_hours * 3600))
+            counts["minted"] += 1
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+    return counts
+
+
+def token_lookup(cfg):
+    """A `(date, channel, ask) -> state` callable for the renderer, read only.
+    It never creates the database, so rendering cannot mint (D48)."""
+    conn = connect(cfg, create=False)
+
+    def lookup(date, channel, ask):
+        return None if conn is None else ask_state(conn, date, channel, ask)
+
+    lookup.close = (conn.close if conn is not None else (lambda: None))
+    return lookup
+
+
+def state(conn, token):
+    """The token_state row (it is spent), or None."""
+    return conn.execute("SELECT * FROM token_state WHERE token=?", (token,)).fetchone()
+
+
+def reserve(conn, token, answer_id, row, login, *, now=None) -> bool:
+    """Spend the token before the handler runs. False when it is already
+    spent: the caller must not run the handler."""
+    at = now if now is not None else _now()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("INSERT INTO token_state(token, answer_id, state, at) "
+                     "VALUES (?,?,'started',?)", (token, answer_id, at))
+        record(conn, "started", token=token, row=row, answer_id=answer_id,
+               login=login, now=at)
+        conn.execute("COMMIT")
+        return True
+    except sqlite3.IntegrityError:
+        conn.execute("ROLLBACK")
+        return False
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def settle(conn, outcome, token, answer_id, row, login, detail, *, now=None):
+    """Write the result after the handler. `done` and `recorded` keep the token
+    spent; `failed` (a clean non-zero exit) releases it for a retry;
+    `uncertain` leaves it spent as `started`. If this raises, the token stays
+    spent, which is the safe side."""
+    at = now if now is not None else _now()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if outcome in ("done", "recorded"):
+            conn.execute("UPDATE token_state SET state=?, at=? WHERE token=?",
+                         (outcome, at, token))
+        elif outcome == "failed":
+            conn.execute("DELETE FROM token_state WHERE token=? AND state='started'",
+                         (token,))
+        record(conn, outcome, token=token, row=row, answer_id=answer_id,
+               login=login, detail=detail, now=at)
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def record(conn, outcome, *, token=None, row=None, answer_id=None, login=None,
+           detail=None, now=None):
+    """Append one log row. `row` is the token's row when there is one."""
+    assert outcome in OUTCOMES, outcome
+    conn.execute(
+        "INSERT INTO answer_log(at, token, date, channel, ask_id, answer_id, login, "
+        "outcome, detail) VALUES (?,?,?,?,?,?,?,?,?)",
+        (now if now is not None else _now(), token,
+         row["date"] if row else None, row["channel"] if row else None,
+         row["ask_id"] if row else None, answer_id,
+         None if login is None else str(login)[:200], outcome,
+         None if detail is None else str(detail)[:DETAIL_MAX]))
+
+
+def listing(cfg, date=None) -> list:
+    """Recorded answers (including failed attempts) as plain dicts, oldest first.
+    The reading surface for other programs, so they never open the database."""
+    conn = connect(cfg, create=False)
+    if conn is None:
+        return []
+    try:
+        q = ("SELECT at, date, channel, ask_id, answer_id, outcome FROM answer_log "
+             "WHERE outcome IN ('done','failed','uncertain','recorded')")
+        args = ()
+        if date:
+            q, args = q + " AND date=?", (date,)
+        return [{"date": r["date"], "channel": r["channel"], "ask_id": r["ask_id"],
+                 "answer": r["answer_id"], "outcome": r["outcome"],
+                 "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
+                     timespec="seconds")}
+                for r in conn.execute(q + " ORDER BY id", args)]
+    finally:
+        conn.close()

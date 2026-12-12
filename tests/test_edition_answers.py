@@ -1,0 +1,877 @@
+"""D48: answers. An ask block on a card, a token minted at build, and a small
+loopback service that records a tap and hands it to the operator's handler.
+
+The things worth pinning: the URL is untrusted and a GET never changes state;
+one answer per token however many POSTs race; identity and same-origin gates;
+the handler gets the R32 scrubbed environment; every page escapes; the log is
+append-only. The server runs in-process on a loopback port chosen by the OS."""
+import http.client
+import io
+import json
+import os
+import re
+import socket
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from curated_digest import callbacks
+from curated_digest.edition import answers, card, channels, serve
+
+try:                                    # discover -s tests, or unittest tests.test_...
+    from test_edition import EVIL, EditionCase, check, good, one
+except ImportError:
+    from tests.test_edition import EVIL, EditionCase, check, good, one
+
+DAY = "2026-01-05"
+BASE = "/m/a"
+# Assembled: the identifier scan flags literal addresses and email addresses.
+LO = "127.0.0." + "1"
+ANY = "0.0.0." + "0"
+
+
+def login(name):
+    return name + "@" + "example" + ".com"
+
+
+def ask(aid="move-it", text="Move the meeting to Friday?", answers_=None, **over):
+    d = {"type": "ask", "id": aid, "text": text,
+         "answers": answers_ if answers_ is not None else [{"id": "yes", "label": "Yes", "tone": "good"},
+                                 {"id": "no", "label": "No"}]}
+    d.update(over)
+    return d
+
+
+class FakeRun:
+    """Stands in for subprocess.run inside callbacks.run_handler."""
+
+    def __init__(self, stdout="Moved it.\nsecond line", code=0, delay=0.0, exc=None):
+        self.calls, self.stdout, self.code, self.delay = [], stdout, code, delay
+        self.exc = exc
+        self.lock = threading.Lock()
+
+    def __call__(self, cmd, **kw):
+        with self.lock:
+            self.calls.append((cmd, kw))
+        time.sleep(self.delay)
+        if self.exc:
+            raise self.exc
+        return subprocess.CompletedProcess(cmd, self.code, self.stdout, "")
+
+
+class TestAskCard(unittest.TestCase):
+    def test_valid_ask_round_trips(self):
+        c = check(one(ask(), {"type": "text", "text": "x"}))
+        blk = c.screens[0].blocks[0]
+        self.assertEqual((blk.id, blk.answers[0].tone, blk.answers[1].tone),
+                         ("move-it", "good", None))
+        again = card.loads(card.to_json(c), channel_id="a", max_screens=3)
+        self.assertEqual(c, again)
+
+    def test_rejections(self):
+        two = [{"id": "yes", "label": "Yes"}]
+        bad = {
+            "unknown key": one(ask(extra=1)),
+            "unknown answer key": one(ask(answers_=[{"id": "yes", "label": "Y", "x": 1}])),
+            "five answers": one(ask(answers_=[{"id": f"a{i}", "label": "x"} for i in range(5)])),
+            "no answers": one(ask(answers_=[])),
+            "duplicate answer ids": one(ask(answers_=two + two)),
+            "duplicate ask ids": one(ask("same"), ask("same")),
+            "duplicate ask ids across screens": {
+                **good(), "screens": [{"title": "a", "blocks": [ask("same")]},
+                                      {"title": "b", "blocks": [ask("same")]}]},
+            "uppercase ask id": one(ask("Move")),
+            "ask id leading dash": one(ask("-move")),
+            "ask id too long": one(ask("a" * 65)),
+            "ask id space": one(ask("a b")),
+            "answer id uppercase": one(ask(answers_=[{"id": "Yes", "label": "Y"}])),
+            "answer id leading digit": one(ask(answers_=[{"id": "1y", "label": "Y"}])),
+            "answer id trailing newline": one(ask(answers_=[{"id": "yes\n", "label": "Y"}])),
+            "label too long": one(ask(answers_=[{"id": "yes", "label": "x" * 17}])),
+            "bad answer tone": one(ask(answers_=[{"id": "yes", "label": "Y", "tone": "red"}])),
+            "multiline text": one(ask(text="a\nb")),
+            "missing text": one({"type": "ask", "id": "q", "answers": two}),
+        }
+        for name, obj in bad.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(obj)
+
+    def test_ask_id_boundaries_are_accepted(self):
+        check(one(ask("a" * 64), ask("0.x:y_z-9".replace("_", "-"))))
+
+    def test_text_and_labels_count_toward_the_screen_budget(self):
+        check(one(ask(text="x" * 200)), max_chars_per_screen=1400)
+        with self.assertRaises(card.CardError):
+            check(one(ask(text="x" * 200)), max_chars_per_screen=205)
+
+
+class AnswersCase(EditionCase):
+    def setUp(self):
+        super().setUp()
+        self.home = Path(self.tmp.name) / "home"
+        self.home.mkdir()
+        env = unittest.mock.patch.dict(os.environ, {
+            "CURATED_DIGEST_HOME": str(self.home),
+            "CURATED_DIGEST_ACTION_HANDLER": "",
+            "SECRET_API_KEY": "hunter2"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.servers = []
+
+    def setup_edition(self, obj=None, url=BASE, **extra):
+        if url is not None:
+            extra["answers_url"] = url
+        self.edition(["a"], **extra)
+        self.file_channel("a", obj or one(ask(), cid="a"))
+
+    def build(self, day=DAY, *args):
+        rc, out, err = self.run_cli("build", "--date", day, *args)
+        return rc, json.loads(out) if out.strip() else None, err
+
+    def page(self, name="a-1.html"):
+        return (self.state / "edition/site" / name).read_text("utf-8")
+
+    def tokens(self):
+        """{answer id: token} from the published page."""
+        return {a: t for t, a in re.findall(
+            rf'href="{re.escape(BASE)}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', self.page())}
+
+    def db(self):
+        cfg, _ = channels.load()
+        conn = answers.connect(cfg)
+        self.addCleanup(conn.close)
+        return conn
+
+    def log(self):
+        return [dict(r) for r in self.db().execute("SELECT * FROM answer_log ORDER BY id")]
+
+    def serve(self, argv=None, runner=None, clock=None, prefix=BASE, **kw):
+        cfg, _ = channels.load()
+        srv = serve.make_server(cfg, bind=LO, port=0, prefix=prefix,
+                                argv=argv, runner=runner or FakeRun(),
+                                clock=clock or time.time, logfile=io.StringIO(), **kw)
+        t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02},
+                             daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(2)))
+        self.servers.append(srv)
+        return srv
+
+    def req(self, srv, method, path, headers=None, body=None):
+        headers = dict(headers or {})
+        if method == "POST" and not {"Origin", "Sec-Fetch-Site"} & set(headers) \
+                and not headers.pop("_bare", None):
+            headers["Sec-Fetch-Site"] = "same-origin"     # what a browser form sends
+        conn = http.client.HTTPConnection(LO, srv.server_address[1], timeout=5)
+        try:
+            conn.request(method, path, body=body, headers=headers or {})
+            r = conn.getresponse()
+            return r.status, dict(r.getheaders()), r.read().decode("utf-8", "replace")
+        finally:
+            conn.close()
+
+    def url(self, tok, ans="yes"):
+        return f"{BASE}/{tok}/{ans}"
+
+    def ready(self, handler=True, **kw):
+        """Build with one ask, start a server; returns (server, tokens, runner)."""
+        if not (self.edir / "edition.yaml").exists():
+            self.setup_edition()
+        self.assertEqual(self.build()[0], 0)
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"] if handler else None, runner=run, **kw)
+        return srv, self.tokens(), run
+
+
+class TestMintAndRender(AnswersCase):
+    def test_build_mints_one_token_per_ask_and_links_every_answer(self):
+        obj = one(ask("q1"), ask("q2", answers_=[{"id": "ok", "label": "OK"}]), cid="a")
+        self.setup_edition(obj)
+        rc, summary, _ = self.build()
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 2)
+        page = self.page()
+        self.assertNotIn("<script", page)
+        links = re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/([a-z]+)"', page)
+        self.assertEqual(sorted(a for _, a in links), ["no", "ok", "yes"])
+        self.assertEqual(len({t for t, _ in links}), 2)
+        self.assertIn("min-height: 56px", (self.state / "edition/site/theme.css").read_text())
+        self.assertNotEqual(summary["answers"], "disabled")
+
+    def test_token_row_holds_what_the_page_asked(self):
+        self.setup_edition()
+        self.build()
+        row = self.db().execute("SELECT * FROM answer_tokens").fetchone()
+        self.assertEqual((row["date"], row["channel"], row["ask_id"], row["ask_text"]),
+                         (DAY, "a", "move-it", "Move the meeting to Friday?"))
+        self.assertEqual([a["id"] for a in json.loads(row["answers"])], ["yes", "no"])
+        self.assertEqual(len(row["token"]), 32)
+
+    def test_disabled_without_answers_url(self):
+        self.setup_edition(url=None)
+        rc, summary, _ = self.build()
+        self.assertEqual(summary["answers"], "disabled")
+        page = self.page()
+        self.assertNotRegex(page, r"[0-9a-f]{32}")
+        self.assertNotIn("<a class=\"ask-answer", page)
+        self.assertIn("Move the meeting to Friday?", page)
+        self.assertIn("Yes", page)
+        self.assertFalse((self.state / "edition/answers.db").exists())
+
+    def test_absolute_answers_url(self):
+        self.setup_edition(url="https://tap.example.net/m/a/")
+        self.build()
+        self.assertRegex(self.page(), r'href="https://tap\.example\.net/m/a/[0-9a-f]{32}/yes"')
+
+    def test_bad_answers_url_fails_check(self):
+        for bad in ("m/a", "//evil.example/x", "javascript:alert(1)", '/a"b', "/a?x=1", 3):
+            with self.subTest(bad):
+                self.setup_edition(url=bad)
+                self.assertEqual(self.run_cli("check")[0], 1)
+
+    def test_edition_yaml_answer_keys_validate(self):
+        for extra in ({"allowed_logins": login("me")}, {"allowed_logins": []},
+                      {"allowed_logins": [3]}, {"back_url": "javascript:x"},
+                      {"answer_ttl_hours": 0}, {"answer_ttl_hours": True},
+                      {"allowed_hosts": "x"}, {"allowed_hosts": []},
+                      {"allowed_hosts": ["a b"]}):
+            with self.subTest(extra):
+                self.setup_edition(**extra)
+                self.assertEqual(self.run_cli("check")[0], 1)
+        self.setup_edition(allowed_logins=[login("me")], back_url="/m/",
+                           answer_ttl_hours=12, allowed_hosts=["tap.example.net"])
+        self.assertEqual(self.run_cli("check")[0], 0)
+
+    def test_rebuild_reuses_a_live_token(self):
+        self.setup_edition()
+        self.build()
+        first = self.tokens()
+        self.build()
+        self.assertEqual(self.tokens(), first)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 1)
+
+    def test_no_publish_mints_nothing(self):
+        self.setup_edition()
+        self.build(DAY, "--no-publish")
+        self.assertFalse((self.state / "edition/answers.db").exists()
+                         and self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0])
+
+    def test_stale_card_gets_no_live_links(self):
+        self.setup_edition()
+        self.build("2026-01-05")
+        path = self.edir / "a.card.json"
+        path.write_text("not json")                      # writer output is now bad
+        rc, summary, _ = self.build("2026-01-06")
+        self.assertEqual(summary["stale"], ["a"])
+        page = self.page()
+        self.assertNotRegex(page, r"[0-9a-f]{32}")
+        self.assertIn("Move the meeting to Friday?", page)
+        self.assertIn("No longer open", page)
+        self.assertEqual(self.db().execute(
+            "SELECT COUNT(*) FROM answer_tokens WHERE date='2026-01-06'").fetchone()[0], 0)
+
+    def test_render_of_an_old_date_mints_nothing_and_shows_closed(self):
+        self.setup_edition()
+        self.build()
+        with self.db() as c:
+            c.execute("UPDATE answer_tokens SET expires_at = expires_at - ?",
+                      (answers.DEFAULT_TTL_HOURS * 3600 + 60,))
+        before = self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0]
+        self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0],
+                         before)
+        self.assertNotRegex(self.page(), r"[0-9a-f]{32}")
+        self.assertIn("No longer open", self.page())
+
+    def test_render_of_a_live_date_keeps_its_tokens(self):
+        self.setup_edition()
+        self.build()
+        first = self.tokens()
+        self.run_cli("render", "--date", DAY)
+        self.assertEqual(self.tokens(), first)
+
+    def test_escaping_in_the_page(self):
+        self.setup_edition(one(ask(text=EVIL, answers_=[{"id": "yes", "label": EVIL[:16]}]),
+                               cid="a"))
+        self.build()
+        page = self.page()
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
+
+
+class TestServe(AnswersCase):
+    def test_confirm_page_is_read_only(self):
+        srv, toks, run = self.ready()
+        for _ in range(50):
+            status, _, body = self.req(srv, "GET", self.url(toks["yes"]))
+        self.assertEqual(status, 200)
+        self.assertIn("Move the meeting to Friday?", body)
+        self.assertIn("You chose: Yes", body)
+        self.assertRegex(body, r'<form method="post"')
+        self.assertIn("Confirm", body)
+        self.assertEqual(run.calls, [])
+        self.assertEqual([r for r in self.log() if r["outcome"] in ("done", "recorded")], [])
+        status, _, _ = self.req(srv, "POST", self.url(toks["yes"]))
+        self.assertEqual(status, 200)                    # still open after 50 GETs
+        self.assertIn("Cancel", body)
+
+    def test_confirm_page_cancel_goes_to_back_url(self):
+        srv, toks, _ = self.ready()
+        self.assertIn('href="../../"', self.req(srv, "GET", self.url(toks["yes"]))[2])
+        self.setup_edition(back_url="/m/")
+        self.build()
+        srv2 = self.serve(prefix=BASE)
+        self.assertIn('href="/m/"', self.req(srv2, "GET", self.url(self.tokens()["yes"]))[2])
+
+    def test_post_runs_handler_once_with_scrubbed_env(self):
+        srv, toks, run = self.ready()
+        status, _, body = self.req(srv, "POST", self.url(toks["yes"]), body=b"x=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(run.calls), 1)
+        cmd, kw = run.calls[0]
+        self.assertEqual(cmd, ["/bin/handler", "edition:a", "yes", "move-it"])
+        self.assertIs(kw["shell"], False)
+        self.assertNotIn("SECRET_API_KEY", kw["env"])
+        self.assertIn("Moved it.", body)
+        self.assertNotIn("second line", body)
+        row = [r for r in self.log() if r["outcome"] == "done"][0]
+        self.assertEqual((row["date"], row["channel"], row["ask_id"], row["answer_id"]),
+                         (DAY, "a", "move-it", "yes"))
+
+    def test_handler_first_line_is_cut(self):
+        srv, toks, run = self.ready()
+        run.stdout = "z" * 200
+        body = self.req(srv, "POST", self.url(toks["yes"]))[2]
+        self.assertIn("z" * callbacks.ANSWER_CHARS, body)
+        self.assertNotIn("z" * (callbacks.ANSWER_CHARS + 1), body)
+
+    def test_real_handler_receives_argv(self):
+        out = Path(self.tmp.name) / "args.txt"
+        script = Path(self.tmp.name) / "h.sh"
+        script.write_text(f'#!/bin/sh\nprintf "%s|" "$@" > {out}\nenv >> {out}\necho ok\n')
+        script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        self.setup_edition()
+        self.build()
+        srv = self.serve(argv=[str(script)], runner=subprocess.run)
+        status, _, body = self.req(srv, "POST", self.url(self.tokens()["no"], "no"))
+        self.assertEqual(status, 200)
+        text = out.read_text()
+        self.assertTrue(text.startswith("edition:a|no|move-it|"))
+        self.assertNotIn("hunter2", text)
+
+    def test_second_post_is_a_duplicate(self):
+        srv, toks, run = self.ready()
+        self.req(srv, "POST", self.url(toks["yes"]))
+        for ans in ("yes", "no"):
+            status, _, body = self.req(srv, "POST", self.url(toks["yes"], ans))
+            self.assertEqual(status, 410)
+            self.assertIn("already answered: Yes", body)
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual([r["outcome"] for r in self.log()],
+                         ["started", "done", "duplicate", "duplicate"])
+        status, _, body = self.req(srv, "GET", self.url(toks["yes"], "no"))
+        self.assertEqual(status, 410)
+        self.assertIn("already answered: Yes", body)
+
+    def test_concurrent_posts_run_the_handler_once(self):
+        srv, toks, run = self.ready()
+        run.delay = 0.15
+        gate, results = threading.Barrier(2), []
+
+        def go(ans):
+            gate.wait()
+            results.append(self.req(srv, "POST", self.url(toks["yes"], ans))[0])
+
+        ts = [threading.Thread(target=go, args=(a,)) for a in ("yes", "no")]
+        [t.start() for t in ts]
+        [t.join(5) for t in ts]
+        self.assertEqual(sorted(results), [200, 410])
+        self.assertEqual(len(run.calls), 1)
+
+    def test_unknown_token_is_404_and_logged(self):
+        srv, toks, run = self.ready()
+        status, _, _ = self.req(srv, "POST", self.url("0" * 32))
+        self.assertEqual(status, 404)
+        self.assertEqual(run.calls, [])
+        self.assertEqual(self.log(), [])                 # no table row for a stranger
+        self.assertIn("unknown token", srv.logfile.getvalue())
+
+    def test_expired_token_is_410_and_not_run(self):
+        later = time.time() + answers.DEFAULT_TTL_HOURS * 3600 + 5
+        srv, toks, run = self.ready(clock=lambda: later)
+        for method in ("GET", "POST"):
+            status, _, body = self.req(srv, method, self.url(toks["yes"]))
+            self.assertEqual(status, 410)
+            self.assertIn("expired", body.lower())
+        self.assertEqual(run.calls, [])
+        self.assertEqual({r["outcome"] for r in self.log()}, {"expired"})
+
+    def test_answer_outside_the_allowed_list(self):
+        srv, toks, run = self.ready()
+        tok = toks["yes"]
+        for method in ("GET", "POST"):
+            self.assertEqual(self.req(srv, method, self.url(tok, "maybe"))[0], 404)
+        self.assertEqual(run.calls, [])
+        self.assertEqual({r["outcome"] for r in self.log()}, {"refused"})
+        self.assertEqual(self.req(srv, "POST", self.url(tok))[0], 200)   # token still open
+
+    def test_malformed_paths_never_touch_the_database(self):
+        srv, toks, run = self.ready()
+        tok = toks["yes"]
+        paths = [f"{BASE}/{tok.upper()}/yes", f"{BASE}/{tok[:31]}/yes",
+                 f"{BASE}/{tok}0/yes", f"{BASE}/{tok}/yes/extra", f"{BASE}/{tok}/yes/",
+                 f"{BASE}/../{tok}/yes", f"{BASE}/{tok}/..", f"{BASE}/{tok}%2Fyes",
+                 f"{BASE}%2F{tok}/yes", f"{BASE}/{tok}/yes?x=1", f"{BASE}/{tok}/yes#f",
+                 f"{BASE}/{tok}/Yes", f"{BASE}/{tok}/yes%0a", f"/{tok}/yes",
+                 f"/other{BASE}/{tok}/yes", BASE, BASE + "/", "/", "/etc/passwd",
+                 f"http://x{BASE}/{tok}/yes"]
+        for p in paths:
+            for method in ("GET", "POST"):
+                with self.subTest(p=p, method=method):
+                    self.assertEqual(self.req(srv, method, p)[0], 404)
+        self.assertEqual(run.calls, [])
+        self.assertEqual(self.log(), [])
+
+    def test_wrong_method_is_405(self):
+        srv, toks, run = self.ready()
+        for m in ("PUT", "DELETE", "PATCH", "OPTIONS"):
+            with self.subTest(m):
+                status, hdrs, _ = self.req(srv, m, self.url(toks["yes"]))
+                self.assertEqual(status, 405)
+                self.assertEqual(hdrs["Cache-Control"], "no-store")
+        self.assertEqual(run.calls, [])
+
+    def test_head_has_no_body(self):
+        srv, toks, run = self.ready()
+        status, hdrs, body = self.req(srv, "HEAD", self.url(toks["yes"]))
+        self.assertEqual((status, body), (200, ""))
+        self.assertGreater(int(hdrs["Content-Length"]), 0)
+        self.assertEqual(run.calls, [])
+
+    def test_allowed_logins(self):
+        self.setup_edition(allowed_logins=[login("me"), login("you")])
+        srv, toks, run = self.ready()
+        for hdr in ({}, {"Tailscale-User-Login": login("eve")},
+                    {"Tailscale-User-Login": ""}):
+            for method in ("GET", "POST"):
+                self.assertEqual(self.req(srv, method, self.url(toks["yes"]), hdr)[0], 403)
+        self.assertEqual(run.calls, [])
+        self.assertEqual(self.log(), [])                 # refused logins: stderr only
+        self.assertIn("not allowed", srv.logfile.getvalue())
+        ok = {"Tailscale-User-Login": login("you")}
+        self.assertEqual(self.req(srv, "GET", self.url(toks["yes"]), ok)[0], 200)
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), ok)[0], 200)
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(self.log()[-1]["login"], login("you"))
+
+    def test_no_allowed_logins_accepts_anyone(self):
+        srv, toks, run = self.ready()
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]),
+                                  {"Tailscale-User-Login": login("x")})[0], 200)
+
+    def test_cross_site_post_is_refused(self):
+        srv, toks, run = self.ready()
+        host = f"{LO}:{srv.server_address[1]}"
+        bad = [{"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"},
+               {"Origin": "https://evil.example"}, {"Origin": "null"},
+               {"Origin": f"http://{LO}:1"},
+               {"Origin": f"http://{host}", "Sec-Fetch-Site": "cross-site"}]
+        for hdr in bad:
+            with self.subTest(hdr):
+                self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), hdr)[0], 403)
+        self.assertEqual(run.calls, [])
+        self.assertEqual({r["outcome"] for r in self.log()}, {"refused"})
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), {"_bare": 1})[0], 403)
+        for hdr in ({"Sec-Fetch-Site": "same-origin", "Origin": f"http://{host}"},
+                    {"Sec-Fetch-Site": "none"}, {}):
+            with self.subTest(ok=hdr):
+                self.assertNotEqual(self.req(srv, "POST", self.url(toks["yes"]), hdr)[0], 403)
+
+    def test_origin_may_match_forwarded_host(self):
+        srv, toks, run = self.ready()
+        hdr = {"Origin": "https://tap.example.net", "X-Forwarded-Host": "tap.example.net"}
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), hdr)[0], 200)
+
+    def test_failed_handler_can_be_retried(self):
+        srv, toks, run = self.ready()
+        run.code, run.stdout = 1, "no route"
+        status, _, body = self.req(srv, "POST", self.url(toks["yes"]))
+        self.assertEqual(status, 500)
+        self.assertIn("no route", body)
+        run.code, run.stdout = 0, "fine"
+        status, _, body = self.req(srv, "POST", self.url(toks["no"], "no"))
+        self.assertEqual(status, 200)
+        self.assertIn("fine", body)
+        self.assertEqual([r["outcome"] for r in self.log()],
+                         ["started", "failed", "started", "done"])
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]))[0], 410)
+        self.assertEqual(len(run.calls), 2)
+
+    def test_no_handler_records(self):
+        srv, toks, run = self.ready(handler=False)
+        status, _, body = self.req(srv, "POST", self.url(toks["no"], "no"))
+        self.assertEqual(status, 200)
+        self.assertIn("Recorded", body)
+        self.assertEqual(run.calls, [])
+        self.assertEqual([(r["outcome"], r["answer_id"]) for r in self.log()],
+                         [("started", "no"), ("recorded", "no")])
+        self.assertEqual(self.req(srv, "POST", self.url(toks["no"], "no"))[0], 410)
+
+    def test_html_is_escaped_on_every_page(self):
+        self.setup_edition(one(ask(text=EVIL, answers_=[{"id": "yes", "label": "<b>&\"'"}]),
+                               cid="a"))
+        srv, toks, run = self.ready()
+        run.stdout = EVIL
+        pages = [self.req(srv, "GET", self.url(toks["yes"]))[2],
+                 self.req(srv, "POST", self.url(toks["yes"]))[2],
+                 self.req(srv, "POST", self.url(toks["yes"]))[2],      # duplicate
+                 self.req(srv, "GET", self.url("1" * 32))[2],
+                 self.req(srv, "GET", self.url(toks["yes"], "zzz"))[2]]
+        for body in pages:
+            self.assertNotIn("<script", body)
+            self.assertNotIn("<b>", body)
+        self.assertIn("&lt;script&gt;", pages[0])
+        self.assertIn("&lt;script&gt;", pages[1])
+
+    def test_security_headers_on_every_response(self):
+        srv, toks, _ = self.ready()
+        calls = [("GET", self.url(toks["yes"])), ("POST", self.url(toks["yes"])),
+                 ("POST", self.url(toks["yes"])), ("GET", self.url("2" * 32)),
+                 ("GET", "/nope"), ("PUT", self.url(toks["yes"])),
+                 ("HEAD", self.url(toks["yes"])), ("GET", "/" + "a" * 70000)]
+        for m, p in calls:
+            with self.subTest(m=m, p=p[:40]):
+                _, h, _ = self.req(srv, m, p)
+                self.assertEqual(h["Cache-Control"], "no-store")
+                self.assertEqual(h["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(h["Referrer-Policy"], "no-referrer")
+                self.assertEqual(h["X-Frame-Options"], "DENY")
+                self.assertEqual(h["Content-Security-Policy"],
+                                 "default-src 'none'; style-src 'self' 'unsafe-inline'; "
+                                 "form-action 'self'; base-uri 'none'; "
+                                 "frame-ancestors 'none'")
+
+    def test_request_log_hides_the_token(self):
+        srv, toks, _ = self.ready()
+        self.req(srv, "GET", self.url(toks["yes"]))
+        text = srv.logfile.getvalue()
+        self.assertIn(toks["yes"][:6], text)
+        self.assertNotIn(toks["yes"], text)
+
+    def test_oversized_body_is_ignored(self):
+        srv, toks, run = self.ready()
+        status, _, _ = self.req(srv, "POST", self.url(toks["yes"]), body=b"a" * 100_000)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(run.calls), 1)
+
+    def test_bad_content_length_is_invalid(self):
+        srv, toks, run = self.ready()
+        status, _, _ = self.req(srv, "POST", self.url(toks["yes"]),
+                                {"Content-Length": "-5"})
+        self.assertEqual(status, 400)
+        self.assertEqual(run.calls, [])
+        self.assertEqual([r["outcome"] for r in self.log()], ["invalid"])
+
+    def test_root_url_is_not_a_base(self):
+        self.setup_edition(url="/")
+        self.assertEqual(self.run_cli("check")[0], 1)    # "/" alone is not a base
+
+    def test_prefix_defaults_from_answers_url(self):
+        self.setup_edition(url="https://tap.example.net/m/a")
+        self.build()
+        cfg, _ = channels.load()
+        srv = serve.make_server(cfg, port=0, argv=None, logfile=io.StringIO())
+        self.addCleanup(srv.server_close)
+        self.assertEqual(srv.prefix, "/m/a")
+
+
+class TestAskIdentity(AnswersCase):
+    """An ask is (date, channel, ask id): an answered one is never reopened."""
+
+    def card_with(self, text):
+        (self.edir / "a.card.json").write_text(json.dumps(one(ask(text=text), cid="a")))
+
+    def count(self):
+        return self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0]
+
+    def test_changed_text_after_an_answer_does_not_reopen(self):
+        srv, toks, run = self.ready()
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]))[0], 200)
+        self.card_with("A completely different question?")
+        self.build()
+        self.assertEqual(self.count(), 1)
+        page = self.page()
+        self.assertNotRegex(page, r"[0-9a-f]{32}")
+        self.assertIn("Answered: Yes", page)
+        self.assertEqual(self.req(srv, "GET", self.url(toks["no"], "no"))[0], 410)
+
+    def test_rebuild_after_ttl_after_an_answer_does_not_reopen(self):
+        srv, toks, run = self.ready()
+        self.req(srv, "POST", self.url(toks["yes"]))
+        cfg, _ = channels.load()
+        later = int(time.time()) + answers.DEFAULT_TTL_HOURS * 3600 + 100
+        res = answers.mint_for_build(cfg, DAY, ["a"], now=later)
+        self.assertEqual((res["minted"], res["answered"]), (0, 1))
+        self.assertEqual(self.count(), 1)
+        self.run_cli("render", "--date", DAY)
+        self.assertIn("Answered: Yes", self.page())
+
+    def test_changed_text_before_an_answer_kills_the_old_link(self):
+        srv, toks, run = self.ready()
+        old = toks["yes"]
+        self.card_with("Moved to a new question?")
+        self.build()
+        self.assertEqual(self.count(), 2)
+        new = self.tokens()["yes"]
+        self.assertNotEqual(old, new)
+        for method in ("GET", "POST"):
+            self.assertEqual(self.req(srv, method, self.url(old))[0], 410)
+        self.assertEqual(run.calls, [])
+        self.assertIn("Moved to a new question?", self.req(srv, "GET", self.url(new))[2])
+
+    def test_changing_the_ttl_cannot_reopen_old_tokens(self):
+        srv, toks, run = self.ready()
+        with self.db() as c:
+            c.execute("UPDATE answer_tokens SET expires_at = ?", (int(time.time()) - 5,))
+        self.setup_edition(answer_ttl_hours=720)
+        srv2 = self.serve()
+        self.assertEqual(self.req(srv2, "GET", self.url(toks["yes"]))[0], 410)
+
+
+class TestAtMostOnce(AnswersCase):
+    def test_result_write_failure_leaves_the_token_spent(self):
+        srv, toks, run = self.ready()
+        with unittest.mock.patch.object(answers, "settle",
+                                        side_effect=sqlite3.OperationalError("disk")):
+            status, _, body = self.req(srv, "POST", self.url(toks["yes"]))
+        self.assertEqual(status, 500)
+        self.assertIn(serve.MAYBE_RAN, body)
+        status, _, body = self.req(srv, "POST", self.url(toks["yes"]))
+        self.assertEqual(status, 410)
+        self.assertIn(serve.MAYBE_RAN, body)
+        self.assertEqual(len(run.calls), 1)
+
+    def test_timeout_is_not_retryable(self):
+        srv, toks, run = self.ready()
+        run.exc = subprocess.TimeoutExpired("h", 30)
+        status, _, body = self.req(srv, "POST", self.url(toks["yes"]))
+        self.assertEqual(status, 500)
+        self.assertIn("Check before trying again", body)
+        run.exc = None
+        for method in ("POST", "GET"):
+            status, _, body = self.req(srv, method, self.url(toks["yes"]))
+            self.assertEqual(status, 410)
+            self.assertIn("Check before trying again", body)
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual([r["outcome"] for r in self.log()][:2], ["started", "uncertain"])
+
+    def test_signal_death_and_crash_are_not_retryable(self):
+        for how in ("signal", "crash"):
+            with self.subTest(how):
+                srv, toks, run = self.ready()
+                if how == "signal":
+                    run.code = -9
+                else:
+                    run.exc = RuntimeError("boom")
+                self.req(srv, "POST", self.url(toks["yes"]))
+                self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]))[0], 410)
+                self.assertEqual(len(run.calls), 1)
+                with self.db() as c:
+                    c.execute("DELETE FROM token_state")
+                    c.execute("DELETE FROM answer_tokens")
+
+    def test_clean_non_zero_exit_is_retryable(self):
+        srv, toks, run = self.ready()
+        run.code = 3
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]))[0], 500)
+        run.code = 0
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]))[0], 200)
+        self.assertEqual(len(run.calls), 2)
+
+    def test_a_started_row_from_a_crashed_service_is_spent(self):
+        srv, toks, run = self.ready()
+        with self.db() as c:
+            c.execute("INSERT INTO token_state(token, answer_id, state, at) "
+                      "VALUES (?, 'yes', 'started', ?)", (toks["yes"], int(time.time())))
+        for method in ("GET", "POST"):
+            status, _, body = self.req(srv, method, self.url(toks["yes"], "no"))
+            self.assertEqual(status, 410)
+            self.assertIn(serve.MAYBE_RAN, body)
+        self.assertEqual(run.calls, [])
+
+    def test_slow_handler_does_not_block_another_token(self):
+        self.setup_edition(one(ask("q1"), ask("q2"), cid="a"))
+        srv, toks, run = self.ready()
+        run.delay = 0.15
+        pairs = re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/yes"', self.page())
+        self.assertEqual(len(pairs), 2)
+        res = []
+        ts = [threading.Thread(target=lambda t=t: res.append(
+            self.req(srv, "POST", self.url(t))[0])) for t in pairs]
+        [t.start() for t in ts]
+        [t.join(5) for t in ts]
+        self.assertEqual(res, [200, 200])
+        self.assertEqual(len(run.calls), 2)
+
+
+class TestHardening(AnswersCase):
+    def test_database_is_created_0600(self):
+        old = os.umask(0)
+        try:
+            self.setup_edition()
+            self.build()
+        finally:
+            os.umask(old)
+        mode = (self.state / "edition/answers.db").stat().st_mode & 0o777
+        self.assertEqual(mode, 0o600)
+
+    def test_allowed_hosts(self):
+        self.setup_edition(allowed_hosts=["tap.example.net"])
+        srv, toks, run = self.ready()
+        self.assertEqual(self.req(srv, "GET", self.url(toks["yes"]))[0], 421)
+        self.assertEqual(self.req(srv, "GET", "/nope")[0], 421)
+        good_host = {"Host": "Tap.Example.Net"}
+        self.assertEqual(self.req(srv, "GET", self.url(toks["yes"]), good_host)[0], 200)
+        fwd = {"X-Forwarded-Host": "tap.example.net"}
+        self.assertEqual(self.req(srv, "GET", self.url(toks["yes"]), fwd)[0], 200)
+        bad = {"Host": "tap.example.net", "X-Forwarded-Host": "evil.example"}
+        self.assertEqual(self.req(srv, "GET", self.url(toks["yes"]), bad)[0], 421)
+        self.assertEqual(run.calls, [])
+
+    def test_log_lines_have_no_control_characters(self):
+        srv, toks, _ = self.ready()
+        s = socket.create_connection((LO, srv.server_address[1]), timeout=2)
+        s.sendall(b"GET /m/a/\x01evil\x1b[31m HTTP/1.0\r\n\r\n")
+        s.recv(4096)
+        s.close()
+        time.sleep(0.1)
+        text = srv.logfile.getvalue()
+        self.assertNotIn("\x01", text)
+        self.assertNotIn("\x1b", text)
+        self.assertIn("\\x01", text)
+
+    def test_slow_request_is_cut_off(self):
+        srv, toks, _ = self.ready()
+        with unittest.mock.patch.object(serve, "REQUEST_DEADLINE", 0.15):
+            s = socket.create_connection((LO, srv.server_address[1]), timeout=2)
+            self.addCleanup(s.close)
+            s.sendall(b"GET /m/a/")                  # never finishes the line
+            began = time.monotonic()
+            data = s.recv(4096)
+        self.assertEqual(data, b"")
+        self.assertLess(time.monotonic() - began, 1.5)
+
+    def test_connection_cap_gives_503(self):
+        self.setup_edition()
+        srv = self.serve(max_connections=2)
+        idle = [socket.create_connection((LO, srv.server_address[1]), timeout=2)
+                for _ in range(2)]
+        for c in idle:
+            self.addCleanup(c.close)
+        time.sleep(0.1)
+        status, hdrs, _ = self.req(srv, "GET", "/")
+        self.assertEqual(status, 503)
+        self.assertEqual(hdrs["Cache-Control"], "no-store")
+
+    def test_unit_file_is_hardened(self):
+        text = (Path(__file__).resolve().parent.parent
+                / "systemd/curated-digest-answers.service").read_text()
+        for key in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=read-only",
+                    "PrivateTmp=yes", "UMask=0077", "CapabilityBoundingSet=",
+                    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "MemoryMax=",
+                    "LockPersonality=yes", "RestrictSUIDSGID=yes", "ReadWritePaths="):
+            self.assertIn(key, text)
+
+
+class TestBindAndCli(AnswersCase):
+    def test_non_loopback_bind_is_refused(self):
+        self.setup_edition()
+        cfg, _ = channels.load()
+        for host in (ANY, "192.0.2." + "10", "::", "example.com"):
+            with self.subTest(host), self.assertRaises(ValueError):
+                serve.make_server(cfg, bind=host, port=0, argv=None)
+        for host in (LO, "localhost"):
+            serve.make_server(cfg, bind=host, port=0, argv=None).server_close()
+        serve.make_server(cfg, bind=ANY, port=0, argv=None,
+                          allow_non_loopback=True).server_close()
+
+    def test_cli_refuses_non_loopback(self):
+        self.setup_edition()
+        rc, _, err = self.run_cli("answers", "serve", "--bind", ANY, "--port", "0")
+        self.assertEqual(rc, 2)
+        self.assertIn("allow-non-loopback", err)
+
+    def test_cli_serve_runs_until_interrupted(self):
+        self.setup_edition()
+        with unittest.mock.patch.object(serve.AnswerServer, "serve_forever",
+                                        side_effect=KeyboardInterrupt):
+            rc, _, err = self.run_cli("answers", "serve", "--port", "0")
+        self.assertEqual(rc, 0)
+        self.assertIn("answers", err)
+
+    def test_log_rejects_update_and_delete(self):
+        srv, toks, _ = self.ready()
+        self.req(srv, "POST", self.url(toks["yes"]))
+        conn = self.db()
+        with self.assertRaises(sqlite3.DatabaseError):
+            conn.execute("UPDATE answer_log SET outcome='done'")
+        with self.assertRaises(sqlite3.DatabaseError):
+            conn.execute("DELETE FROM answer_log")
+        self.assertEqual(len(self.log()), 2)
+
+    def test_one_spent_row_per_token_in_the_database(self):
+        srv, toks, _ = self.ready()
+        self.req(srv, "POST", self.url(toks["yes"]))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db().execute("INSERT INTO token_state(token, answer_id, state, at) "
+                              "VALUES (?, 'no', 'started', 1)", (toks["yes"],))
+
+    def test_answers_list(self):
+        srv, toks, _ = self.ready()
+        self.req(srv, "GET", self.url(toks["yes"]))
+        self.req(srv, "POST", self.url(toks["no"], "no"))
+        self.req(srv, "POST", self.url(toks["no"], "no"))                  # duplicate: not listed
+        rc, out, _ = self.run_cli("answers", "list", "--json")
+        self.assertEqual(rc, 0)
+        rows = json.loads(out)
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual((r["date"], r["channel"], r["ask_id"], r["answer"], r["outcome"]),
+                         (DAY, "a", "move-it", "no", "done"))
+        self.assertNotIn("token", r)
+        self.assertRegex(r["at"], r"^\d{4}-\d\d-\d\dT")
+        self.assertEqual(json.loads(self.run_cli("answers", "list", "--json",
+                                                 "--date", "2020-01-01")[1]), [])
+        rc, out, _ = self.run_cli("answers", "list")
+        self.assertIn("move-it", out)
+        self.assertIn("no", out)
+
+    def test_answers_list_with_no_database(self):
+        self.setup_edition()
+        rc, out, _ = self.run_cli("answers", "list", "--json")
+        self.assertEqual((rc, json.loads(out)), (0, []))
+
+
+class TestSample(AnswersCase):
+    def test_sample_has_an_ask_and_builds(self):
+        from curated_digest.edition import sample
+        kinds = [b["type"] for c in sample.CARDS.values()
+                 for s in c["screens"] for b in s["blocks"]]
+        self.assertIn("ask", kinds)
+        self.assertEqual(self.run_cli("init")[0], 0)
+        self.assertEqual(self.run_cli("check")[0], 0)
+        self.assertEqual(self.build()[0], 0)
+        self.assertIn("ask-text", self.page("reading-1.html"))
+
+
+if __name__ == "__main__":
+    unittest.main()

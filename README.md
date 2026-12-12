@@ -38,7 +38,11 @@ bin/curated-digest edition init     # fictional sample in <config home>/edition/
 bin/curated-digest edition check    # validate edition.yaml and channels/*.yaml
 bin/curated-digest edition build    # write, store, render, publish; exit 1 if a channel is stale or unavailable
 bin/curated-digest edition render --theme DIR --out DIR   # re-render stored cards, no writers run
+bin/curated-digest edition answers serve   # optional: fixed-answer taps from the page, loopback only (D48)
+bin/curated-digest edition answers list --json   # recorded answers
 ```
+
+A card may ask a question with up to four fixed answers ([D48](docs/DECISIONS.md)). Each answer is a plain link to a confirm page; confirming records it and runs your action handler. No free text, one answer per question, off unless `answers_url` is set.
 
 Cards and themes: [card contract](curated_digest/edition/card.py), [theme contract](curated_digest/edition/theme/README.md).
 

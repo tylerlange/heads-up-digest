@@ -28,7 +28,7 @@ is a paper-like display's browser.
   `tile-fact`, `tile-detail`, `tile-note`.
 - Blocks: `b-heading` (h2), `b-text`, `b-list`, `b-figures` with `fig`,
   `fig-label`, `fig-value`, `fig-context`, `b-table`, `b-quote` with
-  `b-quote-source`, `b-link`.
+  `b-quote-source`, `b-link`, `b-ask` (see Asks below).
 - Navigation: `nav` containing `nav-back`, `nav-pos`, `nav-next`.
 - Messages: `status`, `notice`. Body classes in the default skeletons:
   `page-home`, `page-screen`, `page-end`.
@@ -43,3 +43,25 @@ A tile, a figure and a list item may carry a `tone` (`good`, `warn`, `bad`,
 `tone-<name>`; the theme picks the colour. A tone must only accompany text
 that already says the same thing, so the page still reads on a greyscale
 display.
+
+## Asks (D48)
+
+An `ask` block is a question with one to four fixed answers. It renders as
+`<section class="b-ask">` holding `<p class="ask-text">` and
+`<ul class="ask-answers">`, one `<li>` per answer:
+
+- Open (answers enabled and a live token exists): `<a class="ask-answer"
+  href="<answers_url>/<token>/<answer id>">`. The link is a plain GET to a
+  confirm page; nothing is recorded by following it. Make `.ask-answer` a
+  large tap target (the default theme uses `min-height: 56px`).
+- Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
+  `answers_url` is set but no live token exists (a stale channel, or an
+  edition older than the token lifetime) a `<p class="ask-note">` says
+  "No longer open". With `answers_url` unset there is no note. An ask that
+  was already answered renders the same way with the note
+  `Answered: <label>`.
+
+An answer's `tone` adds `tone-<name>` to `ask-answer`, with the same rule as
+other tones: meaning, never the only carrier of it. The theme receives no new
+placeholder; the renderer produces the whole block, escaped, and no script or
+event handler is needed.

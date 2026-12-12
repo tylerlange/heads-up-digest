@@ -1,7 +1,8 @@
 """D47: edition configuration, and the writers that turn a channel into a card.
 
   <config home>/edition/edition.yaml       title, channels (tile order), and
-                                           optional theme, site_dir, limits
+                                           optional theme, site_dir, limits,
+                                           and the answers keys (D48)
   <config home>/edition/channels/<id>.yaml id, title, writer, optional
                                            max_screens (1..6), accent
 
@@ -26,6 +27,14 @@ DEFAULT_MAX_SCREENS = 3
 MAX_SCREENS_CEILING = 6
 ACCENT_COUNT = 8
 ACCENT_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+# D48 answers keys. A base is a path on the site's own host or an absolute
+# http(s) url; neither may carry a query, fragment, quote or space.
+ANSWERS_PATH_RE = re.compile(r"/[A-Za-z0-9._~/-]+")
+ANSWERS_URL_RE = re.compile(r"https?://[^\s?#\"'<>]+")
+BACK_URL_RE = re.compile(r"[A-Za-z0-9._~/-]*")
+LOGIN_MAX = 200
+DEFAULT_TTL_HOURS = 36
+MAX_TTL_HOURS = 24 * 30
 DEFAULT_LIMITS = {"max_blocks_per_screen": 12, "max_chars_per_screen": 1400}
 # A writer that prints forever is killed, not buffered (as in sources/shell).
 MAX_CARD_BYTES = 256_000
@@ -142,6 +151,14 @@ class EditionConfig:
     theme: Path = DEFAULT_THEME
     site_dir: Path = field(default=None)
     limits: dict = field(default_factory=lambda: dict(DEFAULT_LIMITS))
+    # D48: answers_url None means asks render as plain text and nothing is
+    # minted. allowed_logins None means no identity check (loopback and the
+    # operator's proxy are then the only wall).
+    answers_url: str | None = None
+    back_url: str = "../../"
+    allowed_logins: tuple | None = None
+    answer_ttl_hours: int = DEFAULT_TTL_HOURS
+    allowed_hosts: tuple | None = None
 
     @property
     def root(self) -> Path:
@@ -173,6 +190,48 @@ def _text(data, key, path):
     if not isinstance(v, str) or not v.strip():
         raise EditionConfigError(path, f"{key} must be a non-empty string")
     return v.strip()
+
+
+def _answers_keys(d, path) -> dict:
+    """D48: validate the answers keys of edition.yaml."""
+    out = {}
+    if "answers_url" in d:
+        u = d["answers_url"]
+        if (not isinstance(u, str) or u in ("", "/")
+                or not (ANSWERS_URL_RE.fullmatch(u)
+                        or (ANSWERS_PATH_RE.fullmatch(u) and not u.startswith("//")))):
+            raise EditionConfigError(
+                path, "answers_url must be a path like /morning/a or an http(s) url "
+                      "with no query, fragment or quote")
+        out["answers_url"] = u.rstrip("/")
+    if "back_url" in d:
+        u = d["back_url"]
+        if not isinstance(u, str) or not (ANSWERS_URL_RE.fullmatch(u)
+                                          or BACK_URL_RE.fullmatch(u)):
+            raise EditionConfigError(
+                path, "back_url must be a relative or absolute path or an http(s) url")
+        out["back_url"] = u
+    if "allowed_logins" in d:
+        v = d["allowed_logins"]
+        if (not isinstance(v, list) or not v
+                or not all(isinstance(x, str) and x.strip() and len(x) <= LOGIN_MAX
+                           and x == x.strip() for x in v)):
+            raise EditionConfigError(path, "allowed_logins must be a non-empty list of strings")
+        out["allowed_logins"] = tuple(v)
+    if "allowed_hosts" in d:
+        v = d["allowed_hosts"]
+        if (not isinstance(v, list) or not v
+                or not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9.:\[\]-]{1,255}", x)
+                           for x in v)):
+            raise EditionConfigError(
+                path, "allowed_hosts must be a non-empty list of host[:port] strings")
+        out["allowed_hosts"] = tuple(x.lower() for x in v)
+    if "answer_ttl_hours" in d:
+        v = d["answer_ttl_hours"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_TTL_HOURS:
+            raise EditionConfigError(path, f"answer_ttl_hours must be 1..{MAX_TTL_HOURS}")
+        out["answer_ttl_hours"] = v
+    return out
 
 
 def load_channel(path, position=0) -> Channel:
@@ -209,7 +268,9 @@ def load(edition_dir=None):
     errors = []
     try:
         d = _yaml(path)
-        _keys(d, path, {"title", "channels"}, {"theme", "site_dir", "limits"})
+        _keys(d, path, {"title", "channels"},
+              {"theme", "site_dir", "limits", "answers_url", "back_url",
+               "allowed_logins", "answer_ttl_hours", "allowed_hosts"})
         title = _text(d, "title", path)
         ids = d["channels"]
         if (not isinstance(ids, list) or not ids
@@ -233,6 +294,7 @@ def load(edition_dir=None):
                     raise EditionConfigError(path, f"{k} must be a path")
                 p = Path(d[k]).expanduser()
                 paths[k] = p if p.is_absolute() else root / p
+        answers_cfg = _answers_keys(d, path)
     except EditionConfigError as e:
         return None, [e]
 
@@ -245,5 +307,5 @@ def load(edition_dir=None):
     cfg = EditionConfig(title, tuple(channels), root,
                         paths.get("theme", DEFAULT_THEME),
                         paths.get("site_dir", config.state_dir() / "edition" / "site"),
-                        limits)
+                        limits, **answers_cfg)
     return cfg, errors

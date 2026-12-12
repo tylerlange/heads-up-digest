@@ -9,6 +9,10 @@ whole pages cleanly and scrolls badly). Block markup is generated here with
 stable class names; a theme supplies page skeletons (string.Template files)
 and theme.css. See theme/README.md for the contract.
 
+D48: an `ask` block renders its answers as plain links to
+`<answers_base>/<token>/<answer id>` when a live token exists, and as plain
+text otherwise. The renderer never mints; it is handed a lookup function.
+
 R29/R31: card text is untrusted. Every piece of it goes through `_e`, and a
 url is re-checked here even though card.validate already rejected a bad one,
 because the stored file is read back from disk. Nothing from a card is ever
@@ -25,6 +29,7 @@ from . import card as cardmod
 
 SKELETONS = ("home.html", "screen.html", "end.html")
 ACCENT_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+TOKEN_RE = re.compile(r"[0-9a-f]{32}")
 # Stored cards were validated against the channel's own limits at build time;
 # the renderer only needs to bound what it will read back.
 READ_LIMITS = {"max_screens": 6, "max_blocks_per_screen": 200,
@@ -61,7 +66,31 @@ def _tone(tone) -> str:
     return f" tone-{tone}" if tone in cardmod.TONES else ""
 
 
-def render_block(b) -> str:
+def _ask(b, base, state) -> str:
+    """D48. `state` is ("open", token), ("answered", label) or None; `base` is
+    the configured answers url or None (answers disabled). Only a validated
+    token (32 hex) and a validated answer id are ever put in an href, and
+    both are escaped."""
+    token = state[1] if state and state[0] == "open" else None
+    live = bool(base and token and TOKEN_RE.fullmatch(token))
+    items = []
+    for a in b.answers:
+        cls = f"ask-answer{_tone(a.tone)}"
+        if live:
+            href = _e(f"{base}/{token}/{a.id}")
+            items.append(f'<li><a class="{cls}" href="{href}">{_e(a.label)}</a></li>')
+        else:
+            items.append(f'<li><span class="{cls} ask-answer-off">{_e(a.label)}</span></li>')
+    note = ""
+    if base and not live:
+        note = (f'<p class="ask-note">Answered: {_e(state[1])}</p>'
+                if state and state[0] == "answered"
+                else '<p class="ask-note">No longer open</p>')
+    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>'
+            f'<ul class="ask-answers">{"".join(items)}</ul>{note}</section>')
+
+
+def render_block(b, *, answers_base=None, state=None) -> str:
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
@@ -91,6 +120,8 @@ def render_block(b) -> str:
         return f'<blockquote class="b-quote"><p>{_lines(b.text)}</p>{src}</blockquote>'
     if isinstance(b, cardmod.Link):
         return f'<p class="b-link">{_anchor(b.text, b.url)}</p>'
+    if isinstance(b, cardmod.Ask):
+        return _ask(b, answers_base, state)
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -159,7 +190,12 @@ def _tile(e, cards) -> str:
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
 
 
-def render(edition_dir: Path, theme_dir: Path) -> dict:
+def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
+           token_for=None) -> dict:
+    """`answers_base` is edition.yaml's answers_url (None: answers disabled).
+    `token_for(date, channel id, ask)` returns ("open", token),
+    ("answered", label) or None (answers.ask_state); it
+    is not consulted for a stale channel, whose asks are never open (D48)."""
     edition_dir, theme_dir = Path(edition_dir), Path(theme_dir)
     try:
         skel = {n: Template((theme_dir / n).read_text("utf-8")) for n in SKELETONS}
@@ -190,6 +226,13 @@ def render(edition_dir: Path, theme_dir: Path) -> dict:
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
                       f'{_e(e["stale_since"])}</p>')
+        def block(b, e=e):
+            st = None
+            if (isinstance(b, cardmod.Ask) and answers_base and token_for
+                    and e["status"] == "ok"):
+                st = token_for(manifest["date"], e["id"], b)
+            return render_block(b, answers_base=answers_base, state=st)
+
         for n, screen in enumerate(card.screens, 1):
             back = _screen_file(e["id"], n - 1) if n > 1 else "index.html"
             if n < total:
@@ -203,7 +246,7 @@ def render(edition_dir: Path, theme_dir: Path) -> dict:
                 skel["screen.html"], "screen.html", title=title, date=day,
                 channel=_e(e["title"]), screen=_e(screen.title),
                 accent=_e(_accent(e)), notice=notice,
-                blocks="".join(render_block(b) for b in screen.blocks),
+                blocks="".join(block(b) for b in screen.blocks),
                 nav=_nav(back, "Back", f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 
