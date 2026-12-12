@@ -380,15 +380,28 @@ def cmd_edition_build(a):
     """D47: write, store, render, publish. Exit 0 only if every channel is
     ok; a stale or unavailable channel still publishes (R36: shown on the
     page, and here)."""
-    from .edition import build, publish, site
+    from .edition import answers, build, publish, site
     cfg, errors = _edition_config()
     if cfg is None or errors:
         return 2
     try:
         day = build.parse_date(a.date or time.strftime("%Y-%m-%d"))
         summary = build.build(day, cfg=cfg)
+        # D48: tokens only for cards that validated in this build, and only
+        # when the site is actually published; --no-publish mints nothing.
+        if not cfg.answers_url:
+            summary["answers"] = "disabled"
+        elif a.no_publish:
+            summary["answers"] = "not minted (--no-publish)"
+        else:
+            summary["answers"] = answers.mint_for_build(cfg, day, summary["ok"])
         if not a.no_publish:
-            files = site.render(build.editions_root(cfg) / day, cfg.theme)
+            lookup = answers.token_lookup(cfg)
+            try:
+                files = site.render(build.editions_root(cfg) / day, cfg.theme,
+                                    answers_base=cfg.answers_url, token_for=lookup)
+            finally:
+                lookup.close()
             publish.publish(files, cfg.site_dir)
     except (ValueError, OSError, publish.PublishError) as e:
         print(f"ERROR  {e}", file=sys.stderr)
@@ -400,7 +413,7 @@ def cmd_edition_build(a):
 def cmd_edition_render(a):
     """D47: re-render a stored edition. No writer runs, so a design change is
     tried without rebuilding content."""
-    from .edition import build, publish, site
+    from .edition import answers, build, publish, site
     cfg, _errors = _edition_config()
     if cfg is None:
         return 2
@@ -411,7 +424,13 @@ def cmd_edition_render(a):
             return 2
         theme = Path(a.theme).expanduser() if a.theme else cfg.theme
         out = Path(a.out).expanduser() if a.out else cfg.site_dir
-        publish.publish(site.render(build.editions_root(cfg) / day, theme), out)
+        lookup = answers.token_lookup(cfg)        # D48: finds tokens, never mints
+        try:
+            files = site.render(build.editions_root(cfg) / day, theme,
+                                answers_base=cfg.answers_url, token_for=lookup)
+        finally:
+            lookup.close()
+        publish.publish(files, out)
     except (ValueError, OSError, publish.PublishError) as e:
         print(f"ERROR  {e}", file=sys.stderr)
         return 2
@@ -427,8 +446,55 @@ def cmd_edition_check(a):
         print(f"ERROR  {e}")
     if cfg:
         print(f"channels:    {', '.join(c.id for c in cfg.channels) or '-'}")
+        print(f"answers:     {cfg.answers_url or 'disabled'}")
     print("OK" if not errors else "FAILED")
     return 0 if not errors else 1
+
+
+def cmd_edition_answers_serve(a):
+    """D48: the answer service. Loopback only unless told otherwise."""
+    from .edition import serve
+    cfg, _errors = _edition_config()
+    if cfg is None:
+        return 2
+    try:
+        srv = serve.make_server(cfg, bind=a.bind or serve.DEFAULT_BIND, port=a.port, prefix=a.prefix,
+                                allow_non_loopback=a.allow_non_loopback)
+    except (ValueError, OSError) as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 2
+    if not cfg.answers_url:
+        print("answers: answers_url is unset, so no page links here", file=sys.stderr)
+    print(f"answers: listening on {srv.server_address[0]}:{srv.server_address[1]}"
+          f"{srv.prefix}/ (handler: {'set' if srv.argv else 'none, recording only'}; "
+          f"identity check: {'on' if srv.allowed else 'off'})", file=sys.stderr)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
+def cmd_edition_answers_list(a):
+    """D48: recorded answers, so other programs never open the database."""
+    from .edition import answers, build
+    cfg, _errors = _edition_config()
+    if cfg is None:
+        return 2
+    try:
+        rows = answers.listing(cfg, build.parse_date(a.date) if a.date else None)
+    except ValueError as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps(rows))
+    else:
+        for r in rows:
+            print(f"{r['date']}  {r['channel']}  {r['ask_id']}  {r['answer']}  "
+                  f"{r['outcome']}  {r['at']}")
+    return 0
 
 
 def cmd_edition_init(a):
@@ -586,6 +652,22 @@ def main(argv=None):
     er.add_argument("--theme", metavar="DIR", help="theme directory to try")
     er.add_argument("--out", metavar="DIR", help="publish here instead of site_dir")
     er.set_defaults(fn=cmd_edition_render)
+    ea = es.add_parser("answers", help="the answer service and recorded answers (D48)")
+    eas = ea.add_subparsers(dest="answerscmd", required=True)
+    sv = eas.add_parser("serve", help="listen for taps on ask answers; loopback only "
+                        "by default, meant to sit behind a reverse proxy")
+    sv.add_argument("--bind", default=None, metavar="ADDR",
+                    help="default: loopback")
+    sv.add_argument("--port", type=int, default=8771)
+    sv.add_argument("--prefix", metavar="PATH",
+                    help="url path the proxy serves this under (default: from answers_url)")
+    sv.add_argument("--allow-non-loopback", action="store_true",
+                    help="permit a bind address that is not loopback")
+    sv.set_defaults(fn=cmd_edition_answers_serve)
+    ls = eas.add_parser("list", help="print recorded answers")
+    ls.add_argument("--date", metavar="YYYY-MM-DD")
+    ls.add_argument("--json", action="store_true")
+    ls.set_defaults(fn=cmd_edition_answers_list)
     es.add_parser("check", help="validate edition.yaml and channel files"
                   ).set_defaults(fn=cmd_edition_check)
     es.add_parser("init", help="write a fictional sample edition; never overwrites"

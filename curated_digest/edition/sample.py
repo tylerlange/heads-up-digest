@@ -12,6 +12,12 @@ channels:
 # theme: path/to/theme-dir        # default: the built-in theme
 # site_dir: path/to/site          # default: <state dir>/edition/site
 # limits: {max_blocks_per_screen: 12, max_chars_per_screen: 1400}
+# D48: answers. Set answers_url to the path your reverse proxy serves
+# `curated-digest edition answers serve` under; unset, asks render as plain text.
+# answers_url: /morning/a
+# back_url: ../../                 # where "Cancel" and "Back" go from a confirm page
+# allowed_hosts: [tap.example.net]   # the host your proxy serves; others get 421
+# allowed_logins: [reader-login]   # Tailscale-User-Login values; see REFERENCE
 """
 
 CHANNELS = {
@@ -64,7 +70,11 @@ CARDS = {
                     {"text": "A short history of lighthouses", "url": "https://example.com/lighthouses"},
                     "Notes on bread, no link",
                     {"text": "Field guide to local moss", "url": "https://example.com/moss"}]},
-                {"type": "link", "text": "Open the full list", "url": "https://example.com/list"}]},
+                {"type": "link", "text": "Open the full list", "url": "https://example.com/list"},
+                {"type": "ask", "id": "keep-moss-guide",
+                 "text": "Keep the field guide on the list?",
+                 "answers": [{"id": "keep", "label": "Keep", "tone": "good"},
+                             {"id": "drop", "label": "Drop"}]}]},
         ],
     },
 }

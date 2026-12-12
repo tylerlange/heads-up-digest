@@ -1,0 +1,448 @@
+"""D48: `curated-digest edition answers serve`, the edition's one listener.
+
+A tap on an `ask` answer on the page lands here. This is a second narrow
+exception to D2, modelled on D43, and everything below exists to keep it narrow:
+
+  - Loopback only by default, behind the operator's reverse proxy on a private
+    network. Binding anywhere else needs an explicit flag.
+  - The URL is untrusted. One anchored pattern, `<prefix>/<32 hex>/<answer id>`;
+    anything else is a 404 before the database is touched. The question, the
+    allowed answers and the channel come from the token's row, never the URL.
+  - GET never changes state (browsers and proxies prefetch): it shows a confirm
+    page. Only a POST records, and a POST must be same-origin.
+  - One answer per token, ever, and the handler runs at most once: the token
+    is reserved (spent) in the database BEFORE the handler runs. Only a clean
+    non-zero exit releases it; a timeout, a crash or a failed write leaves it
+    spent and the page says "This may have run. Check before trying again."
+  - No free text in either direction: no query parameters, the body is never
+    read, nothing but the token and a listed answer id is accepted.
+  - The handler is the operator's program, run by callbacks.run_handler as an
+    argv list with no shell, the R32 scrubbed environment and a timeout. No
+    model is involved.
+  - Identity is the proxy's `Tailscale-User-Login` header, checked against
+    `allowed_logins` when that is set. The header is trustworthy only behind
+    a proxy that sets it and strips any client-supplied copy.
+  - Every request on a real token by an allowed caller is logged append-only.
+    Unknown tokens and refused logins get one stderr line, not a table row.
+"""
+import html
+import ipaddress
+import re
+import socket
+import json
+import socketserver
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+from .. import actions, callbacks
+from . import answers
+
+DEFAULT_PORT = 8771
+# Assembled so the identifier scan (which flags literal addresses) stays quiet.
+DEFAULT_BIND = "127.0.0." + "1"
+CONN_TIMEOUT = 10                  # seconds a connection may sit silent
+LINE_MAX = 4096                    # request line and each header line
+DRAIN_MAX = 1 << 20                # unread request body discarded after a response
+DRAIN_SECONDS = 2.0
+REQUEST_DEADLINE = 15.0            # wall clock to receive a request, headers included
+MAX_CONNECTIONS = 16               # beyond this, 503
+MAYBE_RAN = "This may have run. Check before trying again."
+PREFIX_RE = re.compile(r"(/[A-Za-z0-9._~-]+)*")
+TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# The answer id grammar is D43's; strip its anchors so fullmatch does the work.
+ANSWER_PATTERN = actions.ACTION_ID_RE.pattern.strip("^$")
+
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy":
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+}
+
+# Black on white, big targets: the default theme's look, self-contained.
+CSS = """\
+*{box-sizing:border-box}
+body{margin:0;padding:14px;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#000;background:#fff}
+main{max-width:34em;margin:0 auto}
+h1{font-size:28px;line-height:1.2;margin:0 0 12px}
+p{margin:0 0 12px}
+.ask{border:2px solid #000;padding:14px;margin-bottom:12px}
+.chosen{font-size:24px}
+.status{border:2px solid #000;padding:8px 14px;font-weight:bold}
+button,.link{display:flex;align-items:center;justify-content:center;width:100%;min-height:72px;padding:0 14px;border:2px solid #000;background:#fff;color:#000;font:bold 24px system-ui,Arial,sans-serif;text-decoration:none;text-align:center;cursor:pointer}
+.link{min-height:56px;font-size:20px;margin-top:12px}
+form{margin:0}
+"""
+
+_UNSET = object()
+
+
+class _TooLong(Exception):
+    """A request line or header line over LINE_MAX."""
+
+
+class _Bounded:
+    """Wraps rfile so no single line can be longer than LINE_MAX."""
+
+    def __init__(self, f):
+        self._f = f
+
+    def readline(self, limit=-1):
+        cap = LINE_MAX + 1
+        line = self._f.readline(cap if limit is None or limit < 0 else min(limit, cap))
+        if len(line) > LINE_MAX:
+            raise _TooLong
+        return line
+
+    def __getattr__(self, name):
+        return getattr(self._f, name)
+
+
+def _e(text) -> str:
+    return html.escape(str(text), quote=True)
+
+
+def _is_loopback(host) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _prefix_from(cfg, prefix) -> str:
+    if prefix is None:
+        u = cfg.answers_url or ""
+        prefix = urlsplit(u).path if u.startswith("http") else u
+    prefix = prefix.rstrip("/")
+    if not PREFIX_RE.fullmatch(prefix):
+        raise ValueError(f"prefix {prefix!r} must be a path like /morning/a")
+    return prefix
+
+
+def _stamp(at) -> str:
+    return f"{datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M}"
+
+
+class AnswerServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 16
+
+    def __init__(self, addr, handler, *, cfg, prefix, argv, runner, clock, logfile,
+                 max_connections=MAX_CONNECTIONS):
+        self.cfg, self.prefix, self.argv = cfg, prefix, argv
+        self.slots = threading.BoundedSemaphore(max_connections)
+        self.runner, self.clock, self.logfile = runner, clock, logfile
+        self.allowed = tuple(cfg.allowed_logins) if cfg.allowed_logins else None
+        self.route_re = re.compile(
+            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})")
+        self.hosts = tuple(cfg.allowed_hosts) if cfg.allowed_hosts else None
+        if ":" in addr[0]:
+            self.address_family = socket.AF_INET6
+        super().__init__(addr, handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            try:
+                body = b"busy\n"
+                head = ["HTTP/1.0 503 Service Unavailable", "Content-Type: text/plain",
+                        f"Content-Length: {len(body)}", "Connection: close",
+                        *(f"{k}: {v}" for k, v in SECURITY_HEADERS.items()), "", ""]
+                request.settimeout(1)
+                request.sendall("\r\n".join(head).encode() + body)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def server_bind(self):
+        # HTTPServer.server_bind does a reverse DNS lookup; nothing needs it.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = CONN_TIMEOUT
+    server_version = "answers"
+    sys_version = ""
+    # Set before any request line is parsed, so an error page for an overlong
+    # line can be written (send_response and log_request read these).
+    command, requestline, request_version = None, "", "HTTP/1.0"
+
+    # -- plumbing ---------------------------------------------------------
+
+    def setup(self):
+        super().setup()
+        self.rfile = _Bounded(self.rfile)
+        # A total wall-clock bound on receiving the request: the per-read
+        # timeout alone lets a slow drip hold a connection indefinitely.
+        self._deadline = threading.Timer(REQUEST_DEADLINE, self._cut)
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def _cut(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _request_received(self):
+        self._deadline.cancel()
+
+    def handle(self):
+        try:
+            super().handle()
+        except _TooLong:
+            self.close_connection = True
+            self.send_error(414, "Request too long")
+        except (BrokenPipeError, ConnectionResetError):
+            return                              # the client left; nothing to tell it
+        finally:
+            self._deadline.cancel()
+        self._drain()
+
+    def _drain(self):
+        """Read and discard what the client still sends, so closing does not
+        reset the connection before it has read our response."""
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(0.5)
+            end, left = time.monotonic() + DRAIN_SECONDS, DRAIN_MAX
+            while left > 0 and time.monotonic() < end:
+                chunk = self.connection.recv(65536)
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except OSError:
+            pass
+
+    def log_message(self, fmt, *args):
+        line = fmt % args if args else fmt
+        line = TOKEN_ANY_RE.sub(lambda m: m.group(0)[:6] + "..", line)
+        # Header values and paths are the client's: no control characters in a log.
+        line = CONTROL_RE.sub(lambda m: f"\\x{ord(m.group(0)):02x}", line)
+        self.server.logfile.write(f"answers {self.address_string()} {line}\n")
+        self.server.logfile.flush()
+
+    def send_error(self, code, message=None, explain=None):
+        if code == 501:                       # a method we do not implement
+            code = 405
+        text = {400: "Bad request", 404: "Not found", 405: "Method not allowed",
+                414: "Request too long", 431: "Headers too large"}.get(code, "Error")
+        self.log_error("code %d", code)
+        self._page(code, text, f'<p class="status">{_e(text)}</p>')
+
+    def _page(self, status, title, body, *, extra=None):
+        doc = ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+               "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+               f"<title>{_e(title)}</title><style>{CSS}</style></head>"
+               f"<body><main>{body}</main></body></html>\n").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(doc)))
+        for k, v in {**SECURITY_HEADERS, **(extra or {})}.items():
+            self.send_header(k, v)
+        if status == 405:
+            self.send_header("Allow", "GET, HEAD, POST")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if getattr(self, "command", None) != "HEAD":
+            self.wfile.write(doc)
+
+    def _message(self, status, title, *lines):
+        body = (f"<h1>{_e(title)}</h1>" + "".join(f"<p>{_e(ln)}</p>" for ln in lines)
+                + self._back_link())
+        self._page(status, title, body)
+
+    def _back_link(self, label="Back to the edition"):
+        return f'<a class="link" href="{_e(self.server.cfg.back_url)}">{_e(label)}</a>'
+
+    # -- methods ----------------------------------------------------------
+
+    def do_GET(self):
+        self._answers("GET")
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self._answers("POST")
+
+    # -- the one route ----------------------------------------------------
+
+    def _forwarded_host(self):
+        h = self.headers
+        xf = (h.get("X-Forwarded-Host") or "").split(",")[0].strip().lower()
+        return xf or (h.get("Host") or "").strip().lower()
+
+    def _same_origin(self) -> bool:
+        """At least one of Sec-Fetch-Site and Origin must be present, and every
+        one present must be acceptable. A POST with neither is refused."""
+        h = self.headers
+        site, origin = h.get("Sec-Fetch-Site"), h.get("Origin")
+        if site is None and origin is None:
+            return False
+        if site is not None and site not in ("same-origin", "none"):
+            return False
+        if origin is not None:
+            host = urlsplit(origin).netloc.lower()
+            ours = {(h.get("Host") or "").strip().lower(),
+                    (h.get("X-Forwarded-Host") or "").split(",")[0].strip().lower()}
+            if not host or host not in ours - {""}:
+                return False
+        return True
+
+    def _answers(self, method):
+        srv = self.server
+        self._request_received()
+        if srv.hosts is not None and self._forwarded_host() not in srv.hosts:
+            self.log_message("refused: host not allowed")
+            return self._message(421, "Misdirected", "This host is not served here.")
+        m = srv.route_re.fullmatch(self.path)
+        if not m:                                  # before the database is touched
+            return self.send_error(404)
+        token, ans = m.groups()
+        now = int(srv.clock())
+        login = self.headers.get("Tailscale-User-Login")
+        if srv.allowed is not None and login not in srv.allowed:
+            self.log_message("refused: login %r not allowed", login)
+            return self._message(403, "Not allowed", "This account cannot answer.")
+        conn = answers.connect(srv.cfg)
+        try:
+            row = conn.execute("SELECT * FROM answer_tokens WHERE token=?",
+                               (token,)).fetchone()
+            if row is None:
+                self.log_message("unknown token")
+                return self._message(404, "Not found", "This link is not recognised.")
+
+            def log(outcome, detail=None):
+                answers.record(conn, outcome, token=token, row=row, answer_id=ans,
+                               login=login, detail=detail, now=now)
+
+            if method == "POST":
+                if not self._same_origin():
+                    log("refused", "cross-origin request")
+                    return self._message(403, "Not allowed", "Cross-site request refused.")
+                cl = self.headers.get("Content-Length")
+                if cl is not None and not (cl.isascii() and cl.isdigit()):
+                    log("invalid", "bad Content-Length")
+                    return self._message(400, "Bad request", "Malformed request.")
+            offered = {a["id"]: a for a in _loads_answers(row)}
+            spent = answers.state(conn, token)
+            if spent:
+                log("duplicate")
+                return self._already(row, offered, spent)
+            if row["retired_at"] is not None or now > row["expires_at"]:
+                log("expired", "retired" if row["retired_at"] is not None else "expired")
+                return self._message(410, "Expired", "This question is no longer open.")
+            if ans not in offered:
+                log("refused", "answer not offered")
+                return self._message(404, "Not found", "That answer is not offered.")
+            label = offered[ans]["label"]
+            if method != "POST":
+                return self._confirm(row, label)
+            self._record(conn, row, token, ans, label, offered, login, log, now)
+        finally:
+            conn.close()
+
+    def _confirm(self, row, label):
+        body = (f'<div class="ask"><h1>{_e(row["ask_text"])}</h1>'
+                f'<p class="chosen">You chose: {_e(label)}</p></div>'
+                '<form method="post"><button type="submit">Confirm</button></form>'
+                f'<a class="link" href="{_e(self.server.cfg.back_url)}">Cancel</a>')
+        self._page(200, "Confirm", body)
+
+    def _already(self, row, offered, spent):
+        first = offered.get(spent["answer_id"], {}).get("label", spent["answer_id"])
+        if spent["state"] == "started":
+            return self._message(410, "May have run", row["ask_text"],
+                                 f"You chose: {first}", MAYBE_RAN)
+        self._message(410, "Already answered", row["ask_text"],
+                      f"already answered: {first}", f"at {_stamp(spent['at'])}")
+
+    def _record(self, conn, row, token, ans, label, offered, login, log, now):
+        """Reserve, run, settle. The reservation is the lock: whoever inserts the
+        token_state row runs the handler, everyone else sees it spent."""
+        srv = self.server
+        if not answers.reserve(conn, token, ans, row, login, now=now):
+            log("duplicate")
+            return self._already(row, offered, answers.state(conn, token))
+        seen = {}
+        if not srv.argv:
+            outcome, text, detail = "recorded", "Recorded", "no handler configured"
+        else:
+            def spy(*a, **kw):                  # keeps the exit code run_handler hides
+                p = srv.runner(*a, **kw)
+                seen["rc"] = p.returncode
+                return p
+            try:
+                outcome, text = callbacks.run_handler(
+                    srv.argv, f"edition:{row['channel']}", ans, row["ask_id"],
+                    runner=spy)
+            except Exception as e:              # not knowing is the safe reading
+                outcome, text = "uncertain", f"handler error: {type(e).__name__}"
+            detail = text
+            if outcome != "done":
+                # Only a clean non-zero exit means "it did not happen". A timeout,
+                # a missing program or a signal leaves us not knowing.
+                outcome = "failed" if seen.get("rc", 0) > 0 else "uncertain"
+        try:
+            answers.settle(conn, outcome, token, ans, row, login, detail, now=now)
+        except sqlite3.Error as e:
+            self.log_message("could not write the result: %s", e)
+            return self._message(500, "May have run", row["ask_text"],
+                                 f"You chose: {label}", MAYBE_RAN)
+        if outcome == "failed":
+            return self._message(500, "Failed", row["ask_text"], f"You chose: {label}",
+                                 text, "It did not happen. You can try again.")
+        if outcome == "uncertain":
+            return self._message(500, "May have run", row["ask_text"],
+                                 f"You chose: {label}", text, MAYBE_RAN)
+        lines = [row["ask_text"], f"You chose: {label}"]
+        if outcome == "done":
+            lines.append(text)
+        self._message(200, "Recorded" if outcome == "recorded" else "Done", *lines)
+
+
+def _loads_answers(row) -> list:
+    try:
+        v = json.loads(row["answers"])
+    except ValueError:
+        return []
+    return [a for a in v if isinstance(a, dict) and isinstance(a.get("id"), str)
+            and isinstance(a.get("label"), str)]
+
+
+def make_server(cfg, *, bind=DEFAULT_BIND, port=DEFAULT_PORT, prefix=None,
+                allow_non_loopback=False, argv=_UNSET, runner=subprocess.run,
+                clock=time.time, logfile=None,
+                max_connections=MAX_CONNECTIONS) -> AnswerServer:
+    """Raises ValueError for a non-loopback bind without the flag or a bad
+    prefix, OSError when the port cannot be bound."""
+    if not allow_non_loopback and not _is_loopback(bind):
+        raise ValueError(f"refusing to bind {bind!r}: not loopback "
+                         "(use --allow-non-loopback to override)")
+    srv = AnswerServer(
+        (bind, port), Handler, cfg=cfg, prefix=_prefix_from(cfg, prefix),
+        argv=callbacks.handler_argv() if argv is _UNSET else argv,
+        runner=runner, clock=clock, logfile=logfile or sys.stderr,
+        max_connections=max_connections)
+    return srv

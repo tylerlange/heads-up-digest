@@ -1,0 +1,36 @@
+[Unit]
+Description=curated-digest edition answers (D48): record taps on ask answers
+
+[Service]
+# Example unit, installed by hand like the tick (see curated-digest-tick.service).
+# Only needed when edition.yaml sets answers_url. This is a long-running
+# listener, the one daemon in this repo (D48 states the cost). It binds
+# loopback only; put your reverse proxy in front of it and see docs/REFERENCE.md
+# for what the proxy must do with the identity header.
+# The action handler is the program named by CURATED_DIGEST_ACTION_HANDLER
+# (an Environment= line here); without one, answers are recorded only. The
+# handler runs inside this sandbox, so it can only write ReadWritePaths.
+WorkingDirectory=%h/curated-digest
+ExecStart=%h/curated-digest/bin/curated-digest edition answers serve --port 8771
+Restart=on-failure
+RestartSec=5
+
+# Hardening. The service needs read access to its config and write access to
+# the state dir (answers.db), nothing else. Add your handler's own paths to
+# ReadWritePaths if it writes files.
+NoNewPrivileges=yes
+ProtectSystem=strict
+# ProtectHome=read-only makes the whole home read-only; ReadWritePaths is the
+# exception for the state dir (default location shown; follow CURATED_DIGEST_STATE_DIR).
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/curated-digest
+PrivateTmp=yes
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=256M
+LockPersonality=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=default.target

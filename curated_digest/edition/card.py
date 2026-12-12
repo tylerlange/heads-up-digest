@@ -7,8 +7,12 @@ A card is JSON, all text plain and never HTML:
             "tone": "<optional: good | warn | bad | info>"},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
-Blocks: heading, text, list, figures, table, quote, link (BLOCK_KEYS below
-is the whole schema).
+Blocks: heading, text, list, figures, table, quote, link, ask (BLOCK_KEYS
+below is the whole schema). An `ask` is a question with 1 to 4 fixed answers
+(D48): `{"type": "ask", "id": "<item id>", "text": "<question>",
+"answers": [{"id": "yes", "label": "Yes", "tone": "<optional>"}, ...]}`.
+It is the only block that can lead to anything inbound, and it carries no
+free text in either direction.
 
 R31: a card is untrusted however it was made, because a writer may be a
 script that read the open web or, later, a model. Validation is strict and
@@ -22,12 +26,17 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
+from .. import actions
 from ..textclean import STRIP_RE
 
 URL_RE = re.compile(r"https?://\S+")
 # One line on a tile; a longer one would wrap the grid on a small screen.
 TILE_LINE_MAX = 160
 TITLE_MAX = 120
+# D48: an ask's id is also the item id the operator's handler receives, so it
+# starts with a letter or digit (never reads as an option) and stays short.
+ASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9._:-]{0,63}")
+ASK_TEXT_MAX = 300
 
 # type -> (required keys, optional keys). Closed: anything else is rejected.
 BLOCK_KEYS = {
@@ -38,6 +47,7 @@ BLOCK_KEYS = {
     "table": ({"columns", "rows"}, set()),
     "quote": ({"text"}, {"source"}),
     "link": ({"text", "url"}, set()),
+    "ask": ({"id", "text", "answers"}, set()),
 }
 
 
@@ -116,6 +126,21 @@ class Link:
     text: str
     url: str
     type: str = "link"
+
+
+@dataclass(frozen=True)
+class Answer:
+    id: str
+    label: str
+    tone: str | None = None
+
+
+@dataclass(frozen=True)
+class Ask:
+    id: str
+    text: str
+    answers: tuple
+    type: str = "ask"
 
 
 @dataclass(frozen=True)
@@ -204,6 +229,8 @@ def _block(raw, where):
         return Quote(_str(raw["text"], f"{where}.text", multiline=True), src)
     if kind == "link":
         return Link(_str(raw["text"], f"{where}.text"), _url(raw["url"], f"{where}.url"))
+    if kind == "ask":
+        return _ask(raw, where)
     if kind == "list":
         items = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
@@ -240,6 +267,30 @@ def _block(raw, where):
     return Table(tuple(cols), tuple(rows))
 
 
+def _ask(raw, where) -> Ask:
+    """D48. Ids are matched with fullmatch (a `$` would admit a trailing
+    newline); the answer id grammar is the one D43 buttons use."""
+    aid = _str(raw["id"], f"{where}.id", limit=64)
+    if not ASK_ID_RE.fullmatch(aid):
+        _fail(f"{where}.id", f"must match {ASK_ID_RE.pattern}")
+    text = _str(raw["text"], f"{where}.text", limit=ASK_TEXT_MAX)
+    raw_answers = _list(raw["answers"], f"{where}.answers")
+    if len(raw_answers) > actions.MAX_ACTIONS:
+        _fail(f"{where}.answers", f"{len(raw_answers)} answers, limit {actions.MAX_ACTIONS}")
+    out = []
+    for i, a in enumerate(raw_answers):
+        w = f"{where}.answers[{i}]"
+        _obj(a, w, {"id", "label"}, {"tone"})
+        if not isinstance(a["id"], str) or not actions.ACTION_ID_RE.fullmatch(a["id"]):
+            _fail(f"{w}.id", f"must match {actions.ACTION_ID_RE.pattern}")
+        if any(a["id"] == o.id for o in out):
+            _fail(f"{w}.id", f"duplicate answer id {a['id']!r}")
+        out.append(Answer(a["id"],
+                          _str(a["label"], f"{w}.label", limit=actions.LABEL_MAX),
+                          _tone(a.get("tone"), f"{w}.tone")))
+    return Ask(aid, text, tuple(out))
+
+
 def _size(block) -> int:
     """Characters a block puts on the screen, for the per-screen budget."""
     if isinstance(block, (Heading, Text, Link)):
@@ -248,6 +299,8 @@ def _size(block) -> int:
         return len(block.text) + len(block.source or "")
     if isinstance(block, ListBlock):
         return sum(len(i.text) for i in block.items)
+    if isinstance(block, Ask):
+        return len(block.text) + sum(len(a.label) for a in block.answers)
     if isinstance(block, Figures):
         return sum(len(i.label) + len(i.value) + len(i.context or "") for i in block.items)
     return (sum(len(c) for c in block.columns)
@@ -289,6 +342,13 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
         if chars > max_chars_per_screen:
             _fail(w, f"{chars} characters, limit {max_chars_per_screen}")
         screens.append(Screen(title, blocks))
+    seen = set()
+    for sc in screens:
+        for b in sc.blocks:
+            if isinstance(b, Ask):
+                if b.id in seen:
+                    _fail("card", f"duplicate ask id {b.id!r}")
+                seen.add(b.id)
     return Card(channel_id, stamp, tile, tuple(screens))
 
 
