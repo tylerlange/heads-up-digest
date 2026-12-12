@@ -35,6 +35,8 @@ same curated content**, not two projects. This is the load-bearing architectural
 - **N2.** Single user. No accounts, no per-user state.
 - **N3.** Not a general agent. It runs the tasks it is given.
 - **N4.** No recommendations on money. Financial sources surface facts and deltas only.
+  *(Superseded in part by D49: a model-written edition channel may carry market
+  analysis under a fixed label. Digests and every other writer keep N4 as written.)*
 
 ## 3. Pipeline seams
 
@@ -248,6 +250,22 @@ configuration, none tested behaviour, and three failures shipped looking correct
   with its outcome; unknown tokens and refused logins get a stderr line only. A
   request must arrive within a wall-clock bound and a connection cap applies. Every response carries `no-store`, `nosniff`, `no-referrer`, a restrictive
   CSP and `X-Frame-Options: DENY`; all values on a page are escaped (R29).
+- **R65.** The `model` edition writer (D49) builds its input solely from the channel's
+  `sources` (R19a), puts every item inside `<untrusted_item>` tags it cannot close
+  (R29, R30), and gives the model no tools, filesystem or network (R20). `model` is
+  mandatory (R8); `verbatim:` is not a model.
+- **R66.** A model writer's reply is untrusted (R31): strict JSON, the card validator,
+  no `ask` block, and no URL of the model's own. A link names an item id that was sent
+  and the writer substitutes that item's url; URL-like text, an unknown id, an unknown
+  block or an extra key rejects the reply. One retry with the error appended, then the
+  channel is stale or unavailable (R58). A partial card is never published.
+- **R67.** A model writer has a hard per-build spend ceiling (`budget_usd`, default
+  0.50), checked before each call against a pessimistic estimate and after it against
+  the provider's reported cost. Over the ceiling the channel is unavailable or stale.
+- **R68.** A channel whose writer sets `label` gets that text as a fixed final block on
+  every screen, added by the writer after validation of the model's own blocks; the
+  model never writes it. Market analysis in a model channel requires the label
+  `Analysis, not advice` and public source items only (D49, N4).
 
 ## 12. Deferred
 
