@@ -1,0 +1,293 @@
+"""D47: the card, the contract between a channel's writer and the renderer.
+
+A card is JSON, all text plain and never HTML:
+
+  {"channel": "<id>", "generated_at": "<ISO 8601>",
+   "tile": {"fact": "<one line>", "detail": "<optional second line>"},
+   "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
+
+Blocks: heading, text, list, figures, table, quote, link (BLOCK_KEYS below
+is the whole schema).
+
+R31: a card is untrusted however it was made, because a writer may be a
+script that read the open web or, later, a model. Validation is strict and
+closed: an unknown key, an unknown block type, a wrong type, an over-limit
+card or a control character rejects the whole card rather than being trimmed
+to fit. The renderer (site.py) only ever sees a validated Card, and still
+escapes every field and re-checks every url (R29).
+"""
+import json
+import re
+from dataclasses import asdict, dataclass
+from datetime import datetime
+
+from ..textclean import STRIP_RE
+
+URL_RE = re.compile(r"https?://\S+")
+# One line on a tile; a longer one would wrap the grid on a small screen.
+TILE_LINE_MAX = 160
+TITLE_MAX = 120
+
+# type -> (required keys, optional keys). Closed: anything else is rejected.
+BLOCK_KEYS = {
+    "heading": ({"text"}, set()),
+    "text": ({"text"}, set()),
+    "list": ({"items"}, set()),
+    "figures": ({"items"}, set()),
+    "table": ({"columns", "rows"}, set()),
+    "quote": ({"text"}, {"source"}),
+    "link": ({"text", "url"}, set()),
+}
+
+
+class CardError(ValueError):
+    """The card is not acceptable; the message says which rule it broke."""
+
+
+@dataclass(frozen=True)
+class Tile:
+    fact: str
+    detail: str | None = None
+
+
+@dataclass(frozen=True)
+class Heading:
+    text: str
+    type: str = "heading"
+
+
+@dataclass(frozen=True)
+class Text:
+    text: str
+    type: str = "text"
+
+
+@dataclass(frozen=True)
+class ListItem:
+    text: str
+    url: str | None = None
+
+
+@dataclass(frozen=True)
+class ListBlock:
+    items: tuple
+    type: str = "list"
+
+
+@dataclass(frozen=True)
+class Figure:
+    label: str
+    value: str
+    context: str | None = None
+
+
+@dataclass(frozen=True)
+class Figures:
+    items: tuple
+    type: str = "figures"
+
+
+@dataclass(frozen=True)
+class Table:
+    columns: tuple
+    rows: tuple
+    type: str = "table"
+
+
+@dataclass(frozen=True)
+class Quote:
+    text: str
+    source: str | None = None
+    type: str = "quote"
+
+
+@dataclass(frozen=True)
+class Link:
+    text: str
+    url: str
+    type: str = "link"
+
+
+@dataclass(frozen=True)
+class Screen:
+    title: str
+    blocks: tuple
+
+
+@dataclass(frozen=True)
+class Card:
+    channel: str
+    generated_at: str
+    tile: Tile
+    screens: tuple
+
+
+def _fail(where, why):
+    raise CardError(f"{where}: {why}")
+
+
+def _obj(value, where, required, optional=()):
+    if not isinstance(value, dict):
+        _fail(where, "must be an object")
+    missing = set(required) - set(value)
+    if missing:
+        _fail(where, f"missing {sorted(missing)}")
+    extra = set(value) - set(required) - set(optional)
+    if extra:
+        _fail(where, f"unknown keys {sorted(extra)}")
+    return value
+
+
+def _str(value, where, *, required=True, multiline=False, limit=None):
+    """Plain text. Controls, bidi and zero-width characters reject the card
+    (the same set textclean strips elsewhere); a newline is allowed only in
+    prose fields."""
+    if not isinstance(value, str):
+        _fail(where, "must be a string")
+    probe = value.replace("\n", "") if multiline else value
+    if STRIP_RE.search(probe):
+        _fail(where, "contains a control character")
+    if required and not value.strip():
+        _fail(where, "must not be empty")
+    if limit is not None and len(value) > limit:
+        _fail(where, f"over {limit} characters")
+    return value
+
+
+def _url(value, where):
+    _str(value, where, limit=2000)
+    if not URL_RE.fullmatch(value):
+        _fail(where, "url must start with http:// or https://")
+    return value
+
+
+def _list(value, where, *, nonempty=True):
+    if not isinstance(value, list):
+        _fail(where, "must be an array")
+    if nonempty and not value:
+        _fail(where, "must not be empty")
+    return value
+
+
+def _block(raw, where):
+    if not isinstance(raw, dict):
+        _fail(where, "must be an object")
+    kind = raw.get("type")
+    if kind not in BLOCK_KEYS:
+        _fail(where, f"unknown block type {kind!r}")
+    required, optional = BLOCK_KEYS[kind]
+    _obj(raw, where, required | {"type"}, optional)
+
+    if kind in ("heading", "text"):
+        s = _str(raw["text"], f"{where}.text", multiline=kind == "text")
+        return Heading(s) if kind == "heading" else Text(s)
+    if kind == "quote":
+        src = raw.get("source")
+        if src is not None:
+            src = _str(src, f"{where}.source")
+        return Quote(_str(raw["text"], f"{where}.text", multiline=True), src)
+    if kind == "link":
+        return Link(_str(raw["text"], f"{where}.text"), _url(raw["url"], f"{where}.url"))
+    if kind == "list":
+        items = []
+        for i, it in enumerate(_list(raw["items"], f"{where}.items")):
+            w = f"{where}.items[{i}]"
+            if isinstance(it, str):
+                items.append(ListItem(_str(it, w)))
+                continue
+            _obj(it, w, {"text"}, {"url"})
+            url = it.get("url")
+            items.append(ListItem(_str(it["text"], f"{w}.text"),
+                                  _url(url, f"{w}.url") if url is not None else None))
+        return ListBlock(tuple(items))
+    if kind == "figures":
+        figs = []
+        for i, it in enumerate(_list(raw["items"], f"{where}.items")):
+            w = f"{where}.items[{i}]"
+            _obj(it, w, {"label", "value"}, {"context"})
+            ctx = it.get("context")
+            figs.append(Figure(_str(it["label"], f"{w}.label"),
+                               _str(it["value"], f"{w}.value"),
+                               _str(ctx, f"{w}.context") if ctx is not None else None))
+        return Figures(tuple(figs))
+    # table
+    cols = [_str(c, f"{where}.columns[{i}]")
+            for i, c in enumerate(_list(raw["columns"], f"{where}.columns"))]
+    rows = []
+    for i, row in enumerate(_list(raw["rows"], f"{where}.rows", nonempty=False)):
+        w = f"{where}.rows[{i}]"
+        if len(_list(row, w, nonempty=False)) != len(cols):
+            _fail(w, f"needs {len(cols)} cells")
+        rows.append(tuple(_str(c, f"{w}[{j}]", required=False) for j, c in enumerate(row)))
+    return Table(tuple(cols), tuple(rows))
+
+
+def _size(block) -> int:
+    """Characters a block puts on the screen, for the per-screen budget."""
+    if isinstance(block, (Heading, Text, Link)):
+        return len(block.text)
+    if isinstance(block, Quote):
+        return len(block.text) + len(block.source or "")
+    if isinstance(block, ListBlock):
+        return sum(len(i.text) for i in block.items)
+    if isinstance(block, Figures):
+        return sum(len(i.label) + len(i.value) + len(i.context or "") for i in block.items)
+    return (sum(len(c) for c in block.columns)
+            + sum(len(c) for r in block.rows for c in r))
+
+
+def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
+             max_chars_per_screen=1400) -> Card:
+    _obj(obj, "card", {"channel", "generated_at", "tile", "screens"})
+    if obj["channel"] != channel_id:
+        _fail("card.channel", f"is {obj['channel']!r}, expected {channel_id!r}")
+
+    stamp = _str(obj["generated_at"], "card.generated_at", limit=64)
+    try:
+        datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+    except ValueError:
+        _fail("card.generated_at", "not an ISO 8601 timestamp")
+
+    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail"})
+    detail = t.get("detail")
+    tile = Tile(_str(t["fact"], "card.tile.fact", limit=TILE_LINE_MAX),
+                _str(detail, "card.tile.detail", limit=TILE_LINE_MAX)
+                if detail is not None else None)
+
+    raw_screens = _list(obj["screens"], "card.screens")
+    if len(raw_screens) > max_screens:
+        _fail("card.screens", f"{len(raw_screens)} screens, limit {max_screens}")
+    screens = []
+    for i, rs in enumerate(raw_screens):
+        w = f"card.screens[{i}]"
+        _obj(rs, w, {"title", "blocks"})
+        title = _str(rs["title"], f"{w}.title", limit=TITLE_MAX)
+        raw_blocks = _list(rs["blocks"], f"{w}.blocks")
+        if len(raw_blocks) > max_blocks_per_screen:
+            _fail(f"{w}.blocks", f"{len(raw_blocks)} blocks, limit {max_blocks_per_screen}")
+        blocks = tuple(_block(b, f"{w}.blocks[{j}]") for j, b in enumerate(raw_blocks))
+        chars = len(title) + sum(_size(b) for b in blocks)
+        if chars > max_chars_per_screen:
+            _fail(w, f"{chars} characters, limit {max_chars_per_screen}")
+        screens.append(Screen(title, blocks))
+    return Card(channel_id, stamp, tile, tuple(screens))
+
+
+def loads(text, **kw) -> Card:
+    try:
+        obj = json.loads(text)
+    except (ValueError, TypeError) as e:
+        raise CardError(f"card is not valid JSON: {e}") from e
+    return validate(obj, **kw)
+
+
+def _clean(v):
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items() if x is not None}
+    if isinstance(v, (list, tuple)):
+        return [_clean(x) for x in v]
+    return v
+
+
+def to_json(card: Card) -> str:
+    return json.dumps(_clean(asdict(card)), indent=2, sort_keys=True, ensure_ascii=False) + "\n"

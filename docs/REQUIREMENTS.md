@@ -210,9 +210,25 @@ configuration, none tested behaviour, and three failures shipped looking correct
   a last-verified date; stale facts are flagged. *(Gap found in draft 1 review — a stale
   fact caused a real wrong answer.)*
 
+- **R55.** An edition is a paged static site built from per-channel cards (D47): a home
+  of tiles, one to six screens per channel, an "end of edition" screen. One HTML file per
+  screen, plain links, no script, no external request.
+- **R56.** Write, store and render are separate stages with a file between each; the
+  renderer reads only stored cards and a theme, and a theme change needs no writer run
+  and no model call (R3).
+- **R57.** A card is untrusted (R31): validated strictly against a closed schema with
+  per-screen limits. All card text is escaped and every url re-checked at render; nothing
+  from a card is emitted as markup (R29).
+- **R58.** A channel whose writer or card fails is shown as stale (last good card, dated)
+  or unavailable, on the page and in the build summary and exit code; it never looks
+  like a quiet channel (R36). A broken channel file does not stop the others (R9).
+- **R59.** Publishing swaps the site in atomically and refuses a non-empty directory
+  that lacks its marker file, so a misconfigured path cannot wipe unrelated files.
+  Writers run with a scrubbed environment (R32).
+
 ## 12. Deferred
 
-Market data, long-form news, arbitrary web pages; the print/e-reader renderer;
+Market data, long-form news, arbitrary web pages; the print/PDF renderer;
 file-sync delivery; additional channels; natural-language task definition; any
 interactive surface beyond D43's buttons (D2, D24).
 

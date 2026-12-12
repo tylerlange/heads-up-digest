@@ -29,6 +29,19 @@ sources -> dedup -> prefilter -> curate (model) -> render -> deliver
 
 Details: [REQUIREMENTS](docs/REQUIREMENTS.md), [DECISIONS](docs/DECISIONS.md), [HARNESS](docs/HARNESS.md), [REFERENCE](docs/REFERENCE.md).
 
+## Edition
+
+An optional second surface for a reading device ([D47](docs/DECISIONS.md)): a nightly static site, one tile per channel on a home screen, each tile opening a few paginated screens and ending on an "end of edition" page. One HTML file per screen, plain links, no JavaScript, built for browsers on paper-like displays. Each channel's writer (a command, or a file) produces a JSON card; a theme turns cards into pages, so a redesign is a re-render with no rebuild.
+
+```bash
+bin/curated-digest edition init     # fictional sample in <config home>/edition/, never overwrites
+bin/curated-digest edition check    # validate edition.yaml and channels/*.yaml
+bin/curated-digest edition build    # write, store, render, publish; exit 1 if a channel is stale or unavailable
+bin/curated-digest edition render --theme DIR --out DIR   # re-render stored cards, no writers run
+```
+
+Cards and themes: [card contract](curated_digest/edition/card.py), [theme contract](curated_digest/edition/theme/README.md).
+
 ## Install
 
 Python 3.10+ and PyYAML.

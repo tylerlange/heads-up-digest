@@ -74,6 +74,14 @@ def inbox_dir() -> Path:
     return Path(v).expanduser() if v else state_dir() / "inbox"
 
 
+def edition_dir() -> Path:
+    """D47: the edition's configuration (edition.yaml, channels/). Its output
+    lives under the state dir, so this directory holds only what the operator
+    wrote."""
+    v = os.environ.get("CURATED_DIGEST_EDITION_DIR")
+    return Path(v).expanduser() if v else config_home() / "edition"
+
+
 def db_path() -> Path:
     return state_dir() / "curated_digest.db"
 

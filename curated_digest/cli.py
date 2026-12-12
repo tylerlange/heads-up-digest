@@ -1,6 +1,6 @@
 """H16/H18: the CLI. Verbs are run, status, pause, resume, requeue, plus job
-definition and submission, task commands, `notify` (D46), instance setup (init, check) and the
-inline-button poller (callbacks, D43)."""
+definition and submission, task commands, `notify` (D46), instance setup (init, check), the
+inline-button poller (callbacks, D43) and the edition site (D47)."""
 import argparse
 import json
 import os
@@ -367,6 +367,88 @@ def cmd_notify(a):
     return 0
 
 
+def _edition_config():
+    """(cfg, errors) for the edition commands; prints problems to stderr."""
+    from .edition import channels
+    cfg, errors = channels.load()
+    for e in errors:
+        print(f"ERROR  {e}", file=sys.stderr)
+    return cfg, errors
+
+
+def cmd_edition_build(a):
+    """D47: write, store, render, publish. Exit 0 only if every channel is
+    ok; a stale or unavailable channel still publishes (R36: shown on the
+    page, and here)."""
+    from .edition import build, publish, site
+    cfg, errors = _edition_config()
+    if cfg is None or errors:
+        return 2
+    try:
+        day = build.parse_date(a.date or time.strftime("%Y-%m-%d"))
+        summary = build.build(day, cfg=cfg)
+        if not a.no_publish:
+            files = site.render(build.editions_root(cfg) / day, cfg.theme)
+            publish.publish(files, cfg.site_dir)
+    except (ValueError, OSError, publish.PublishError) as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(summary))
+    return 1 if summary["stale"] or summary["unavailable"] else 0
+
+
+def cmd_edition_render(a):
+    """D47: re-render a stored edition. No writer runs, so a design change is
+    tried without rebuilding content."""
+    from .edition import build, publish, site
+    cfg, _errors = _edition_config()
+    if cfg is None:
+        return 2
+    try:
+        day = build.parse_date(a.date) if a.date else build.latest_date(cfg)
+        if not day or day not in build.dates(cfg):
+            print(f"ERROR  no stored edition for {a.date or 'any date'}", file=sys.stderr)
+            return 2
+        theme = Path(a.theme).expanduser() if a.theme else cfg.theme
+        out = Path(a.out).expanduser() if a.out else cfg.site_dir
+        publish.publish(site.render(build.editions_root(cfg) / day, theme), out)
+    except (ValueError, OSError, publish.PublishError) as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 2
+    print(json.dumps({"date": day, "theme": str(theme), "out": str(out)}))
+    return 0
+
+
+def cmd_edition_check(a):
+    from .edition import channels
+    cfg, errors = channels.load()
+    print(f"edition dir: {config.edition_dir()}")
+    for e in errors:
+        print(f"ERROR  {e}")
+    if cfg:
+        print(f"channels:    {', '.join(c.id for c in cfg.channels) or '-'}")
+    print("OK" if not errors else "FAILED")
+    return 0 if not errors else 1
+
+
+def cmd_edition_init(a):
+    """Writes a fictional sample. Never overwrites a file that exists."""
+    from .edition import sample
+    root = config.edition_dir()
+    wanted = {root / "edition.yaml": sample.EDITION_YAML}
+    for cid, text in sample.CHANNELS.items():
+        wanted[root / "channels" / f"{cid}.yaml"] = text
+        wanted[root / "cards" / f"{cid}.json"] = sample.card_json(cid)
+    for path, text in wanted.items():
+        if path.exists():
+            print(f"exists   {path}")
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"created  {path}")
+    return 0
+
+
 def cmd_pause(a):
     config.pause_flag().write_text(f"{a.reason or 'manual'}\n")
     print("paused — no new work will be claimed; work in flight continues")
@@ -490,6 +572,24 @@ def main(argv=None):
     nt.add_argument("--resolve", action="store_true",
                     help="delete the entry (the condition cleared)")
     nt.set_defaults(fn=cmd_notify)
+
+    ed = s.add_parser("edition", help="paged static site of per-channel cards (D47)")
+    es = ed.add_subparsers(dest="editioncmd", required=True)
+    eb = es.add_parser("build", help="run writers, store cards, render and publish; "
+                       "exit 1 if any channel is stale or unavailable, 2 on config errors")
+    eb.add_argument("--date", metavar="YYYY-MM-DD", help="edition date (default today)")
+    eb.add_argument("--no-publish", action="store_true",
+                    help="write and store cards only")
+    eb.set_defaults(fn=cmd_edition_build)
+    er = es.add_parser("render", help="re-render a stored edition; runs no writers")
+    er.add_argument("--date", metavar="YYYY-MM-DD", help="default: the latest")
+    er.add_argument("--theme", metavar="DIR", help="theme directory to try")
+    er.add_argument("--out", metavar="DIR", help="publish here instead of site_dir")
+    er.set_defaults(fn=cmd_edition_render)
+    es.add_parser("check", help="validate edition.yaml and channel files"
+                  ).set_defaults(fn=cmd_edition_check)
+    es.add_parser("init", help="write a fictional sample edition; never overwrites"
+                  ).set_defaults(fn=cmd_edition_init)
 
     ev = s.add_parser("events", help="recent ledger events")
     ev.add_argument("--limit", type=int, default=30)

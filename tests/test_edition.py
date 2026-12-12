@@ -1,0 +1,511 @@
+"""D47: cards, themes, the write/store/render stages and delivery.
+
+The things worth pinning: a card is untrusted (R31) and nothing from one can
+reach a page as markup (R29); a broken channel is visible, never quiet (R36);
+rendering runs no writer (R3); a bad site_dir cannot be wiped (publish)."""
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from curated_digest import cli, config
+from curated_digest.edition import build, card, channels, publish, sample, site
+
+EVIL = '<script>alert("x")</script> "q" & \'s\''
+
+
+def good(cid="a", screens=2, **over):
+    d = {"channel": cid, "generated_at": "2026-01-01T06:00:00Z",
+         "tile": {"fact": "one fact", "detail": "more"},
+         "screens": [{"title": f"S{i}", "blocks": [{"type": "text", "text": "hi"}]}
+                     for i in range(1, screens + 1)]}
+    d.update(over)
+    return d
+
+
+def one(*blocks, cid="a", title="t"):
+    """A card with a single screen holding `blocks`."""
+    d = good(cid)
+    d["screens"] = [{"title": title, "blocks": list(blocks)}]
+    return d
+
+
+def check(obj, **kw):
+    kw.setdefault("channel_id", "a")
+    kw.setdefault("max_screens", 3)
+    return card.validate(obj, **kw)
+
+
+class TestCard(unittest.TestCase):
+    def test_accepts_every_block_type(self):
+        for cid in sample.CARDS:
+            c = card.loads(sample.card_json(cid), channel_id=cid, max_screens=3)
+            again = card.loads(card.to_json(c), channel_id=cid, max_screens=3)
+            self.assertEqual(c, again)
+
+    def test_rejections(self):
+        blocks = one
+        bad = {
+            "wrong type": "nope",
+            "unknown key": good(extra=1),
+            "channel mismatch": good(cid="b"),
+            "zero screens": good(screens=0),
+            "too many screens": good(screens=4),
+            "empty title": one({"type": "text", "text": "x"}, title=" "),
+            "empty fact": good(tile={"fact": ""}),
+            "bad timestamp": good(generated_at="yesterday"),
+            "unknown block": blocks({"type": "html", "text": "<b>"}),
+            "unknown block key": blocks({"type": "text", "text": "x", "style": "b"}),
+            "javascript url": blocks({"type": "link", "text": "x", "url": "javascript:alert(1)"}),
+            "list url": blocks({"type": "list", "items": [{"text": "x", "url": "ftp://h/"}]}),
+            "control char": blocks({"type": "text", "text": "a\x1bb"}),
+            "bidi char": blocks({"type": "heading", "text": "a‮b"}),
+            "ragged table": blocks({"type": "table", "columns": ["a", "b"], "rows": [["1"]]}),
+            "figure without value": blocks({"type": "figures", "items": [{"label": "x"}]}),
+            "list item int": blocks({"type": "list", "items": [3]}),
+            "too many blocks": blocks(*[{"type": "text", "text": "x"}] * 13),
+            "too many chars": blocks({"type": "text", "text": "x" * 1401}),
+        }
+        for name, obj in bad.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(obj)
+
+    def test_limits_are_parameters(self):
+        c = one({"type": "text", "text": "x" * 50})
+        with self.assertRaises(card.CardError):
+            check(c, max_chars_per_screen=20)
+        check(c, max_chars_per_screen=200)
+
+    def test_loads_wraps_json_errors(self):
+        with self.assertRaises(card.CardError):
+            card.loads("{not json", channel_id="a", max_screens=1)
+
+    def test_to_json_is_stable(self):
+        c = check(good())
+        self.assertEqual(card.to_json(c), card.to_json(check(good())))
+        self.assertTrue(card.to_json(c).startswith("{\n  "))
+
+
+class EditionCase(unittest.TestCase):
+    """A scratch config home and state dir; env restored afterwards."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        t = Path(self.tmp.name)
+        self.edir, self.state = t / "edition", t / "state"
+        env = unittest.mock.patch.dict(os.environ, {
+            "CURATED_DIGEST_EDITION_DIR": str(self.edir),
+            "CURATED_DIGEST_STATE_DIR": str(self.state)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def channel(self, cid, writer, **extra):
+        import yaml
+        (self.edir / "channels").mkdir(parents=True, exist_ok=True)
+        d = {"id": cid, "title": cid.title(), "writer": writer, **extra}
+        (self.edir / "channels" / f"{cid}.yaml").write_text(yaml.safe_dump(d))
+
+    def edition(self, ids, **extra):
+        import yaml
+        self.edir.mkdir(parents=True, exist_ok=True)
+        (self.edir / "edition.yaml").write_text(
+            yaml.safe_dump({"title": "Test Edition", "channels": ids, **extra}))
+
+    def file_channel(self, cid, obj=None, **extra):
+        path = self.edir / f"{cid}.card.json"
+        path.write_text(json.dumps(obj or good(cid)))
+        self.channel(cid, {"type": "file", "path": path.name}, **extra)
+        return path
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(["edition", *argv])
+        return rc, out.getvalue(), err.getvalue()
+
+    def site_files(self, day):
+        cfg, _ = channels.load()
+        return site.render(build.editions_root(cfg) / day, channels.DEFAULT_THEME)
+
+
+class TestConfig(EditionCase):
+    def test_broken_channel_does_not_stop_others(self):
+        self.edition(["a", "b", "c"])
+        self.file_channel("a")
+        (self.edir / "channels" / "b.yaml").write_text("id: b\ntitle: B\nwriter: {type: nope}\n")
+        self.file_channel("c")
+        cfg, errors = channels.load()
+        self.assertEqual([c.id for c in cfg.channels], ["a", "c"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("b.yaml", str(errors[0]))
+
+    def test_load_errors(self):
+        self.edition(["a"])
+        cases = {
+            "id mismatch": {"id": "zzz", "title": "A", "writer": {"type": "file", "path": "x"}},
+            "bad id": {"id": "A B", "title": "A", "writer": {"type": "file", "path": "x"}},
+            "unknown key": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "zz": 1},
+            "unknown writer key": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x", "q": 1}},
+            "unknown writer": {"id": "a", "title": "A", "writer": {"type": "model"}},
+            "max_screens 7": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "max_screens": 7},
+            "bad accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "x y"},
+            "bad timeout": {"id": "a", "title": "A", "writer": {"type": "shell", "command": "x", "timeout": 0}},
+        }
+        import yaml
+        for name, d in cases.items():
+            with self.subTest(name):
+                (self.edir / "channels").mkdir(parents=True, exist_ok=True)
+                (self.edir / "channels" / "a.yaml").write_text(yaml.safe_dump(d))
+                cfg, errors = channels.load()
+                self.assertEqual(len(errors), 1)
+
+    def test_edition_yaml_unknown_key_is_fatal(self):
+        self.edition(["a"], bogus=1)
+        cfg, errors = channels.load()
+        self.assertIsNone(cfg)
+        self.assertEqual(len(errors), 1)
+
+    def test_defaults(self):
+        self.edition(["a", "b"])
+        self.file_channel("a")
+        self.file_channel("b")
+        cfg, errors = channels.load()
+        self.assertEqual([c.accent for c in cfg.channels], ["accent-1", "accent-2"])
+        self.assertEqual(cfg.channels[0].max_screens, 3)
+        self.assertEqual(cfg.site_dir, self.state / "edition" / "site")
+        self.assertEqual(cfg.theme, channels.DEFAULT_THEME)
+
+
+class TestBuild(EditionCase):
+    def test_ok_edition_stores_cards_and_manifest(self):
+        self.edition(["a", "b"])
+        self.file_channel("a")
+        self.file_channel("b")
+        s = build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        self.assertEqual((s["ok"], s["stale"], s["unavailable"], s["errors"]),
+                         (["a", "b"], [], [], {}))
+        day = self.state / "edition" / "editions" / "2026-01-02"
+        self.assertTrue((day / "a.json").is_file())
+        m = json.loads((day / "edition.json").read_text())
+        self.assertEqual(m["date"], "2026-01-02")
+        self.assertEqual([c["status"] for c in m["channels"]], ["ok", "ok"])
+        self.assertTrue(m["built_at"].startswith("2026-01-02T05:30"))
+
+    def test_failing_writer_is_stale_then_unavailable(self):
+        self.edition(["a", "b"])
+        path = self.file_channel("a")
+        self.file_channel("b")
+        build.build("2026-01-01")
+        path.write_text("{broken")                           # a now fails
+        s = build.build("2026-01-02")
+        self.assertEqual((s["ok"], s["stale"]), (["b"], ["a"]))
+        self.assertIn("a", s["errors"])
+        m = json.loads((self.state / "edition/editions/2026-01-02/edition.json").read_text())
+        a = m["channels"][0]
+        self.assertEqual((a["status"], a["stale_since"]), ("stale", "2026-01-01"))
+        self.assertTrue(a["error"])
+        # Still failing the next day: it keeps the original date.
+        build.build("2026-01-03")
+        m = json.loads((self.state / "edition/editions/2026-01-03/edition.json").read_text())
+        self.assertEqual(m["channels"][0]["stale_since"], "2026-01-01")
+        # A channel that never worked is unavailable, and others still build.
+        self.edition(["a", "b", "n"])
+        self.channel("n", {"type": "file", "path": "missing.json"})
+        s = build.build("2026-01-04")
+        self.assertEqual(s["unavailable"], ["n"])
+        self.assertEqual(s["ok"], ["b"])
+
+    def test_stale_and_unavailable_are_visible_on_the_page(self):
+        self.edition(["a", "n"])
+        path = self.file_channel("a")
+        self.channel("n", {"type": "file", "path": "missing.json"})
+        build.build("2026-01-01")
+        path.unlink()
+        build.build("2026-01-02")
+        files = self.site_files("2026-01-02")
+        self.assertIn("Not updated since 2026-01-01", files["index.html"])
+        self.assertIn("Unavailable", files["index.html"])
+        self.assertIn("Not updated since 2026-01-01", files["a-1.html"])
+        self.assertNotIn("n-1.html", files)
+        self.assertNotIn('href="n-1.html"', files["index.html"])
+
+    def test_invalid_card_is_rejected_not_stored(self):
+        self.edition(["a"])
+        self.file_channel("a", good("a", screens=4))         # over max_screens 3
+        s = build.build("2026-01-01")
+        self.assertEqual(s["unavailable"], ["a"])
+        self.assertFalse((self.state / "edition/editions/2026-01-01/a.json").exists())
+
+    def test_shell_writer(self):
+        self.edition(["a"])
+        script = self.edir / "w.py"
+        script.write_text("import json,sys\nprint(json.dumps(%r))\n" % good("a"))
+        self.channel("a", {"type": "shell", "command": f"{sys.executable} {script}"})
+        self.assertEqual(build.build("2026-01-01")["ok"], ["a"])
+
+    def test_shell_writer_failures(self):
+        self.edition(["a"])
+        for name, cmd, timeout in (
+                ("exit", f"{sys.executable} -c 'import sys; sys.exit(3)'", 60),
+                ("missing", "/nonexistent/binary", 60),
+                ("timeout", f"{sys.executable} -c 'import time; time.sleep(5)'", 1),
+                ("not json", f"{sys.executable} -c 'print(1)'", 60)):
+            with self.subTest(name):
+                self.channel("a", {"type": "shell", "command": cmd, "timeout": timeout})
+                s = build.build("2026-01-01")
+                self.assertEqual(s["unavailable"], ["a"])
+
+    def test_shell_writer_environment_is_scrubbed(self):
+        self.edition(["a"])
+        script = self.edir / "env.py"
+        script.write_text(
+            "import json, os\n"
+            f"c = {good('a')!r}\n"
+            "c['tile']['fact'] = os.environ.get('MY_API_SECRET', 'absent') + '|' + "
+            "os.environ.get('CURATED_DIGEST_EDITION_DIR', 'unset')\n"
+            "print(json.dumps(c))\n")
+        self.channel("a", {"type": "shell", "command": f"{sys.executable} {script}"})
+        with unittest.mock.patch.dict(os.environ, {"MY_API_SECRET": "hunter2"}):
+            build.build("2026-01-01")
+        c = json.loads((self.state / "edition/editions/2026-01-01/a.json").read_text())
+        self.assertEqual(c["tile"]["fact"], f"absent|{self.edir}")
+
+
+class TestSite(EditionCase):
+    def make(self, ids=("a", "b"), screens=(2, 1)):
+        self.edition(list(ids))
+        for cid, n in zip(ids, screens):
+            self.file_channel(cid, good(cid, screens=n))
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        return self.site_files("2026-01-02")
+
+    def test_index(self):
+        files = self.make()
+        idx = files["index.html"]
+        self.assertIn("Built 05:30", idx)
+        self.assertIn("2026-01-02", idx)
+        self.assertLess(idx.index("a-1.html"), idx.index("b-1.html"))
+        self.assertRegex(idx, r'<a class="tile tile-accent-1" href="a-1.html">')
+        self.assertIn('name="viewport"', idx)
+        self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
+                                      "end.html", "theme.css"})
+
+    def test_nav_chain_is_complete(self):
+        files = self.make()
+        chain = ["a-1.html", "a-2.html", "b-1.html"]
+        nav = {}
+        for name in chain:
+            m = re.search(r'class="nav-back" href="([^"]+)">([^<]*)</a>'
+                          r'<span class="nav-pos">([^<]*)</span>'
+                          r'<a class="nav-next" href="([^"]+)">([^<]*)</a>', files[name])
+            nav[name] = m.groups()
+        self.assertEqual(nav["a-1.html"][:4], ("index.html", "Back", "1 / 2", "a-2.html"))
+        self.assertEqual(nav["a-2.html"][0], "a-1.html")
+        self.assertEqual(nav["a-2.html"][2:], ("2 / 2", "b-1.html", "Next: B"))
+        self.assertEqual(nav["b-1.html"][0], "index.html")
+        self.assertEqual(nav["b-1.html"][2], "1 / 1")
+        self.assertEqual(nav["b-1.html"][3], "end.html")
+        # Walk home -> end following only Next links.
+        seen = []
+        here = re.search(r'<a class="tile [^"]*" href="([^"]+)"', files["index.html"]).group(1)
+        while here != "end.html":
+            seen.append(here)
+            here = nav[here][3]
+        self.assertEqual(seen, chain)
+        self.assertIn("End of edition", files["end.html"])
+        self.assertIn('href="index.html"', files["end.html"])
+
+    def test_next_skips_unavailable_channel(self):
+        self.edition(["a", "n", "b"])
+        self.file_channel("a", good("a", screens=1))
+        self.channel("n", {"type": "file", "path": "missing.json"})
+        self.file_channel("b", good("b", screens=1))
+        build.build("2026-01-02")
+        files = self.site_files("2026-01-02")
+        self.assertIn('href="b-1.html">Next: B', files["a-1.html"])
+
+    def test_escaping_and_no_raw_script(self):
+        text = {"type": "text", "text": EVIL}
+        evil = {
+            "channel": "a", "generated_at": "2026-01-01T06:00:00Z",
+            "tile": {"fact": EVIL, "detail": EVIL},
+            "screens": [{"title": EVIL, "blocks": [
+                {"type": "heading", "text": EVIL}, text,
+                {"type": "list", "items": [EVIL, {"text": EVIL, "url": 'https://x.test/?q="><script>'}]},
+                {"type": "figures", "items": [{"label": EVIL, "value": EVIL, "context": EVIL}]},
+                {"type": "table", "columns": [EVIL], "rows": [[EVIL]]},
+                {"type": "quote", "text": EVIL, "source": EVIL},
+                {"type": "link", "text": EVIL, "url": 'https://x.test/"onmouseover="x'},
+            ]}]}
+        self.edition(["a"])
+        self.file_channel("a", evil)
+        self.assertEqual(build.build("2026-01-01")["ok"], ["a"])
+        files = self.site_files("2026-01-01")
+        for name, body in files.items():
+            if name.endswith(".html"):
+                with self.subTest(name):
+                    self.assertNotIn("<script", body.lower())
+        self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", files["a-1.html"])
+        self.assertNotIn('"onmouseover="', files["a-1.html"])
+
+    def test_javascript_url_never_reaches_a_page(self):
+        self.edition(["a"])
+        bad = one({"type": "link", "text": "x", "url": "javascript:alert(1)"})
+        self.file_channel("a", bad)
+        self.assertEqual(build.build("2026-01-01")["unavailable"], ["a"])
+        # A hand-edited stored card is re-checked by the renderer too.
+        self.assertEqual(site._anchor("x", "javascript:alert(1)"), "x")
+
+    def test_render_with_other_theme_runs_no_writer(self):
+        self.make()
+        theme = Path(self.tmp.name) / "theme"
+        theme.mkdir()
+        (theme / "home.html").write_text("ALT-HOME $title $tiles")
+        (theme / "screen.html").write_text("ALT-SCREEN $screen $blocks $nav")
+        (theme / "end.html").write_text("ALT-END $date")
+        (theme / "theme.css").write_text("/* alt */")
+        out = Path(self.tmp.name) / "out"
+        with unittest.mock.patch.object(channels.ShellWriter, "run") as shell, \
+                unittest.mock.patch.object(channels.FileWriter, "run") as filew:
+            rc, stdout, _ = self.run_cli("render", "--theme", str(theme), "--out", str(out))
+        self.assertEqual(rc, 0)
+        shell.assert_not_called()
+        filew.assert_not_called()
+        self.assertTrue((out / "index.html").read_text().startswith("ALT-HOME"))
+        self.assertIn("ALT-SCREEN", (out / "a-1.html").read_text())
+        self.assertEqual((out / "theme.css").read_text(), "/* alt */")
+
+    def test_theme_with_unknown_placeholder_fails_cleanly(self):
+        self.make()
+        theme = Path(self.tmp.name) / "theme"
+        theme.mkdir()
+        for n in site.SKELETONS:
+            (theme / n).write_text("$nope")
+        (theme / "theme.css").write_text("")
+        rc, _, err = self.run_cli("render", "--theme", str(theme),
+                                  "--out", str(Path(self.tmp.name) / "o"))
+        self.assertEqual(rc, 2)
+        self.assertIn("home.html", err)
+
+    def test_default_theme_is_self_contained(self):
+        files = self.make()
+        for name, body in files.items():
+            self.assertNotRegex(body, r"(?i)https?://|@import|url\(")
+            self.assertNotIn("<script", body.lower())
+        css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
+        for banned in ("transition", "animation", "gradient", "shadow", ":hover"):
+            self.assertNotIn(banned, css)
+
+
+class TestPublish(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.site = Path(self.tmp.name) / "site"
+
+    def test_publish_replaces_and_removes_old_files(self):
+        publish.publish({"index.html": "1", "old.html": "x"}, self.site)
+        publish.publish({"index.html": "2"}, self.site)
+        self.assertEqual((self.site / "index.html").read_text(), "2")
+        self.assertFalse((self.site / "old.html").exists())
+        self.assertTrue((self.site / publish.MARKER).is_file())
+        self.assertEqual([p.name for p in self.site.parent.iterdir()], ["site"])
+
+    def test_refuses_unmarked_non_empty_dir(self):
+        self.site.mkdir()
+        (self.site / "precious.txt").write_text("keep")
+        with self.assertRaises(publish.PublishError):
+            publish.publish({"index.html": "1"}, self.site)
+        self.assertEqual((self.site / "precious.txt").read_text(), "keep")
+
+    def test_accepts_empty_existing_dir(self):
+        self.site.mkdir()
+        publish.publish({"index.html": "1"}, self.site)
+        self.assertTrue((self.site / "index.html").is_file())
+
+    def test_failed_publish_leaves_previous_site(self):
+        publish.publish({"index.html": "good"}, self.site)
+        with self.assertRaises(publish.PublishError):
+            publish.publish({"index.html": "new", "../escape": "x"}, self.site)
+        self.assertEqual((self.site / "index.html").read_text(), "good")
+        self.assertEqual([p.name for p in self.site.parent.iterdir()], ["site"])
+
+
+class TestCli(EditionCase):
+    def test_init_then_build_then_check(self):
+        rc, out, _ = self.run_cli("init")
+        self.assertEqual(rc, 0)
+        self.assertIn("created", out)
+        before = (self.edir / "edition.yaml").read_text()
+        (self.edir / "edition.yaml").write_text(before + "# mine\n")
+        rc, out, _ = self.run_cli("init")
+        self.assertIn("exists", out)
+        self.assertIn("# mine", (self.edir / "edition.yaml").read_text())
+        self.assertEqual(self.run_cli("check")[0], 0)
+        rc, out, _ = self.run_cli("build", "--date", "2026-01-05")
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["ok"], ["almanac", "reading"])
+        site_dir = self.state / "edition" / "site"
+        self.assertTrue((site_dir / "index.html").is_file())
+        self.assertTrue((site_dir / "almanac-2.html").is_file())
+        self.assertTrue((site_dir / "end.html").is_file())
+
+    def test_exit_codes(self):
+        self.assertEqual(self.run_cli("build")[0], 2)         # no edition.yaml
+        self.assertEqual(self.run_cli("check")[0], 1)
+        self.edition(["a", "n"])
+        self.file_channel("a")
+        self.channel("n", {"type": "file", "path": "missing.json"})
+        rc, out, _ = self.run_cli("build", "--date", "2026-01-05")
+        self.assertEqual(rc, 1)                               # published, but not clean
+        self.assertEqual(json.loads(out)["unavailable"], ["n"])
+        self.assertTrue((self.state / "edition/site/index.html").is_file())
+        self.assertEqual(self.run_cli("build", "--date", "nope")[0], 2)
+
+    def test_config_error_blocks_build(self):
+        self.edition(["a", "b"])
+        self.file_channel("a")
+        rc, _, err = self.run_cli("build")
+        self.assertEqual(rc, 2)
+        self.assertIn("b.yaml", err)
+
+    def test_no_publish(self):
+        self.edition(["a"])
+        self.file_channel("a")
+        rc, _, _ = self.run_cli("build", "--date", "2026-01-05", "--no-publish")
+        self.assertEqual(rc, 0)
+        self.assertFalse((self.state / "edition/site").exists())
+        self.assertTrue((self.state / "edition/editions/2026-01-05/a.json").is_file())
+
+    def test_render_without_editions_is_an_error(self):
+        self.edition(["a"])
+        self.file_channel("a")
+        self.assertEqual(self.run_cli("render")[0], 2)
+
+    def test_site_dir_refuses_foreign_directory(self):
+        foreign = Path(self.tmp.name) / "foreign"
+        foreign.mkdir()
+        (foreign / "x.txt").write_text("keep")
+        self.edition(["a"], site_dir=str(foreign))
+        self.file_channel("a")
+        rc, _, err = self.run_cli("build", "--date", "2026-01-05")
+        self.assertEqual(rc, 2)
+        self.assertEqual((foreign / "x.txt").read_text(), "keep")
+
+    def test_runner_forwards_edition_dir(self):
+        from curated_digest import runner
+        self.assertIn("CURATED_DIGEST_EDITION_DIR", runner.INSTANCE_PATHS)
+
+
+if __name__ == "__main__":
+    unittest.main()
