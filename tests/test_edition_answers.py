@@ -483,6 +483,8 @@ class TestServe(AnswersCase):
         host = f"{LO}:{srv.server_address[1]}"
         bad = [{"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"},
                {"Origin": "https://evil.example"}, {"Origin": "null"},
+               {"Origin": "null", "Sec-Fetch-Site": "cross-site"},
+               {"Origin": "null", "Sec-Fetch-Site": "none"},
                {"Origin": f"http://{LO}:1"},
                {"Origin": f"http://{host}", "Sec-Fetch-Site": "cross-site"}]
         for hdr in bad:
@@ -491,7 +493,10 @@ class TestServe(AnswersCase):
         self.assertEqual(run.calls, [])
         self.assertEqual({r["outcome"] for r in self.log()}, {"refused"})
         self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), {"_bare": 1})[0], 403)
+        # Origin "null" with same-origin: a real browser's form POST from our own
+        # no-referrer page (seen on Chrome for Android).
         for hdr in ({"Sec-Fetch-Site": "same-origin", "Origin": f"http://{host}"},
+                    {"Sec-Fetch-Site": "same-origin", "Origin": "null"},
                     {"Sec-Fetch-Site": "none"}, {}):
             with self.subTest(ok=hdr):
                 self.assertNotEqual(self.req(srv, "POST", self.url(toks["yes"]), hdr)[0], 403)
