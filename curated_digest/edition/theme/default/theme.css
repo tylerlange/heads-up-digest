@@ -211,7 +211,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
 .tone-good .fig-label::before, .b-list li.tone-good::before, .tile.tone-good .tile-title::before, .ask-answer.tone-good::before { content: "+"; font-weight: 700; margin-right: 0.4em; }
 .tone-warn .fig-label::before, .b-list li.tone-warn::before, .tile.tone-warn .tile-title::before, .ask-answer.tone-warn::before { content: "!"; font-weight: 700; margin-right: 0.4em; }
 .tone-bad .fig-label::before, .b-list li.tone-bad::before, .tile.tone-bad .tile-title::before, .ask-answer.tone-bad::before { content: "\00d7"; font-weight: 700; margin-right: 0.4em; }
-.tone-info .fig-label::before, .b-list li.tone-info::before, .tile.tone-info .tile-title::before, .ask-answer.tone-info::before { content: "i"; font-weight: 700; margin-right: 0.4em; }
+.tone-info .fig-label::before, .b-list li.tone-info::before, .tile.tone-info .tile-title::before, .ask-answer.tone-info::before { content: "i"; text-transform: none; font-weight: 700; margin-right: 0.4em; }
 
 /* Asks (D48): a question and its one to four fixed answers in a single row of
    equal widths. Each answer is a plain link and at least 48px tall; labels up
