@@ -432,7 +432,7 @@ class TestSite(EditionCase):
             self.assertNotIn(banned, css)
 
 
-    # D49 and the device rules of the default theme (a 412px portrait colour
+    # D50 and the device rules of the default theme (a 412px portrait colour
     # paper-like display).
     def test_manifest_and_head_on_every_page(self):
         files = self.make()
@@ -480,7 +480,7 @@ class TestSite(EditionCase):
             self.assertGreaterEqual(int(px), 16, name)
         self.assertIn("--bottom-safe: 24px", css)
         self.assertIn("--corner: 64px", css)
-        self.assertRegex(css, r"--target:\s*(4[89]|[5-9]\d)px")
+        self.assertRegex(css, r"--target:\s*(5[6-9]|[6-9]\d)px")
         self.assertIn("color: var(--ink)", css)
         self.assertIn("--ink: #000;", css)
         for grey in re.findall(r"color:\s*#([0-9a-fA-F]{3,6})", css):

@@ -151,7 +151,7 @@ ICON_SVG = (
 
 
 def _manifest(title) -> str:
-    """D49: a web app manifest so "Add to Home screen" opens the edition full
+    """D50: a web app manifest so "Add to Home screen" opens the edition full
     screen. `title` is the raw edition title; json.dumps does the escaping.
     start_url and scope are relative, so the site works under any path."""
     return json.dumps({

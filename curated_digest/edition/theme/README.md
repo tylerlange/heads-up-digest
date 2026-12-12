@@ -14,13 +14,13 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 
 | File | Placeholders |
 |---|---|
-| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D49), `$title` edition title, `$date`, `$built` ("Built HH:MM", may be empty), `$status` (a notice paragraph when any channel is stale or unavailable, else empty), `$tiles` (the tile grid contents), `$css` |
+| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date`, `$built` ("Built HH:MM", may be empty), `$status` (a notice paragraph when any channel is stale or unavailable, else empty), `$tiles` (the tile grid contents), `$css` |
 | `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$accent` (e.g. `accent-3`), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
 | `end.html` | `$head`, `$title`, `$date`, `$home` (a Home link), `$css` |
 
 Besides the pages the renderer writes `theme.css`, `manifest.webmanifest`
 (`display: standalone`, name from the edition title, relative `start_url`) and
-`icon.svg` (D49). A theme that omits `$head` still gets the files but no page
+`icon.svg` (D50). A theme that omits `$head` still gets the files but no page
 links to them, so "Add to Home screen" falls back to a plain shortcut.
 
 `$css` is the stylesheet href (`theme.css`, copied beside the pages).
@@ -59,7 +59,7 @@ An `ask` block is a question with one to four fixed answers. It renders as
   href="<answers_url>/<token>/<answer id>">`. The link is a plain GET to a
   confirm page; nothing is recorded by following it. Lay the answers
   out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
-  a large tap target (the default theme uses 52px, at least 48).
+  a large tap target (the default theme uses 56px, at least 48).
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
   `answers_url` is set but no live token exists (a stale channel, or an
   edition older than the token lifetime) a `<p class="ask-note">` says
@@ -85,5 +85,5 @@ after photos of the real device; a replacement theme should keep them:
 - Muted mid-saturation fills with black text (pale tints vanish, saturated red
   reads as rust). A tone adds a leading glyph (`+ ! x i`) and a thick black
   left border, so it reads in greyscale.
-- Home tiles fill the viewport height (grid rows share it, 3 to 8 tiles, two
-  columns; an odd last tile spans both); every sample screen fits 412 x 740.
+- Home tiles fill the viewport height (grid rows share it, 3 to 8 tiles,
+  one full-width row per tile); every sample screen fits 412 x 740.

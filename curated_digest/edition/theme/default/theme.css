@@ -26,7 +26,7 @@
   --gap: 10px;
   --pad: 12px;
   --corner: 64px;         /* top-right square kept free of anything tappable */
-  --target: 52px;         /* minimum tap target height (>= 48) */
+  --target: 56px;         /* minimum tap target height (>= 48) */
   --bottom-safe: 24px;    /* bezel / gesture area clips the bottom edge */
   --head-height: 52px;
   /* Tile and screen-head fills, one per channel. Muted mid-tone: black text
@@ -91,24 +91,25 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
   flex: 1 1 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   grid-auto-rows: 1fr;
   gap: var(--gap);
 }
 .tile {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title detail" "fact fact" "note note";
+  align-content: center;
+  column-gap: var(--gap);
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  padding: var(--pad);
+  padding: 4px var(--pad);
   border: var(--rule);
   color: var(--ink);
   text-decoration: none;
   background: var(--accent-1);
 }
-.tiles .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .tile-accent-1 { background: var(--accent-1); }
 .tile-accent-2 { background: var(--accent-2); }
 .tile-accent-3 { background: var(--accent-3); }
@@ -118,11 +119,11 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
 .tile-accent-7 { background: var(--accent-7); }
 .tile-accent-8 { background: var(--accent-8); }
 .tile-unavailable { border-style: dashed; background: var(--paper); }
-.tile span { display: block; overflow-wrap: anywhere; }
-.tile-title { font-size: var(--size-small); font-weight: 700; text-transform: uppercase; }
-.tile-fact { font-size: var(--size-heading); line-height: 1.2; margin-top: 6px; }
-.tile-detail { font-size: var(--size-small); margin-top: 6px; }
-.tile-note { font-size: var(--size-small); font-weight: 700; margin-top: 8px; }
+.tile span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-title { grid-area: title; font-size: var(--size-small); font-weight: 700; text-transform: uppercase; }
+.tile-fact { grid-area: fact; font-size: var(--size-heading); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-detail { grid-area: detail; font-size: var(--size-small); text-align: right; }
+.tile-note { grid-area: note; font-size: var(--size-small); font-weight: 700; }
 
 .screen-head {
   display: flex;
@@ -153,8 +154,9 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
 .b-list { padding-left: 1.2em; }
 .b-list li { margin-bottom: 2px; }
 .b-list a { display: inline-block; min-height: 48px; line-height: 48px; }
-.b-figures { display: block; }
-.b-figures .fig { border: var(--rule); padding: 6px var(--pad); margin-bottom: var(--gap); }
+.b-figures { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.b-figures .fig:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.b-figures .fig { border: var(--rule); padding: 6px var(--pad); min-width: 0; }
 .b-figures dt { font-size: var(--size-small); font-weight: 700; text-transform: uppercase; }
 .b-figures dd { margin: 0; }
 .fig-value { font-size: var(--size-figure); line-height: 1.1; }
@@ -171,17 +173,21 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
    (body padding), targets at least 48px tall. */
 .nav {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   border: var(--rule);
   background: var(--paper);
 }
+/* Labels never wrap: a long "Next: <channel>" is cut with an ellipsis. */
 .nav a, .nav-pos {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--target);
-  padding: 0 var(--pad);
-  font-size: var(--size-base);
+  display: block;
+  min-width: 0;
+  height: var(--target);
+  line-height: var(--target);
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--size-small);
   font-weight: 700;
   text-align: center;
   text-decoration: none;
@@ -210,8 +216,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
 /* Asks (D48): a question and its one to four fixed answers in a single row of
    equal widths. Each answer is a plain link and at least 48px tall; labels up
    to 12 characters fit at 412px, longer ones wrap inside the button. */
-.b-ask { border-top: var(--rule); border-bottom: var(--rule); padding: var(--pad) 6px; margin-left: calc(var(--pad) * -1); margin-right: calc(var(--pad) * -1); }
-.b-ask .ask-text { padding: 0 6px; }
+.b-ask { border-top: var(--rule); border-bottom: var(--rule); padding: var(--pad) 0; }
 .ask-text { margin: 0 0 var(--gap); font-size: var(--size-heading); line-height: 1.2; }
 .ask-answers { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .ask-answers > li { min-width: 0; }
@@ -232,7 +237,6 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; }
   overflow-wrap: anywhere;
 }
 .ask-n-4 .ask-answer { font-weight: 500; }
-.ask-n-4 .ask-answer::before { display: none; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
 .ask-note { margin: var(--gap) 0 0; font-size: var(--size-small); font-weight: 700; }
-.ask-n-4 .ask-answer[class*="tone-"] { border-left-width: 5px; }
+.ask-n-4 .ask-answer::before { display: none; }  /* room for the label; the full-width bar stays the cue */

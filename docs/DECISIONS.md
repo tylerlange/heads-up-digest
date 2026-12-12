@@ -877,7 +877,7 @@ second identity source than the proxy header is needed, or answers should
 trigger anything other than the operator's own handler.
 *2026-12-12*
 
-### D49. Edition site: a web app manifest and a device-tuned default theme
+### D50. Edition site: a web app manifest and a device-tuned default theme
 The reading device is a 6.13 inch colour paper-like display, portrait, about 412 x 824
 CSS px, with a browser and no app. Photos of the first placeholder theme on the
 real screen showed wasted header space, a mostly blank home page, text too thin,

@@ -62,7 +62,7 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | `edition/channels/<id>.yaml` | One channel (D47) | YAML: `id` (the file name), `title`, `writer` (`{type: shell, command, timeout?}` runs a command with no shell and a scrubbed environment, stdout is the card; `{type: file, path}`); optional `max_screens` (1..6, default 3), `accent` (theme token, default `accent-N` by position) |
 | `voice.md` | The voice the digest is written in | Plain text. Defaults to `prompts/voice.md` |
 
-The site is one HTML file per screen plus `theme.css`, `manifest.webmanifest` and `icon.svg` (D49): every page links the manifest and sets `theme-color`, so "Add to Home screen" on the device opens it full screen (`display: standalone`, relative `start_url`). Editions are stored under `<state dir>/edition/editions/<date>/` (one card per channel plus `edition.json`) and published to `<state dir>/edition/site` unless `site_dir` says otherwise. The site directory is replaced wholesale and carries a `.edition-site` marker; publishing refuses a non-empty directory without it.
+The site is one HTML file per screen plus `theme.css`, `manifest.webmanifest` and `icon.svg` (D50): every page links the manifest and sets `theme-color`, so "Add to Home screen" on the device opens it full screen (`display: standalone`, relative `start_url`). Editions are stored under `<state dir>/edition/editions/<date>/` (one card per channel plus `edition.json`) and published to `<state dir>/edition/site` unless `site_dir` says otherwise. The site directory is replaced wholesale and carries a `.edition-site` marker; publishing refuses a non-empty directory without it.
 
 ### Edition answers (D48)
 
