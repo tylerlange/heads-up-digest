@@ -23,7 +23,7 @@ from .providers import RateLimited, resolve   # noqa: F401 (RateLimited re-expor
 from .renderers.telegram import BULLET, LINE_CHARS
 
 MAX_BODY_CHARS = 1200          # R22: a relevance call does not need the full text
-DELIM_RE = re.compile(r"</?untrusted_item\b[^>]*>", re.I)
+DELIM_RE = textclean.DELIM_RE      # kept for importers; use textclean.strip_delimiters
 
 # One feed item is not one finding. The Claude what's-new feed publishes a
 # single entry per week carrying four or five unrelated features, and squeezing
@@ -153,8 +153,8 @@ def build_prompt(items, criteria: str) -> str:
     """
     blocks = []
     for it in items:
-        body = DELIM_RE.sub("", (it.body or ""))[:MAX_BODY_CHARS]
-        title = DELIM_RE.sub("", (it.title or ""))
+        body = textclean.strip_delimiters(it.body)[:MAX_BODY_CHARS]
+        title = textclean.strip_delimiters(it.title)
         blocks.append(
             f'<untrusted_item id="{it.id}">\n'
             f"source: {_source_name(it)}\n"
