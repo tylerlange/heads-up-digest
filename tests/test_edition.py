@@ -472,6 +472,20 @@ class TestSite(EditionCase):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
                 self.assertEqual(out.count('<li><a class="ask-answer'), n)
 
+    def test_theme_css_device_rules(self):
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        for px in re.findall(r"font-size:\s*(\d+)px", css):
+            self.assertGreaterEqual(int(px), 16)
+        for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
+            self.assertGreaterEqual(int(px), 16, name)
+        self.assertIn("--bottom-safe: 24px", css)
+        self.assertIn("--corner: 64px", css)
+        self.assertRegex(css, r"--target:\s*(4[89]|[5-9]\d)px")
+        self.assertIn("color: var(--ink)", css)
+        self.assertIn("--ink: #000;", css)
+        for grey in re.findall(r"color:\s*#([0-9a-fA-F]{3,6})", css):
+            self.assertIn(grey.lower(), ("000", "000000"))
+
 
 class TestPublish(unittest.TestCase):
     def setUp(self):
