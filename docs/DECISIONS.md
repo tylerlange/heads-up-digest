@@ -876,3 +876,32 @@ service must be reachable from outside the operator's private network, a
 second identity source than the proxy header is needed, or answers should
 trigger anything other than the operator's own handler.
 *2026-12-12*
+
+### D49. Edition site: a web app manifest and a device-tuned default theme
+The reading device is a 6.13 inch colour paper-like display, portrait, about 412 x 824
+CSS px, with a browser and no app. Photos of the first placeholder theme on the
+real screen showed wasted header space, a mostly blank home page, text too thin,
+a pager clipped by the bezel, an overlay button covering the top-right corner,
+stacked overflowing answer buttons and tints that vanish. The default theme now
+follows those findings (listed in `theme/README.md`), and every page of the
+sample edition fits 412 x 740.
+
+**The manifest.** The site builder writes `manifest.webmanifest`
+(`display: standalone`, `name` from the edition title, relative `start_url` and
+`scope`, so the site works under any reverse-proxy path) and a generated
+`icon.svg`, and `render` offers the links to the theme as a new `$head`
+placeholder. "Add to Home screen" then opens the edition full screen, without
+the browser's address bar. The manifest is JSON written with `json.dumps` from
+the manifest title, never string-built, so a title is never markup (R29). It
+adds no script and no external request, and it names no host.
+
+**Choices.** The manifest is renderer output, not a theme file, so a swapped
+theme keeps it; only the `<head>` links are the theme's, through `$head`. A
+theme that omits `$head` loses the links, not the render. The icon is SVG
+(stdlib only, D27) with `purpose: any`; some Chrome versions mint a full
+installed app only from PNG icons, in which case the shortcut still works but
+without an app-style splash. The answers markup gains a class
+`ask-n-<count>` so a theme can lay one to four answers in one row.
+**Revisit if:** the device needs a PNG icon for installation, or an edition
+needs more than one theme colour.
+*2026-12-12*

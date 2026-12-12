@@ -87,7 +87,8 @@ def _ask(b, base, state) -> str:
                 if state and state[0] == "answered"
                 else '<p class="ask-note">No longer open</p>')
     return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>'
-            f'<ul class="ask-answers">{"".join(items)}</ul>{note}</section>')
+            f'<ul class="ask-answers ask-n-{len(items)}">{"".join(items)}</ul>'
+            f'{note}</section>')
 
 
 def render_block(b, *, answers_base=None, state=None) -> str:
@@ -135,6 +136,39 @@ def _nav(back, back_label, pos, nxt, next_label) -> str:
             f'<span class="nav-pos">{_e(pos)}</span>'
             f'<a class="nav-next" href="{_e(nxt)}">{_e(next_label)}</a>'
             "</nav>")
+
+
+THEME_COLOR = "#ffffff"
+MANIFEST = "manifest.webmanifest"
+ICON = "icon.svg"
+# A plain page glyph: no text, so nothing from the edition title is embedded.
+ICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+    '<rect width="512" height="512" fill="#fff"/>'
+    '<rect x="96" y="64" width="320" height="384" fill="none" stroke="#000" stroke-width="24"/>'
+    '<path d="M148 150h216M148 220h216M148 290h216M148 360h140" '
+    'stroke="#000" stroke-width="24"/></svg>\n')
+
+
+def _manifest(title) -> str:
+    """D49: a web app manifest so "Add to Home screen" opens the edition full
+    screen. `title` is the raw edition title; json.dumps does the escaping.
+    start_url and scope are relative, so the site works under any path."""
+    return json.dumps({
+        "name": title, "short_name": title[:12],
+        "start_url": "index.html", "scope": "./", "display": "standalone",
+        "orientation": "portrait",
+        "background_color": THEME_COLOR, "theme_color": THEME_COLOR,
+        "icons": [{"src": ICON, "sizes": "any", "type": "image/svg+xml",
+                   "purpose": "any"}],
+    }, indent=2) + "\n"
+
+
+def _head() -> str:
+    """The `$head` placeholder: manifest, theme colour and icon links."""
+    return (f'<link rel="manifest" href="{MANIFEST}">\n'
+            f'<meta name="theme-color" content="{THEME_COLOR}">\n'
+            f'<link rel="icon" href="{ICON}" type="image/svg+xml">')
 
 
 def _fill(template: Template, name, **values) -> str:
@@ -205,7 +239,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     manifest, cards = _load(edition_dir)
     chans = manifest["channels"]
     title, day = _e(manifest["title"]), _e(manifest["date"])
-    files = {"theme.css": css}
+    files = {"theme.css": css, MANIFEST: _manifest(manifest["title"]),
+             ICON: ICON_SVG}
+    head = _head()
 
     broken = [e for e in chans if e["status"] != "ok"]
     status = ""
@@ -213,7 +249,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         status = (f'<p class="status">{len(broken)} of {len(chans)} '
                   "channels not up to date</p>")
     files["index.html"] = _fill(
-        skel["home.html"], "home.html", title=title, date=day,
+        skel["home.html"], "home.html", title=title, date=day, head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
         tiles="".join(_tile(e, cards) for e in chans), css="theme.css")
 
@@ -243,14 +279,14 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             else:
                 nxt, label = "end.html", "End"
             files[_screen_file(e["id"], n)] = _fill(
-                skel["screen.html"], "screen.html", title=title, date=day,
+                skel["screen.html"], "screen.html", title=title, date=day, head=head,
                 channel=_e(e["title"]), screen=_e(screen.title),
                 accent=_e(_accent(e)), notice=notice,
                 blocks="".join(block(b) for b in screen.blocks),
                 nav=_nav(back, "Back", f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 
-    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
+    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day, head=head,
                               home='<a class="home" href="index.html">Home</a>',
                               css="theme.css")
     return files
