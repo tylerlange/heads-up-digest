@@ -204,7 +204,7 @@ class TestMintAndRender(AnswersCase):
         links = re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/([a-z]+)"', page)
         self.assertEqual(sorted(a for _, a in links), ["no", "ok", "yes"])
         self.assertEqual(len({t for t, _ in links}), 2)
-        self.assertIn("min-height: 56px", (self.state / "edition/site/theme.css").read_text())
+        self.assertIn("min-height: var(--target)", (self.state / "edition/site/theme.css").read_text())
         self.assertNotEqual(summary["answers"], "disabled")
 
     def test_token_row_holds_what_the_page_asked(self):

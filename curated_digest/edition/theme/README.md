@@ -14,9 +14,14 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 
 | File | Placeholders |
 |---|---|
-| `home.html` | `$title` edition title, `$date`, `$built` ("Built HH:MM", may be empty), `$status` (a notice paragraph when any channel is stale or unavailable, else empty), `$tiles` (the tile grid contents), `$css` |
-| `screen.html` | `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$accent` (e.g. `accent-3`), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
-| `end.html` | `$title`, `$date`, `$home` (a Home link), `$css` |
+| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date`, `$built` ("Built HH:MM", may be empty), `$status` (a notice paragraph when any channel is stale or unavailable, else empty), `$tiles` (the tile grid contents), `$css` |
+| `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$accent` (e.g. `accent-3`), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
+| `end.html` | `$head`, `$title`, `$date`, `$home` (a Home link), `$css` |
+
+Besides the pages the renderer writes `theme.css`, `manifest.webmanifest`
+(`display: standalone`, name from the edition title, relative `start_url`) and
+`icon.svg` (D50). A theme that omits `$head` still gets the files but no page
+links to them, so "Add to Home screen" falls back to a plain shortcut.
 
 `$css` is the stylesheet href (`theme.css`, copied beside the pages).
 No script, web font or external request is expected of a theme: the target
@@ -48,12 +53,13 @@ display.
 
 An `ask` block is a question with one to four fixed answers. It renders as
 `<section class="b-ask">` holding `<p class="ask-text">` and
-`<ul class="ask-answers">`, one `<li>` per answer:
+`<ul class="ask-answers ask-n-<count>">`, one `<li>` per answer:
 
 - Open (answers enabled and a live token exists): `<a class="ask-answer"
   href="<answers_url>/<token>/<answer id>">`. The link is a plain GET to a
-  confirm page; nothing is recorded by following it. Make `.ask-answer` a
-  large tap target (the default theme uses `min-height: 56px`).
+  confirm page; nothing is recorded by following it. Lay the answers
+  out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
+  a large tap target (the default theme uses 56px, at least 48).
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
   `answers_url` is set but no live token exists (a stale channel, or an
   edition older than the token lifetime) a `<p class="ask-note">` says
@@ -65,3 +71,19 @@ An answer's `tone` adds `tone-<name>` to `ask-answer`, with the same rule as
 other tones: meaning, never the only carrier of it. The theme receives no new
 placeholder; the renderer produces the whole block, escaped, and no script or
 event handler is needed.
+
+## Device rules of the default theme
+
+Written for a 6.13 inch colour paper-like display (about 412 x 824 CSS px, portrait)
+after photos of the real device; a replacement theme should keep them:
+
+- One compact header line; the top-right 64 x 64 px holds nothing tappable or
+  important (a device overlay button sits there).
+- Text at least 16px, secondary text weight 500 or more, pure black on white,
+  no grey text.
+- 24px clear below the footer, pager and answer targets at least 48px tall.
+- Muted mid-saturation fills with black text (pale tints vanish, saturated red
+  reads as rust). A tone adds a leading glyph (`+ ! x i`) and a thick black
+  left border, so it reads in greyscale.
+- Home tiles fill the viewport height (grid rows share it, 3 to 8 tiles,
+  one full-width row per tile); every sample screen fits 412 x 740.

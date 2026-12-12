@@ -320,7 +320,8 @@ class TestSite(EditionCase):
         self.assertRegex(idx, r'<a class="tile tile-accent-1" href="a-1.html">')
         self.assertIn('name="viewport"', idx)
         self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
-                                      "end.html", "theme.css"})
+                                      "end.html", "theme.css", "manifest.webmanifest",
+                                      "icon.svg"})
 
     def test_nav_chain_is_complete(self):
         files = self.make()
@@ -422,11 +423,68 @@ class TestSite(EditionCase):
     def test_default_theme_is_self_contained(self):
         files = self.make()
         for name, body in files.items():
+            # The SVG namespace uri is an identifier, not a request.
+            body = body.replace('xmlns="http://www.w3.org/2000/svg"', "")
             self.assertNotRegex(body, r"(?i)https?://|@import|url\(")
             self.assertNotIn("<script", body.lower())
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         for banned in ("transition", "animation", "gradient", "shadow", ":hover"):
             self.assertNotIn(banned, css)
+
+
+    # D50 and the device rules of the default theme (a 412px portrait colour
+    # paper-like display).
+    def test_manifest_and_head_on_every_page(self):
+        files = self.make()
+        m = json.loads(files["manifest.webmanifest"])
+        self.assertEqual(m["name"], "Test Edition")
+        self.assertEqual(m["display"], "standalone")
+        self.assertEqual(m["start_url"], "index.html")
+        self.assertFalse(m["start_url"].startswith(("/", "http")))
+        self.assertIn(m["icons"][0]["src"], files)
+        self.assertTrue(files["icon.svg"].startswith("<svg"))
+        for name, body in files.items():
+            if name.endswith(".html"):
+                with self.subTest(name):
+                    self.assertIn('<link rel="manifest" href="manifest.webmanifest">', body)
+                    self.assertRegex(body, r'<meta name="theme-color" content="#[0-9a-f]{6}">')
+
+    def test_manifest_title_is_json_not_markup(self):
+        self.edition(["a"])
+        (self.edir / "edition.yaml").write_text(
+            'title: "Evil \\" <script>x</script>"\nchannels: [a]\n')
+        self.file_channel("a", good("a", screens=1))
+        build.build("2026-01-02")
+        files = self.site_files("2026-01-02")
+        self.assertEqual(json.loads(files["manifest.webmanifest"])["name"],
+                         'Evil " <script>x</script>')
+        self.assertNotIn("<script>x", files["index.html"])
+
+    def test_ask_answers_are_one_row_list(self):
+        for n in (1, 2, 4):
+            answers = [{"id": f"a{i}", "label": f"Answer {i}"} for i in range(n)]
+            c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
+                                           "answers": answers})),
+                           channel_id="a", max_screens=3)
+            out = site.render_block(c.screens[0].blocks[0], answers_base="/a",
+                                    state=("open", "0" * 32))
+            with self.subTest(n=n):
+                self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
+                self.assertEqual(out.count('<li><a class="ask-answer'), n)
+
+    def test_theme_css_device_rules(self):
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        for px in re.findall(r"font-size:\s*(\d+)px", css):
+            self.assertGreaterEqual(int(px), 16)
+        for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
+            self.assertGreaterEqual(int(px), 16, name)
+        self.assertIn("--bottom-safe: 24px", css)
+        self.assertIn("--corner: 64px", css)
+        self.assertRegex(css, r"--target:\s*(5[6-9]|[6-9]\d)px")
+        self.assertIn("color: var(--ink)", css)
+        self.assertIn("--ink: #000;", css)
+        for grey in re.findall(r"color:\s*#([0-9a-fA-F]{3,6})", css):
+            self.assertIn(grey.lower(), ("000", "000000"))
 
 
 class TestPublish(unittest.TestCase):
