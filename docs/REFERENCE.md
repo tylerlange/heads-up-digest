@@ -36,6 +36,10 @@ bin/curated-digest health                     # self-check, pings the watchdog i
 bin/curated-digest pause                      # stop new runs without killing work in flight
 bin/curated-digest notify alerts disk --title "Disk is full" --ttl 86400   # leave a state for an inbox task (D46); --resolve clears it
 bin/curated-digest callbacks                  # answer button taps for 50s, then exit (D43)
+bin/curated-digest edition init               # fictional sample edition in <config home>/edition/ (D47)
+bin/curated-digest edition check              # validate edition.yaml and channels/*.yaml
+bin/curated-digest edition build [--date D] [--no-publish]   # writers -> stored cards -> site; exit 1 if any channel is stale/unavailable, 2 on config errors
+bin/curated-digest edition render [--date D] [--theme DIR] [--out DIR]   # re-render stored cards, runs no writers
 ```
 
 ## Configuration
@@ -52,7 +56,11 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | `reddit.env` | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | `KEY=value`, mode 0600 |
 | `curated-digest.env` | `CURATED_DIGEST_HC_PING_URL` (watchdog) | `KEY=value`, mode 0600 |
 | `checks/` | Scripts for `shell` sources. Commands run from the config home | Executables: exit 0 healthy, 1 a finding (stdout is the item), anything else broken (D32) |
+| `edition/edition.yaml` | The edition (D47) | YAML: `title`, `channels` (ids, tile order); optional `theme` (dir), `site_dir`, `limits` (`max_blocks_per_screen`, `max_chars_per_screen`). Relocate with `$CURATED_DIGEST_EDITION_DIR` |
+| `edition/channels/<id>.yaml` | One channel (D47) | YAML: `id` (the file name), `title`, `writer` (`{type: shell, command, timeout?}` runs a command with no shell and a scrubbed environment, stdout is the card; `{type: file, path}`); optional `max_screens` (1..6, default 3), `accent` (theme token, default `accent-N` by position) |
 | `voice.md` | The voice the digest is written in | Plain text. Defaults to `prompts/voice.md` |
+
+Editions are stored under `<state dir>/edition/editions/<date>/` (one card per channel plus `edition.json`) and published to `<state dir>/edition/site` unless `site_dir` says otherwise. The site directory is replaced wholesale and carries a `.edition-site` marker; publishing refuses a non-empty directory without it.
 
 State (ledger, item store, pause flag) lives in `$CURATED_DIGEST_STATE_DIR`, else `$XDG_STATE_HOME/curated-digest`, else `~/.local/state/curated-digest`. Back it up with `bin/backup-state.sh`, which uses SQLite's backup API.
 

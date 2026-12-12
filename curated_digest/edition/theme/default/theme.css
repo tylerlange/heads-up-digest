@@ -1,0 +1,152 @@
+/* Default edition theme (D47): plain and safe for paper-like displays. Black on white, solid
+   borders, no animation, no hover states, no gradients or shadows, no web
+   fonts, no external requests. A redesign is editing the variables below. */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --size-base: 20px;
+  --size-small: 16px;
+  --size-title: 32px;
+  --size-heading: 24px;
+  --size-figure: 36px;
+  --line: 1.4;
+  --ink: #000;
+  --paper: #fff;
+  --rule: 2px solid var(--ink);
+  --gap: 12px;
+  --pad: 14px;
+  --nav-height: 64px;
+  /* Tile and screen-head fills, one per channel. Mid-light and muted: black
+     text stays readable on all of them, and they stay distinct in greyscale
+     only by their labels, so nothing may depend on telling two apart. */
+  --accent-1: #9ec5e8;
+  --accent-2: #a8d5a2;
+  --accent-3: #f2c57c;
+  --accent-4: #c9b1e0;
+  --accent-5: #8fd3cf;
+  --accent-6: #e8b4a0;
+  --accent-7: #d6d98a;
+  --accent-8: #b8c4d0;
+  /* Tones: what a line means (card.TONES). Shown as a thick bar plus a fill,
+     always next to text that says the same thing. */
+  --tone-good: #7cc47a;
+  --tone-warn: #f0b84a;
+  --tone-bad: #e58a7a;
+  --tone-info: #8ab8e6;
+  --tone-bar: 10px;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  margin: 0;
+  padding: var(--pad) var(--pad) calc(var(--nav-height) + var(--pad) * 2);
+  font-family: var(--font);
+  font-size: var(--size-base);
+  line-height: var(--line);
+  color: var(--ink);
+  background: var(--paper);
+}
+a { color: var(--ink); text-decoration: underline; }
+h1 { font-size: var(--size-title); line-height: 1.15; margin: 0 0 var(--gap); }
+.masthead { border-bottom: var(--rule); margin-bottom: var(--gap); }
+.masthead-meta { margin: 0 0 var(--gap); font-size: var(--size-small); }
+.status, .notice {
+  border: var(--rule);
+  padding: 8px var(--pad);
+  margin: 0 0 var(--gap);
+  font-size: var(--size-small);
+  font-weight: bold;
+}
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.tile {
+  display: block;
+  min-height: 150px;
+  padding: var(--pad);
+  border: var(--rule);
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--accent-1);
+}
+.tile-accent-1 { background: var(--accent-1); }
+.tile-accent-2 { background: var(--accent-2); }
+.tile-accent-3 { background: var(--accent-3); }
+.tile-accent-4 { background: var(--accent-4); }
+.tile-accent-5 { background: var(--accent-5); }
+.tile-accent-6 { background: var(--accent-6); }
+.tile-accent-7 { background: var(--accent-7); }
+.tile-accent-8 { background: var(--accent-8); }
+.tile-unavailable { border-style: dashed; background: var(--paper); }
+.tile span { display: block; }
+.tile-title { font-size: var(--size-small); font-weight: bold; text-transform: uppercase; }
+.tile-fact { font-size: var(--size-heading); line-height: 1.2; margin-top: 6px; }
+.tile-detail { font-size: var(--size-small); margin-top: 6px; }
+.tile-note { font-size: var(--size-small); font-weight: bold; margin-top: 8px; }
+
+.screen-channel { margin: 0; font-size: var(--size-small); text-transform: uppercase; font-weight: bold; }
+.page-screen.accent-1 .screen-head { background: var(--accent-1); }
+.page-screen.accent-2 .screen-head { background: var(--accent-2); }
+.page-screen.accent-3 .screen-head { background: var(--accent-3); }
+.page-screen.accent-4 .screen-head { background: var(--accent-4); }
+.page-screen.accent-5 .screen-head { background: var(--accent-5); }
+.page-screen.accent-6 .screen-head { background: var(--accent-6); }
+.page-screen.accent-7 .screen-head { background: var(--accent-7); }
+.page-screen.accent-8 .screen-head { background: var(--accent-8); }
+.screen-head { border: var(--rule); padding: var(--pad); margin-bottom: var(--gap); }
+.screen-head h1 { margin: 4px 0 0; font-size: var(--size-heading); }
+
+.blocks > * { margin: 0 0 var(--gap); }
+.b-heading { font-size: var(--size-heading); line-height: 1.2; }
+.b-text { margin: 0; }
+.b-list { padding-left: 1.2em; }
+.b-list li { margin-bottom: 6px; }
+.b-figures { display: block; }
+.b-figures .fig { border: var(--rule); padding: 8px var(--pad); margin-bottom: var(--gap); }
+.b-figures dt { font-size: var(--size-small); font-weight: bold; text-transform: uppercase; }
+.b-figures dd { margin: 0; }
+.fig-value { font-size: var(--size-figure); line-height: 1.1; }
+.fig-context { font-size: var(--size-small); }
+.b-table { width: 100%; border-collapse: collapse; }
+.b-table th, .b-table td { border: var(--rule); padding: 6px 8px; text-align: left; vertical-align: top; }
+.b-table th { font-size: var(--size-small); text-transform: uppercase; }
+.b-quote { margin-left: 0; padding-left: var(--pad); border-left: 6px solid var(--ink); }
+.b-quote p { margin: 0; }
+.b-quote-source { font-size: var(--size-small); margin-top: 4px; }
+.b-link a { font-weight: bold; }
+
+.nav {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  background: var(--paper);
+  border-top: var(--rule);
+}
+.nav a, .nav-pos {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--nav-height);
+  padding: 0 var(--pad);
+  font-size: var(--size-base);
+  font-weight: bold;
+  text-align: center;
+  text-decoration: none;
+}
+.nav-back { border-right: var(--rule); }
+.nav-next { border-left: var(--rule); }
+
+.end { padding-top: 30vh; text-align: center; }
+.end-home a { display: inline-block; min-height: var(--nav-height); line-height: var(--nav-height); padding: 0 40px; border: var(--rule); font-weight: bold; text-decoration: none; }
+
+/* Tones. The bar carries the colour; the border and text stay black. */
+.fig.tone-good, .b-list li.tone-good, .tile.tone-good { border-left: var(--tone-bar) solid var(--tone-good); }
+.fig.tone-warn, .b-list li.tone-warn, .tile.tone-warn { border-left: var(--tone-bar) solid var(--tone-warn); }
+.fig.tone-bad, .b-list li.tone-bad, .tile.tone-bad { border-left: var(--tone-bar) solid var(--tone-bad); }
+.fig.tone-info, .b-list li.tone-info, .tile.tone-info { border-left: var(--tone-bar) solid var(--tone-info); }
+.fig.tone-good .fig-value { background: var(--tone-good); }
+.fig.tone-warn .fig-value { background: var(--tone-warn); }
+.fig.tone-bad .fig-value { background: var(--tone-bad); }
+.fig.tone-info .fig-value { background: var(--tone-info); }
+.fig[class*="tone-"] .fig-value { display: inline-block; padding: 0 8px; }
+.b-list li[class*="tone-"] { list-style: none; margin-left: -1.2em; padding-left: 10px; }

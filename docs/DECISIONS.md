@@ -740,3 +740,50 @@ each run. A first-run task treats entries already present as the watermark
 a different user, or needs per-message urgency (the task would have to grow
 a mapping; the file still should not).
 *2026-12-05*
+
+### D47. Editions: a paged static site from per-channel cards
+A reading surface the reader works through to an end, rather than a stream
+that has no last page. An edition is a home screen of tiles, one per
+channel; a tile opens one to six screens; the last screen is "End of
+edition". The target is a paper-like display's browser, so the output is one HTML file per
+screen, plain links, no script, no scrolling needed, no animation.
+
+Three stages with a file between each, so any one reruns alone: a channel's
+writer produces a card (JSON), the card is stored under
+`<state dir>/edition/editions/<date>/`, and `site.render` turns stored cards
+plus a theme into files that `publish` swaps into place. Cards separate
+content from design: a theme change is `edition render --theme`, a
+re-render with no writer run and no model call.
+
+**Why one file per screen:** browsers on paper-like displays repaint whole pages cleanly and
+scroll badly; a page that fits the screen is the unit of reading.
+
+**Rules carried over.** A card is untrusted however it was made (R31):
+validation is strict and closed, every field is escaped and every url
+re-checked at render (R29). A renderer fetches, judges and delivers nothing
+(R3); `publish` knows nothing about what produced the files (R4). A channel
+whose writer or card fails is `stale` (last good card, dated) or
+`unavailable`, on the page and in the build summary, and never looks quiet
+(R36). Writers run with a scrubbed environment (R32).
+
+**D16 is not withdrawn.** The fixed-layout PDF for print remains the plan for
+a paper-like device that wants it. The HTML edition is the first styled
+renderer built, and it shares D16's shape (curated structure, then a
+template), only the output differs.
+
+Writers in this change are `shell` (a command, no shell, stdout is the card)
+and `file`. `channels.WRITERS` is the registry where a model writer lands
+next; it keeps the no-tools rule (R20) and parses strictly (R31) like any
+other.
+
+Cost: a nightly build is as stale as its schedule; there is no interactivity
+beyond links. Pagination is the writer's job, capped by `max_screens` and
+per-screen limits, so an overlong card is rejected rather than trimmed.
+**Revisit if:** a device needs scripts or images, a channel needs updates
+between builds, or the model writer wants a layout choice the card cannot
+express.
+**Tones, not colours.** A tile, a figure and a list item may carry a `tone`
+(good, warn, bad, info). A card says what a line means and the theme picks
+the colour, so colour stays a design decision and a card stays valid on a
+greyscale display. The set is closed; a tone never reaches markup as free text.
+*2026-12-12*

@@ -1,0 +1,129 @@
+"""D47: the write stage and the edition store.
+
+    <state dir>/edition/editions/<YYYY-MM-DD>/<channel>.json   one card each
+    <state dir>/edition/editions/<YYYY-MM-DD>/edition.json     the manifest
+
+The manifest is what the renderer reads to decide what to draw. A channel
+whose writer or card failed is never dropped from it (R36): it is `stale`
+(the last good card, marked with the date it dates from) or `unavailable`,
+and carries the error text, so a broken channel cannot look like a quiet one.
+"""
+import json
+import os
+import re
+import tempfile
+from datetime import date as _date, datetime
+from pathlib import Path
+
+from . import card as cardmod
+from . import channels as chan
+
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_date(value) -> str:
+    if not isinstance(value, str) or not DATE_RE.fullmatch(value):
+        raise ValueError(f"date must be YYYY-MM-DD, got {value!r}")
+    _date.fromisoformat(value)
+    return value
+
+
+def editions_root(cfg) -> Path:
+    return cfg.root / "editions"
+
+
+def atomic_write(path: Path, text: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def dates(cfg) -> list:
+    root = editions_root(cfg)
+    if not root.is_dir():
+        return []
+    return sorted(p.name for p in root.iterdir()
+                  if DATE_RE.fullmatch(p.name) and (p / "edition.json").is_file())
+
+
+def latest_date(cfg):
+    d = dates(cfg)
+    return d[-1] if d else None
+
+
+def _manifest(cfg, day):
+    try:
+        return json.loads((editions_root(cfg) / day / "edition.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _last_good(cfg, channel, before, limits):
+    """The newest stored card for `channel` from a date earlier than `before`,
+    as (Card, date it dates from). A card that no longer validates is skipped:
+    stale content must meet the same contract as fresh content (R31)."""
+    root = editions_root(cfg)
+    if not root.is_dir():
+        return None
+    for day in sorted((p.name for p in root.iterdir() if DATE_RE.fullmatch(p.name)),
+                      reverse=True):
+        path = root / day / f"{channel.id}.json"
+        if day >= before or not path.is_file():
+            continue
+        try:
+            c = cardmod.loads(path.read_text("utf-8"), channel_id=channel.id,
+                              max_screens=channel.max_screens, **limits)
+        except (OSError, cardmod.CardError):
+            continue
+        # A card carried forward keeps the date it was first written.
+        entry = next((e for e in _manifest(cfg, day).get("channels", [])
+                      if e.get("id") == channel.id), {})
+        since = entry.get("stale_since") if entry.get("status") == "stale" else None
+        return c, since or day
+    return None
+
+
+def build(date, *, cfg=None, now=None) -> dict:
+    if cfg is None:
+        cfg, errors = chan.load()
+        if errors:
+            raise errors[0]
+    date = parse_date(date)
+    now = now or datetime.now().astimezone()
+    out = editions_root(cfg) / date
+    limits = cfg.limits
+    entries, summary = [], {"date": date, "ok": [], "stale": [], "unavailable": [],
+                            "errors": {}}
+
+    for ch in cfg.channels:
+        entry = {"id": ch.id, "title": ch.title, "accent": ch.accent,
+                 "status": "ok", "stale_since": None, "error": None}
+        try:
+            text = chan.WRITERS[ch.writer["type"]].run(ch.writer, cfg.edition_dir)
+            c = cardmod.loads(text, channel_id=ch.id, max_screens=ch.max_screens,
+                              **limits)
+            atomic_write(out / f"{ch.id}.json", cardmod.to_json(c))
+        except (chan.WriterError, cardmod.CardError) as e:
+            entry["error"] = str(e)
+            summary["errors"][ch.id] = str(e)
+            prior = _last_good(cfg, ch, date, limits)
+            if prior:
+                c, since = prior
+                atomic_write(out / f"{ch.id}.json", cardmod.to_json(c))
+                entry.update(status="stale", stale_since=since)
+            else:
+                entry["status"] = "unavailable"
+        summary[entry["status"]].append(ch.id)
+        entries.append(entry)
+
+    manifest = {"title": cfg.title, "date": date,
+                "built_at": now.isoformat(timespec="seconds"), "channels": entries}
+    atomic_write(out / "edition.json",
+                 json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    return summary

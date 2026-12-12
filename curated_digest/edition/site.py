@@ -1,0 +1,213 @@
+"""D47: the render stage. Stored cards plus a theme in, a dict of files out.
+
+R3: a renderer must not fetch, judge or deliver. This reads the manifest and
+the stored cards from one edition directory and nothing else: no writer runs,
+no network is touched, no file is written. publish.py delivers the result.
+
+One HTML file per screen, plain links, no script (a paper-like display's browser repaints
+whole pages cleanly and scrolls badly). Block markup is generated here with
+stable class names; a theme supplies page skeletons (string.Template files)
+and theme.css. See theme/README.md for the contract.
+
+R29/R31: card text is untrusted. Every piece of it goes through `_e`, and a
+url is re-checked here even though card.validate already rejected a bad one,
+because the stored file is read back from disk. Nothing from a card is ever
+emitted as markup.
+"""
+import html
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from string import Template
+
+from . import card as cardmod
+
+SKELETONS = ("home.html", "screen.html", "end.html")
+ACCENT_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+# Stored cards were validated against the channel's own limits at build time;
+# the renderer only needs to bound what it will read back.
+READ_LIMITS = {"max_screens": 6, "max_blocks_per_screen": 200,
+               "max_chars_per_screen": 50_000}
+
+
+class ThemeError(ValueError):
+    """The theme is missing a file or uses a placeholder the renderer does
+    not provide."""
+
+
+def _e(text) -> str:
+    return html.escape(str(text), quote=True)
+
+
+def _lines(text) -> str:
+    return "<br>".join(_e(ln) for ln in text.split("\n"))
+
+
+def _href(url):
+    """An escaped url, or None if it is not plain http(s)."""
+    return _e(url) if cardmod.URL_RE.fullmatch(url or "") else None
+
+
+def _anchor(text, url) -> str:
+    href = _href(url)
+    if href is None:
+        return _e(text)
+    return f'<a href="{href}" rel="noopener noreferrer">{_e(text)}</a>'
+
+
+def _tone(tone) -> str:
+    """A class for a card's tone, from the closed set only."""
+    return f" tone-{tone}" if tone in cardmod.TONES else ""
+
+
+def render_block(b) -> str:
+    if isinstance(b, cardmod.Heading):
+        return f'<h2 class="b-heading">{_e(b.text)}</h2>'
+    if isinstance(b, cardmod.Text):
+        return f'<p class="b-text">{_lines(b.text)}</p>'
+    if isinstance(b, cardmod.ListBlock):
+        rows = "".join(
+            (f'<li class="{_tone(i.tone).strip()}">' if i.tone else "<li>")
+            + f"{_anchor(i.text, i.url) if i.url else _e(i.text)}</li>"
+            for i in b.items)
+        return f'<ul class="b-list">{rows}</ul>'
+    if isinstance(b, cardmod.Figures):
+        rows = "".join(
+            f'<div class="fig{_tone(i.tone)}">'
+            f'<dt class="fig-label">{_e(i.label)}</dt>'
+            f'<dd class="fig-value">{_e(i.value)}</dd>'
+            + (f'<dd class="fig-context">{_e(i.context)}</dd>' if i.context else "")
+            + "</div>" for i in b.items)
+        return f'<dl class="b-figures">{rows}</dl>'
+    if isinstance(b, cardmod.Table):
+        head = "".join(f"<th>{_e(c)}</th>" for c in b.columns)
+        body = "".join("<tr>" + "".join(f"<td>{_e(c)}</td>" for c in r) + "</tr>"
+                       for r in b.rows)
+        return (f'<table class="b-table"><thead><tr>{head}</tr></thead>'
+                f"<tbody>{body}</tbody></table>")
+    if isinstance(b, cardmod.Quote):
+        src = f'<footer class="b-quote-source">{_e(b.source)}</footer>' if b.source else ""
+        return f'<blockquote class="b-quote"><p>{_lines(b.text)}</p>{src}</blockquote>'
+    if isinstance(b, cardmod.Link):
+        return f'<p class="b-link">{_anchor(b.text, b.url)}</p>'
+    raise TypeError(f"unknown block {type(b).__name__}")
+
+
+def _screen_file(cid, n) -> str:
+    return f"{cid}-{n}.html"
+
+
+def _nav(back, back_label, pos, nxt, next_label) -> str:
+    return ('<nav class="nav">'
+            f'<a class="nav-back" href="{_e(back)}">{_e(back_label)}</a>'
+            f'<span class="nav-pos">{_e(pos)}</span>'
+            f'<a class="nav-next" href="{_e(nxt)}">{_e(next_label)}</a>'
+            "</nav>")
+
+
+def _fill(template: Template, name, **values) -> str:
+    try:
+        return template.substitute(**values)
+    except (KeyError, ValueError) as e:
+        raise ThemeError(f"{name}: {e}") from e
+
+
+def _built(stamp) -> str:
+    try:
+        return f"Built {datetime.fromisoformat(stamp):%H:%M}"
+    except (TypeError, ValueError):
+        return ""
+
+
+def _load(edition_dir: Path):
+    """(manifest, {channel id: Card}). A stored card that cannot be read
+    turns that channel unavailable on the page instead of failing the render
+    (R36: shown, not hidden)."""
+    manifest = json.loads((edition_dir / "edition.json").read_text("utf-8"))
+    cards = {}
+    for e in manifest["channels"]:
+        if e["status"] == "unavailable":
+            continue
+        try:
+            cards[e["id"]] = cardmod.loads(
+                (edition_dir / f"{e['id']}.json").read_text("utf-8"),
+                channel_id=e["id"], **READ_LIMITS)
+        except (OSError, cardmod.CardError) as err:
+            e["status"], e["error"] = "unavailable", f"stored card unreadable: {err}"
+    return manifest, cards
+
+
+def _accent(e) -> str:
+    a = e.get("accent")
+    return a if isinstance(a, str) and ACCENT_RE.fullmatch(a) else "accent-1"
+
+
+def _tile(e, cards) -> str:
+    cls = f"tile tile-{_e(_accent(e))}"
+    head = f'<span class="tile-title">{_e(e["title"])}</span>'
+    if e["status"] == "unavailable":
+        return (f'<div class="{cls} tile-unavailable">{head}'
+                '<span class="tile-note">Unavailable</span></div>')
+    t = cards[e["id"]].tile
+    cls += _tone(t.tone)
+    inner = head + f'<span class="tile-fact">{_e(t.fact)}</span>'
+    if t.detail:
+        inner += f'<span class="tile-detail">{_e(t.detail)}</span>'
+    if e["status"] == "stale":
+        inner += f'<span class="tile-note">Not updated since {_e(e["stale_since"])}</span>'
+    return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
+
+
+def render(edition_dir: Path, theme_dir: Path) -> dict:
+    edition_dir, theme_dir = Path(edition_dir), Path(theme_dir)
+    try:
+        skel = {n: Template((theme_dir / n).read_text("utf-8")) for n in SKELETONS}
+        css = (theme_dir / "theme.css").read_text("utf-8")
+    except OSError as e:
+        raise ThemeError(f"theme {theme_dir}: {e}") from e
+    manifest, cards = _load(edition_dir)
+    chans = manifest["channels"]
+    title, day = _e(manifest["title"]), _e(manifest["date"])
+    files = {"theme.css": css}
+
+    broken = [e for e in chans if e["status"] != "ok"]
+    status = ""
+    if broken:
+        status = (f'<p class="status">{len(broken)} of {len(chans)} '
+                  "channels not up to date</p>")
+    files["index.html"] = _fill(
+        skel["home.html"], "home.html", title=title, date=day,
+        built=_e(_built(manifest.get("built_at"))), status=status,
+        tiles="".join(_tile(e, cards) for e in chans), css="theme.css")
+
+    live = [e for e in chans if e["id"] in cards]
+    for ci, e in enumerate(live):
+        card = cards[e["id"]]
+        total = len(card.screens)
+        nxt_chan = live[ci + 1] if ci + 1 < len(live) else None
+        notice = ""
+        if e["status"] == "stale":
+            notice = (f'<p class="notice">Not updated since '
+                      f'{_e(e["stale_since"])}</p>')
+        for n, screen in enumerate(card.screens, 1):
+            back = _screen_file(e["id"], n - 1) if n > 1 else "index.html"
+            if n < total:
+                nxt, label = _screen_file(e["id"], n + 1), "Next"
+            elif nxt_chan:
+                nxt = _screen_file(nxt_chan["id"], 1)
+                label = f'Next: {nxt_chan["title"]}'
+            else:
+                nxt, label = "end.html", "End"
+            files[_screen_file(e["id"], n)] = _fill(
+                skel["screen.html"], "screen.html", title=title, date=day,
+                channel=_e(e["title"]), screen=_e(screen.title),
+                accent=_e(_accent(e)), notice=notice,
+                blocks="".join(render_block(b) for b in screen.blocks),
+                nav=_nav(back, "Back", f"{n} / {total}", nxt, label),
+                position=f"{n} / {total}", css="theme.css")
+
+    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
+                              home='<a class="home" href="index.html">Home</a>',
+                              css="theme.css")
+    return files
