@@ -5,7 +5,8 @@ A card is JSON, all text plain and never HTML:
   {"channel": "<id>", "generated_at": "<ISO 8601>",
    "tile": {"fact": "<one line>", "detail": "<optional second line>",
             "tone": "<optional: good | warn | bad | info>",
-            "trend": [<optional: 2 to SPARK_MAX numbers, D66>]},
+            "trend": [<optional: 2 to SPARK_MAX numbers, D66>],
+            "fyi": <optional bool, D67>},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
 D63: an event-only channel may sit out a day instead. Its card is
@@ -35,6 +36,11 @@ D66: a `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `mark` (`{"at": <number 0..len-1>, "label": <str>}`); labels are at most
 XLABEL_MAX characters. A tile may add `trend` (2 to SPARK_MAX numbers), the mini
 sparkline on the front page. All are optional and deterministic-writer only.
+
+D67: a tile may add `fyi` (a JSON true or false, nothing else): nothing in this
+card needs the reader today. The renderer moves such a channel off the front
+page onto an "In brief" page, unless the channel is stale or unavailable. Like
+`trend` it is never accepted from a model: the instance sets it afterwards.
 
 R31: a card is untrusted however it was made, because a writer may be a
 script that read the open web or, later, a model. Validation is strict and
@@ -115,6 +121,7 @@ class Tile:
     detail: str | None = None
     tone: str | None = None
     trend: tuple | None = None   # D66: a mini sparkline on the front page
+    fyi: bool = False            # D67: nothing here needs the reader; shown on the In brief page
 
 
 @dataclass(frozen=True)
@@ -630,15 +637,19 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
     _obj(obj, "card", {"channel", "generated_at", "tile", "screens"})
     stamp = _header(obj, channel_id)
 
-    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone", "trend"})
+    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone", "trend", "fyi"})
     detail, trend = t.get("detail"), t.get("trend")
+    fyi = t.get("fyi", False)
+    if not isinstance(fyi, bool):   # D67: a real JSON bool; 0, 1, "true" and null are not
+        _fail("card.tile.fyi", "must be true or false")
     tile = Tile(_str(t["fact"], "card.tile.fact", limit=TILE_LINE_MAX),
                 _str(detail, "card.tile.detail", limit=TILE_LINE_MAX)
                 if detail is not None else None,
                 _tone(t.get("tone"), "card.tile.tone"),
                 tuple(_num(v, f"card.tile.trend[{k}]") for k, v in enumerate(
                     _count(trend, "card.tile.trend", SPARK_MIN, SPARK_MAX)))
-                if trend is not None else None)
+                if trend is not None else None,
+                fyi)
 
     raw_screens = _list(obj["screens"], "card.screens")
     if len(raw_screens) > max_screens:
@@ -688,4 +699,6 @@ def to_json(card: "Card | SitOut") -> str:
                 "sit_out": card.reason}
     else:
         card = asdict(card)
+        if not card["tile"]["fyi"]:   # D67: stored only when set, so older cards round-trip unchanged
+            del card["tile"]["fyi"]
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"

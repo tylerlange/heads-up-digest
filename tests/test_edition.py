@@ -565,6 +565,27 @@ class TestRicherCharts(unittest.TestCase):
             with self.subTest(name), self.assertRaises(card.CardError):
                 check(tile(trend))
 
+    def test_tile_fyi_validation(self):
+        """D67: `fyi` is a real JSON bool, default false, stored only when true."""
+        def tile(fyi):
+            d = good()
+            d["tile"] = {"fact": "f", "fyi": fyi}
+            return d
+        self.assertIs(check(tile(True)).tile.fyi, True)
+        self.assertIs(check(tile(False)).tile.fyi, False)
+        self.assertIs(check(good()).tile.fyi, False)
+        c = check(tile(True))
+        self.assertEqual(c, card.loads(card.to_json(c), channel_id="a", max_screens=3))
+        self.assertIn('"fyi": true', card.to_json(c))
+        self.assertNotIn("fyi", card.to_json(check(good())))   # older cards round-trip unchanged
+        for name, fyi in {"zero": 0, "one": 1, "string": "true", "null": None, "list": [True],
+                          "object": {}, "float": 1.0}.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(tile(fyi))
+        with self.assertRaises(card.CardError):   # JSON true and false only, no Python-isms
+            card.loads('{"channel": "a", "generated_at": "2026-01-01T06:00:00Z", '
+                       '"tile": {"fact": "f", "fyi": "yes"}, "screens": []}', channel_id="a", max_screens=3)
+
     def test_big_spark_has_area_and_midpoint_gridline(self):
         h = self.spark()
         plot = self.plot(h)
