@@ -4,12 +4,13 @@
    gradients or shadows, no web fonts, no external requests.
 
    Device rules this file keeps (each came from a photo of the real device):
-   - colour carries two things, kept apart. Identity: each channel has a named
-     accent (blue ... grey, D52) shown as bars and strips, never as a whole-tile
-     fill. Attention: only warn, bad and good tiles are filled, with a thick
-     border and a marker; info and untoned things are white with black text
-   - tone survives greyscale: warn and bad also carry a bold marker and a thick
-     left border
+   - colour carries identity, not attention. Each channel has a named accent
+     (blue ... grey, D52) shown as bars and strips, never as a whole-tile fill.
+     Attention (D62) is a 3px black border plus a marker on a white tile that
+     keeps its accent strip; nothing is filled amber, so a day with many
+     attention tiles is not one yellow wall
+   - tone survives greyscale: warn and bad carry a bold marker and the thick
+     border
    - a list is a stack of full-width row blocks; a linked row is one tap target
      (56px or more), never underlined, never bulleted
    - one slim header band, then one title
@@ -49,11 +50,7 @@
   --pager-height: 48px;
   --chip-height: 44px;
   --bar: 6px;
-  /* Fills: attention only. Light enough for black text in greyscale. */
-  --tone-good: #a9d9ac;
-  --tone-warn: #f3cf6e;
-  --tone-bad: #eba08f;
-  --tone-bar: 8px;
+  --attention-border: 3px solid var(--ink);   /* D62: attention is a border and a marker, not a fill */
   /* Tone bars and number colours inside cards (strong), tile fills above (light). */
   --bar-good: #2e7d32;
   --bar-warn: #e0a000;
@@ -62,6 +59,7 @@
   --num-good: #1b5e20;
   --num-warn: #8a5300;
   --num-bad: #a31515;
+  --num-neutral: var(--ink);   /* D62: a chart's neutral tone is plain black */
   --accent: #1a4fa3;
   --on-accent: #fff;
 }
@@ -101,23 +99,28 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 
 /* Home header: the long date, then one freshness line (D56). The edition title
    is not shown on the page (it is the <title>), which buys the height for 11 tiles. */
-.masthead { padding: 8px 0 5px; border-bottom: var(--rule-thick); margin-bottom: 5px; }
-.masthead h1 { font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; }
-/* Freshness line (D56): "Built Sat 05:16 - 9 of 9 cards OK", 18px regular black.
+.masthead { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: 8px 0 5px; border-bottom: var(--rule-thick); margin-bottom: 5px; }
+/* D62: two rows, never one. The date is row one; the freshness line is row two,
+   smaller and left-aligned, so the two can never overlap at 360px. */
+.masthead h1 { grid-row: 1; font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Freshness line (D56, size D62): "Built Sat 05:16 - 9 of 9 cards OK", 16px regular black.
    A failure makes it the failed-card style (white, 2px dashed border, "!" marker,
    as an unavailable tile): "! Fitness failed - built Sat 05:16". It is not the
    amber attention fill, which means "this needs you". It never wraps: the
    renderer names one failed card only while the line fits, else counts them. */
 .freshness {
-  margin: 1px 0 0;
-  font-size: var(--size-row);
+  grid-row: 2;
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+  font-size: var(--size-small);
   line-height: 1.25;
   font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.freshness-warn { margin-top: 4px; padding: 2px 8px; border: 2px dashed var(--ink); }
+.freshness-warn { margin-top: 2px; padding: 2px 8px; border: 2px dashed var(--ink); }
 .freshness-warn::before { content: "! "; font-weight: 800; }
 .status, .notice {
   border: var(--rule-thick);
@@ -152,17 +155,20 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .tile-detail { margin-top: 1px; font-size: 17px; line-height: 1.25; }
 .tile-note { margin-top: 1px; font-size: 17px; font-weight: 700; }
 .tile-unavailable { border-style: dashed; }
-.tile-unavailable .tile-title, .tile.tone-good .tile-title, .tile.tone-warn .tile-title, .tile.tone-bad .tile-title {
+.tile-unavailable .tile-title {
   margin: 0; padding: 0; background: none; color: var(--ink);
 }
-/* Attention wins over identity: whole-tile fill, thick border, marker. The
-   accent stays as the left bar. */
-.tile.tone-good { background: var(--tone-good); }
-.tile.tone-warn { background: var(--tone-warn); }
-.tile.tone-bad { background: var(--tone-bad); }
-.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: 3px solid var(--ink); }
-.tile.tone-warn .tile-title::before { content: "! "; }
-.tile.tone-bad .tile-title::before { content: "\00d7  "; }
+/* Attention (D62): a thick black border and a marker. The body stays white and
+   the title keeps the channel accent strip. The dashed unavailable tile stays
+   distinct from it. */
+.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: var(--attention-border); }
+/* The marker is a stamp: a white chip with black ink, so it survives a reader
+   that flattens the accent strip behind it. */
+.tile.tone-warn .tile-title::before, .tile.tone-bad .tile-title::before {
+  background: var(--paper); color: var(--ink); padding: 0 6px; margin-right: 6px; font-weight: 900;
+}
+.tile.tone-warn .tile-title::before { content: "!"; }
+.tile.tone-bad .tile-title::before { content: "\00d7"; }
 
 /* Screen header: one slim band filled with the channel accent. */
 .screen-head {
@@ -230,19 +236,21 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 /* Data graphics (D53). Inline SVG made by the renderer; colour comes only from
    these classes. Direction is always also an arrow or a shape, never colour
    alone. Strokes are 2px or more and nothing is light grey (it vanishes on
-   paper displays). Direction colours are the dark number colours, flat is dark grey. */
-:root { --dir-up: var(--num-good); --dir-down: var(--num-bad); --dir-flat: #444; }
-.dir-up { --dir: var(--dir-up); }
-.dir-down { --dir: var(--dir-down); }
-.dir-flat { --dir: var(--dir-flat); }
-.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--dir, var(--ink)); }
+   paper displays).
+   D62: colour is the producer's stated tone (`ct-good|bad|neutral`), not the
+   direction: a number falling can be good news. Red is only for a stated `bad`;
+   neutral, the default, is plain black. `dir-*` still marks the arrow's way. */
+.ct-good { --ct: var(--num-good); }
+.ct-bad { --ct: var(--num-bad); }
+.ct-neutral { --ct: var(--num-neutral); }
+.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--ct, var(--ink)); }
 .chip-arrow { font-size: 0.85em; }
 .chip-label { font-weight: 600; color: var(--ink); }
 .chart-title { margin: 0 0 4px; font-size: var(--size-small); font-weight: 800; }
 .chart-unit { font-weight: 600; font-size: var(--size-small); }
 .spark { display: block; overflow: visible; }
-.spark-line { fill: none; stroke: var(--dir, var(--ink)); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.spark-dot { fill: var(--dir, var(--ink)); stroke: var(--paper); stroke-width: 1.5; }
+.spark-line { fill: none; stroke: var(--ct, var(--ink)); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.spark-dot { fill: var(--ct, var(--ink)); stroke: var(--paper); stroke-width: 2; }
 
 /* Quotes: a panel of bands. Name, big value, change chips; sparkline at right. */
 .b-quotes { list-style: none; padding: 0; margin: 0 0 var(--gap-block); border: var(--rule-thick); }
@@ -258,30 +266,55 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .q-changes { grid-area: chg; display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 0; margin-top: 1px; }
 .q-spark { grid-area: spark; width: 112px; height: 45px; align-self: center; }
 
-/* Bars: label over a full-width bar; the value sits at the bar end. */
+/* Bars (D62): label, bar, value in three columns shared by every row, so the
+   bars sit on one scale and a value can never run into a bar. A 2px zero line is
+   always drawn and the closing axis row names it. Tone colours: good green, bad
+   red, neutral black; an untoned bar keeps the channel accent; a negative bar is
+   striped, so direction never rests on colour. */
 .b-bars { margin: 0 0 var(--gap-block); }
-.bar-list { list-style: none; margin: 0; padding: 0; }
-.bar { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 0; }
+.bar-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.bar { display: contents; }
 .bar-label { font-size: var(--size-small); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar-svg { display: block; width: 100%; height: auto; }
-.bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
+.bar-value { font-size: var(--size-small); font-weight: 800; line-height: 1.2; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bar-svg { display: block; width: 100%; height: 30px; }   /* D62: a fixed row height at every width; the viewBox stretches sideways only */
+.bar-axis-svg { display: block; width: 100%; height: 22px; overflow: visible; }
+.bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .bar-rect.tone-good { fill: var(--bar-good); }
 .bar-rect.tone-warn { fill: var(--bar-warn); }
 .bar-rect.tone-bad { fill: var(--bar-bad); }
 .bar-rect.tone-info { fill: var(--bar-info); }
+.bar-rect.tone-neutral { fill: var(--ink); }
 .bar-neg { stroke-dasharray: none; }
 .bar-gap { fill: var(--paper); }
-.bar-zero { stroke: var(--ink); stroke-width: 2; }
-.bar-base { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; }
-.bar-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.bar-zero { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.bar-base { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.bar-axis-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); }
 
-/* Spark: one larger trend line with its low and high. */
-.b-spark { margin: 0 0 var(--gap-block); }
+/* Spark (D62): one trend line with a left axis (low and high labelled at its
+   ends), a baseline, the last point labelled, an optional dashed "usual"
+   reference line labelled at its right end, and optional start and end labels.
+   Its height is the screen's, not the width's: at least 96px, growing to fill
+   spare height on a screen that has some (at most 240px). A left strip and a right
+   strip hold the text, the plot between them stretches both ways, and every stroke
+   is non-scaling so it stays 2px or more. A white halo keeps the overlay labels
+   readable over the line. Nothing is a hairline and nothing is grey. */
+.blocks:has(.b-spark) { display: flex; flex-direction: column; }
+.b-spark { flex: 1 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
 .spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .spark-label { font-size: var(--size-base); font-weight: 800; }
-.spark-big { width: 100%; height: auto; margin-top: 6px; }
-.spark-last { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
-.spark-range { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: var(--size-small); font-weight: 700; font-variant-numeric: tabular-nums; }
+.spark-big { flex: 1 1 auto; min-height: 96px; max-height: 240px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(96px, 1fr) auto; margin-top: 4px; }
+.spark-big > svg { display: block; overflow: visible; }
+.spark-big > .spark-strip, .spark-big > .spark-plot, .spark-big > .spark-over { grid-row: 1; height: 100%; min-height: 0; }
+.spark-big > .spark-left { grid-column: 1; }
+.spark-big > .spark-plot, .spark-big > .spark-over { grid-column: 2; width: 100%; }
+.spark-big > .spark-right { grid-column: 3; }
+.spark-big > .spark-xrow { grid-row: 2; grid-column: 2; width: 100%; }
+.spark-axis { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.spark-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+.spark-big .spark-line { vector-effect: non-scaling-stroke; }
+.spark-big .spark-dot { stroke: var(--ct, var(--ink)); stroke-width: 11; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark-tick, .spark-note, .spark-last, .spark-x { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.spark-note, .spark-x { font-weight: 700; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 
 .b-table { width: 100%; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
 .b-table th, .b-table td { border-bottom: var(--rule); padding: 8px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -377,15 +410,36 @@ a.src::after { content: "\203a"; font-size: 24px; }
    the last answer ("All good") spans the row. */
 .ask-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-columns: auto; gap: 8px; }
 .ask-grid > li:last-child { grid-column: 1 / -1; }
-.ask-grid .ask-answer { min-height: var(--target); font-size: var(--size-row); line-height: 1.15; }
+.ask-grid .ask-answer {
+  display: block;
+  height: auto;
+  min-height: var(--target);
+  padding: 0 6px;
+  font-size: var(--size-small);
+  /* D62: one line per label, never a letter per line. The line box fills the
+     target (56px less the 2px borders); a label that cannot fit is cut with an
+     ellipsis rather than wrapped. Labels are 16 characters at most. */
+  line-height: calc(var(--target) - 4px);
+  white-space: nowrap;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
 /* "All good" is set apart from the channels, and carries no check mark: a tick
    would read as already chosen. */
 .ask-grid > li:last-child { margin-top: 16px; }
 .ask-grid .ask-answer.tone-good { border-width: 3px; font-weight: 800; }   /* D56: the default reads as the default */
 .ask-grid .ask-answer.tone-good.ask-answer-off { border-width: 2px; font-weight: 400; }
+/* Closed (D62): the question is said once with its status below it, and the
+   answers are dimmed: dashed, regular weight, no bold (an `opacity` would turn
+   the text grey, which a low-contrast reader loses). The one that was chosen
+   stays solid black. */
+.ask-grid .ask-answer-off { border-style: dashed; font-weight: 400; }
 .ask-grid .ask-answer.tone-good::before { content: none; }
 .end-feedback .ask-text { text-align: left; font-size: 20px; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
+/* A closed end-page ask (D62) is one line, then Home. */
+.ask-closed { margin: 8px 0 var(--gap); font-size: 20px; line-height: 1.25; text-align: left; }
 /* The answer that was given: filled black, white text, so a closed ask is not
    mistaken for an open one (a dashed outline is every other closed answer). */
 .ask-answer-chosen { background: var(--ink); color: var(--paper); border-style: solid; font-weight: 800; }
@@ -395,8 +449,9 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .ask-answer.tone-good::before { content: "\2713\00a0"; }
 .ask-answer.tone-warn::before { content: "!\00a0"; }
 .ask-answer.tone-bad::before { content: "\00d7  "; }
-/* Closed state (D56) is said in the question line, at 18px. */
-.ask-status { font-size: var(--size-row); font-weight: 700; }
+/* Closed state (D56, line D62): the status sits on its own line under the
+   question, never run on after it ("...today? No longer open"). */
+.ask-status { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 700; }
 .ask-text .ask-status { font-size: 18px; }
 
 /* Short viewports (412 x 714 with the address bar): compact the home page so
@@ -414,7 +469,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
    and gaps at every viewport height so the page never scrolls (412 x 714 holds 11
    tiles with three attention tiles and a two-line lead). A one-line fact is
    clamped; the lead tile (the day's headline, `tile-lead`) may take two lines.
-   Attention tiles keep their fill and marker; from 10 tiles on their detail line
+   Attention tiles keep their 3px border and marker; from 11 tiles on their detail line
    is dropped. Fact text stays at 18px. */
 .page-home .tiles-n-9, .page-home .tiles-n-10, .page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }
 .tiles-n-9 .tile, .tiles-n-10 .tile, .tiles-n-11 .tile, .tiles-n-12 .tile { min-height: 0; padding: 2px 14px 3px 24px; }
@@ -423,8 +478,9 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact, .tiles-n-11 .tile-fact, .tiles-n-12 .tile-fact { font-size: 18px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact, .tiles-n-11 .tile-lead .tile-fact, .tiles-n-12 .tile-lead .tile-fact { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; }
 .tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note, .tiles-n-11 .tile-detail, .tiles-n-11 .tile-note, .tiles-n-12 .tile-detail, .tiles-n-12 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.15; }
-.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { border-width: 2px; }
-.tiles-n-10 .tile-detail, .tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }
+.tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }   /* D62: 10 tiles have room for it */
+.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { padding-top: 0; padding-bottom: 1px; }
+.tiles-n-9 .tile.tone-good .tile-title, .tiles-n-9 .tile.tone-warn .tile-title, .tiles-n-9 .tile.tone-bad .tile-title, .tiles-n-10 .tile.tone-good .tile-title, .tiles-n-10 .tile.tone-warn .tile-title, .tiles-n-10 .tile.tone-bad .tile-title, .tiles-n-11 .tile.tone-good .tile-title, .tiles-n-11 .tile.tone-warn .tile-title, .tiles-n-11 .tile.tone-bad .tile-title, .tiles-n-12 .tile.tone-good .tile-title, .tiles-n-12 .tile.tone-warn .tile-title, .tiles-n-12 .tile.tone-bad .tile-title { margin-top: 0; }
 .tile-lead .tile-fact { font-weight: 700; }
 
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under
@@ -471,3 +527,19 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
 /* D56: a failed tile's note is a sentence, not a label: full reading size. */
 .tile-unavailable .tile-note, .tiles-n-9 .tile-unavailable .tile-note, .tiles-n-10 .tile-unavailable .tile-note, .tiles-n-11 .tile-unavailable .tile-note, .tiles-n-12 .tile-unavailable .tile-note { font-size: 18px; font-weight: 400; }
+
+/* Narrow phones (360 CSS px, D62): the name and the value stack in a column of
+   their own, so the name is shown whole, beside a smaller sparkline, and the
+   change chips take the full width underneath. */
+@media (max-width: 380px) {
+  .b-quotes .q, .q-compact .q {
+    grid-template-columns: minmax(0, 1fr) 88px;
+    grid-template-areas: "name spark" "value spark" "chg chg";
+    padding: 4px 12px 5px;
+  }
+  .b-quotes .q-nospark, .q-compact .q-nospark { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "value" "chg"; }
+  .q-compact .q-name { align-self: end; }
+  .q-compact .q-value { justify-self: start; align-self: start; }
+  .q-compact .q-changes { column-gap: 12px; }
+  .b-quotes .q-spark, .q-compact .q-spark { width: 88px; height: 44px; }
+}

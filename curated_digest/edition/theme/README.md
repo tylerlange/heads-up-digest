@@ -15,7 +15,7 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 | File | Placeholders |
 |---|---|
 | `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 12 December"), `$built` ("Built Sat 05:16", fixed English day name, may be empty), `$freshness` (D56: the whole trust line as `<p class="freshness">`, or `<p class="freshness freshness-warn">` when a card is not OK; the default skeleton uses it, inside the masthead), `$status` (the older "N of M channels not up to date" paragraph, empty when all are current; the default skeleton no longer uses it), `$tiles` (the tile grid contents), `$tiles_class` (`tiles-n-<count>`, for count-aware density), `$css` |
-| `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$heading` (the page's one `<h1>`, or empty: the renderer drops a screen title that only repeats the channel name and promotes a leading heading block), `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
+| `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$doc_title` (D62: the tab title "Screen - Channel - Edition" with a segment that repeats the one before it dropped, escaped), `$heading` (the page's one `<h1>`, or empty: the renderer drops a screen title that only repeats the channel name and promotes a leading heading block), `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
 | `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$home` (a Home link), `$feedback` (D56: the end-page ask section, or empty), `$end_class` (` end-feedback` when `$feedback` is set, else empty; put it in the `class` of the end `<main>`), `$css` |
 
 Besides the pages the renderer writes `theme.css`, `manifest.webmanifest`
@@ -37,14 +37,25 @@ is a paper-like display's browser.
   Figures also have `fig-delta` (holding a `chip`, D53).
 - Data graphics (D53): `b-quotes` (a `ul`; each `li.q` holds `q-name`, `q-value`,
   `q-changes`, and an svg `spark q-spark`; `q-nospark` when the row has no series),
-  `b-bars` with `chart-title`, `chart-unit`, `bar-list`, `li.bar`
-  (`bar-label`, svg `bar-svg` with `bar-rect` plus `tone-*` and `bar-neg`,
-  `bar-gap` stripes, `bar-zero`, `bar-base`, `bar-text`), `b-spark` (a `figure`:
-  `spark-head`, `spark-label`, svg `spark spark-big`, `spark-range`). Shared:
-  `chip` with `dir-up|down|flat`, `chip-arrow`, `chip-label`; SVG parts
-  `spark-line` and `spark-dot`. Direction colour is the `--dir` variable set by
-  `dir-*`. Keep strokes at 2px or more and avoid light greys. All SVG is inline;
-  a theme styles it by class only.
+  `b-bars` with `chart-title`, `chart-unit`, `bar-list` (a 3-column grid: label, svg,
+  value; each `li.bar` is `display: contents`), `li.bar` (`bar-label`, svg `bar-svg`
+  with `bar-rect` plus `tone-*` and `bar-neg`, `bar-gap` stripes, `bar-zero` (always
+  drawn), `bar-base`; the value is a `bar-value` span, D62) and a closing
+  `li.bar-axis` naming the zero (`bar-axis-text`), `b-spark` (a `figure`: `spark-head`,
+  `spark-label`, then a `div.spark.spark-big` grid of svgs, D62: a left `spark-strip spark-left`
+  with `spark-axis` ticks and `spark-tick` axis end labels, the `spark-plot` (stretched
+  both ways, `preserveAspectRatio="none"`; `spark-axis`, optional `spark-usual`,
+  `spark-line`, `spark-dot`), an optional `spark-over` overlay (`spark-note`
+  "usual N", pinned at the line's right end), a right `spark-strip spark-right` with
+  `spark-last`, and an optional `spark-xrow` (`spark-x` labels)). Chart height does
+  not depend on width: bars are 30px a row, the spark is 96px at least and grows to
+  fill spare screen height (240px at most); text is never inside a stretched svg and
+  its vertical positions are percentages of the chart height. Shared: `chip` with `ct-good|bad|neutral` (D62: the
+  producer's stated tone, the only thing that colours a chart; sets `--ct`) and
+  `dir-up|down|flat` (the arrow's way only), `chip-arrow`, `chip-label`. Keep strokes
+  at 2px or more and avoid light greys; text in an svg is 16px or more at 360px
+  (the spark viewBox is 316 units wide for that reason). All SVG is inline; a theme
+  styles it by class only.
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (D56, with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen`, `page-end`.
@@ -58,8 +69,8 @@ first channel, teal for the second, and so on, wrapping after eight); `grey` is
 only ever declared. The tile carries `tile-<name>` and the screen body
 `accent-<name>`. The default theme shows identity as bars and strips (tile
 name strip and left bar, screen header band, the Next and Read buttons) and
-keeps whole-tile fills for attention (`tone-warn|bad|good`), so the two never
-read as the same thing. Hex values, tuned for Kaleido 3 (white text only on
+marks attention (`tone-warn|bad|good`) with a 3px black border and a marker, never
+a fill (D62), so the two never read as the same thing. Hex values, tuned for Kaleido 3 (white text only on
 fills at 4.5:1 or better, black otherwise): blue `#1a4fa3`, teal `#3bb3a6`,
 green `#1f6a24`, olive `#b5bd2c`, orange `#f08a24`, brown `#9c3b2b`, purple
 `#6a3fa0`, magenta `#e86aae`, grey `#8c8c8c`. Stored editions written before D52
@@ -99,20 +110,21 @@ event handler is needed.
 
 ## Freshness line (D56)
 
-`$freshness` sits in the home masthead under the long date (the default home no
-longer shows the edition title). All OK: `Built Sat 05:16 · 9 of 9 cards OK`, 18px
-(`--size-row`), weight 400, black. A card is not OK when its writer failed (stale or
+`$freshness` sits in the home masthead on its own row under the long date (the
+default home no longer shows the edition title; D62: the date is row one, the
+freshness line row two, left-aligned, so they cannot overlap at 360px). All OK:
+`Built Sat 05:16 · 9 of 9 cards OK`, 16px (`--size-small`), weight 400, black. A card is not OK when its writer failed (stale or
 unavailable) or its manifest entry carries `placeholder: true` (channel key
 `placeholder`, cleared by whatever replaces the card). With any failure the class is
 `freshness freshness-warn`: `! Fitness failed · built Sat 05:16`, or `! 2 cards
 failed · built Sat 05:16` for two or more. The build time always stays. The style is
 white with a 2px dashed black border and a `!`, like an unavailable tile, not the
-amber fill (that means "needs you"). One line at 412px: a single name is shown only
+attention border (that means "needs you"). One line at 412px: a single name is shown only
 while the line is 40 characters or fewer, else it is counted; the default CSS also
 sets `nowrap`.
 
 Home capacity: `tiles-n-9` to `tiles-n-12` use one compact layout (4px gaps, 19px
-titles, 18px facts, detail lines dropped from 10 tiles), so 11 tiles with a two-line
+titles, 18px facts, detail lines dropped from 11 tiles), so 11 tiles with a two-line
 lead and three attention tiles fit 412 x 714 without scrolling.
 
 ## End-page feedback (D56)
@@ -125,10 +137,16 @@ grid of 56px targets, the last answer spanning both columns with 16px above it a
 no check mark (a tick would read as already chosen). A channel without a card has no
 button. Answer labels are channel titles cut to 16 characters.
 
-Closed state: "Answered: <label>" or "No longer open" is a `<span class="ask-status">`
-inside the question line (18px bold), not a separate paragraph. The answer that was
+Closed state: with no live token and no answer given, the feedback ask is replaced by
+`<p class="ask-closed">Answers closed for this edition.</p>` (D62), and only Home
+remains. An answered ask keeps the grid. "Answered: <label>" (and "No longer open" on
+a card's own ask) is a `<span class="ask-status">`
+inside the question paragraph, drawn as a block of its own under the question
+(18px bold, D62), never run on after it. The answer that was
 given is `<span class="ask-answer ask-answer-chosen">`: filled black with white text.
-Other closed answers are `ask-answer-off` (dashed).
+Other closed answers are `ask-answer-off` (dashed, regular weight). In the
+feedback grid each label is one line (`nowrap`, cut with an ellipsis rather than
+wrapped letter by letter) in a 56px target, 16px bold.
 
 ## Device rules of the default theme (v3, D52)
 
@@ -136,10 +154,12 @@ Written for a 6.13 inch colour paper-like display (CSS viewport 412 x 714 with t
 address bar, 412 x 790 full screen) after photos of the real device; a replacement
 theme should keep them:
 
-- Two colour jobs. Identity (channel accent) is bars and strips; attention is a fill.
-- Colour means attention. Only `warn`, `bad` and `good` carry a fill; info and
-  untoned tiles are white with a black left bar. `warn` and `bad` also carry a
-  bold marker (`!`, `x`) and a thick border, so tone reads in greyscale.
+- Two colour jobs. Identity (channel accent) is bars and strips; attention is a
+  border, not a fill (D62).
+- Only `warn`, `bad` and `good` tiles carry attention: a 3px black border on the
+  normal white body, keeping the accent strip; `warn` and `bad` add a bold marker
+  (`!`, `x`). Info and untoned tiles have the 1px border. A day with many attention
+  tiles must not read as one block of colour.
 - A list is a stack of full-width row blocks, no bullets, no underlines; a linked
   row is one anchor, the whole row is the tap target (56px or more).
 - One slim header band (channel, page count), then one title. A first heading

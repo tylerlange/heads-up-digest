@@ -92,10 +92,15 @@ Besides `heading`, `text`, `list`, `figures`, `table`, `quote`, `link` and `ask`
   "changes": [{"label": "day", "text": "+0.4%", "dir": "up"}], "spark": [4210, 4195, 4120.55]}]}
 {"type": "bars", "title": "Change vs last week", "unit": "%", "baseline": 0,
  "items": [{"label": "Squat", "value": 8, "text": "+8%", "tone": "good"}]}
-{"type": "spark", "label": "Weekly volume", "text": "-6%", "dir": "down", "values": [14, 15.2, 18.2]}
+{"type": "spark", "label": "Weekly volume", "text": "-6%", "dir": "down", "tone": "bad", "usual": 17,
+ "x_start": "12 wk ago", "x_end": "this wk", "values": [14, 15.2, 18.2]}
 ```
 
-Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; `bars` 1 to 8 items, `text` at most 16 characters, `tone` one of good/warn/bad/info; `spark` 2 to 60 `values`. `dir` is `up`, `down` or `flat` and is never inferred from text. Numbers are finite (no NaN or infinity, no strings). A `figures` item may add `delta: {text, dir}` (also deterministic-writer only: a model reply carrying one is rejected). Any unknown key rejects the card.
+Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; `bars` 1 to 8 items, `text` at most 16 characters, `tone` one of good/warn/bad/info/neutral; `spark` 2 to 60 `values`. `dir` is `up`, `down` or `flat` and is never inferred from text.
+
+**`tone` (D62): colour is stated, not derived from direction.** `dir` only draws the arrow. `tone` is `good` (green), `bad` (red) or `neutral` (black, the default when absent) and is accepted on a `figures` item's `delta`, a `quotes` item's `changes` entries, a `quotes` item (its sparkline) and a `spark` block. A card that sets only `dir` therefore renders black: a falling resting heart rate is `down` and `good`, falling sleep is `down` and `bad`, and the producer says which. Red is for a stated alarm only. On `bars` the existing item `tone` also accepts `neutral` (a black bar); an untoned bar keeps the channel accent. The arrow, a minus sign and the bar stripes carry meaning without colour.
+
+`spark` also takes `usual` (a number): it is drawn as a dashed line labelled "usual <value>" and is included in the scale. `x_start` and `x_end` (optional strings, at most 14 characters, e.g. "12 wk ago" and "this wk") label the first and last points under the chart; nothing is drawn unless given. The chart always labels the low and high of its scale at the ends of its left axis and labels the last point. `bars` draws a zero line, its `unit` in the title, and each value in a column beside the bars. Numbers are finite (no NaN or infinity, no strings). A `figures` item may add `delta: {text, dir, tone?}` (also deterministic-writer only: a model reply carrying one is rejected). Any unknown key rejects the card.
 
 These blocks are never accepted from a model writer (the reply is rejected, like `ask`): compute them in a `shell` or `file` writer, or have an instance wrapper add them to a validated card. A model-written text block can sit beside the chart and explain it.
 

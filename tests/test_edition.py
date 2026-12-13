@@ -117,6 +117,10 @@ class TestCard(unittest.TestCase):
         self.assertTrue(card.to_json(c).startswith("{\n  "))
 
 
+def site_css() -> str:
+    return (Path(site.__file__).parent / "theme" / "default" / "theme.css").read_text("utf-8")
+
+
 class TestCharts(unittest.TestCase):
     """D53: quotes, bars and spark."""
 
@@ -199,11 +203,11 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(",") , 4)
         self.assertIn("\u25b2", h)
         self.assertIn("\u25bc", h)
-        self.assertIn('class="chip dir-up"', h)
+        self.assertIn('class="chip ct-neutral dir-up"', h)
         self.assertIn('role="img"', h)
         self.assertIn("q-nospark", h)
 
-    def test_sparkline_colour_follows_its_own_series(self):
+    def test_sparkline_dir_class_follows_its_own_series(self):
         # D53: a falling series is dir-down even when the day change is up.
         def svg_cls(values, d="up"):
             h = self.html({"type": "quotes", "items": [{"name": "n", "value": "1",
@@ -224,28 +228,145 @@ class TestCharts(unittest.TestCase):
         h = self.html({"type": "quotes", "items": [
             {"name": "n", "value": "1", "changes": [
                 {"label": "d", "text": "-5%", "dir": "up"}]}]})
-        self.assertIn('class="chip dir-up"', h)
+        self.assertIn('class="chip ct-neutral dir-up"', h)
         self.assertNotIn("dir-down", h)
 
     def test_bars_render(self):
         h = self.html(self.B)
-        self.assertEqual(h.count("<svg"), 2)
+        self.assertEqual(h.count("<svg"), 3)       # two bars and the closing axis row (D62)
+        self.assertEqual(h.count('preserveAspectRatio="none"'), 2)   # fixed row height, sideways stretch only
         self.assertIn("bar-neg", h)
         self.assertIn("bar-zero", h)
         self.assertIn("bar-base", h)
         self.assertIn("tone-good", h)
         pos = self.html({"type": "bars", "items": [{"label": "a", "value": 1}]})
-        self.assertNotIn("bar-zero", pos)
+        self.assertIn("bar-zero", pos)             # D62: the zero line is always drawn
         self.assertNotIn("bar-neg", pos)
+
+    def test_bar_values_are_text_cells_beside_the_chart(self):
+        """D62: a value is a cell of its own, never SVG text at the bar end, so it
+        cannot collide with a bar; every bar rect has the same height."""
+        h = self.html(self.B)
+        self.assertEqual(re.findall(r'<span class="bar-value"[^>]*>([^<]*)</span>', h),
+                         ["+3%", "-2 %", ""])
+        bars = re.search(r'<ul class="bar-list">.*?</ul>', h, re.S).group(0)
+        self.assertNotIn("<text", bars.split("bar-axis")[0])
+        self.assertEqual(len(set(re.findall(r'class="bar-rect[^"]*" x="[^"]+" y="(\d+)" width="[^"]+" height="(\d+)"', h))), 1)
+        self.assertIn('<p class="chart-title">T <span class="chart-unit">(%)</span></p>', h)
+        self.assertIn(">0</text>", h)              # the zero line is named
+        only_unit = self.html({"type": "bars", "unit": "kg", "items": [{"label": "a", "value": 1}]})
+        self.assertIn("In kg", only_unit)
 
     def test_spark_render(self):
         h = self.html(self.S)
         self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(","), 4)
-        self.assertIn("Low 1", h)
-        self.assertIn("High 5", h)
         self.assertIn("spark-dot", h)
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertIn("points=", flat)
+
+    def test_spark_has_axis_labels_last_point_and_usual_line(self):
+        """D62: low and high are labelled at the axis ends (no separate row), the
+        last point is labelled, `usual` is a dashed line labelled "usual"."""
+        h = self.html(dict(self.S, usual=2.5))
+        self.assertNotIn("spark-range", h)
+        self.assertNotIn("Low ", h)
+        ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
+        self.assertEqual(ticks, ["5", "1"])                      # high at the top, low at the bottom
+        self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
+        self.assertRegex(h, r'<line class="spark-usual"')
+        self.assertRegex(h, r'<text class="spark-note"[^>]*>usual 2.5</text>')   # the value is printed on the line
+        self.assertIn('x="100%"', re.search(r'<text class="spark-note"[^>]*>', h).group(0))   # pinned at the right end
+        self.assertIn("usual 2.5", h)                            # in the aria-label
+        self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks
+        plain = self.html(self.S)
+        self.assertNotIn("spark-usual", plain)
+        # The scale includes `usual`, so a reference line outside the data stays on the chart.
+        wide = self.html(dict(self.S, usual=10))
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])
+        flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
+        self.assertEqual(flat.count("spark-tick"), 1)
+        # D62: the height belongs to the theme (it grows into spare screen height),
+        # so no svg carries a fixed height attribute; the plot stretches, text is outside it.
+        self.assertNotRegex(plain, r'<svg class="spark-(strip|plot|over)[^>]* height=')
+        self.assertIn('preserveAspectRatio="none"', plain)
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        rule = re.search(r"\.spark-big \{([^}]*)\}", css).group(1)
+        self.assertIn("min-height: 96px", rule)
+        self.assertIn("max-height: 240px", rule)
+        self.assertRegex(css, r"\.b-spark \{ flex: 1 1 auto;")
+        plot = re.search(r'<svg class="spark-plot".*?</svg>', plain, re.S).group(0)
+        self.assertNotIn("<text", plot)
+        self.assertNotIn("spark-x", plain)                      # no x labels unless given
+
+    def test_usual_label_sits_on_the_side_the_series_is_farther_from(self):
+        """D62: at the right end of the dashed line, below it when the series runs
+        above the line there, above it when the series runs below."""
+        def dy(values, usual):
+            h = self.html({"type": "spark", "label": "l", "values": values, "usual": usual})
+            return int(re.search(r'<text class="spark-note"[^>]* dy="(-?\d+)"', h).group(1))
+        self.assertEqual(dy([1, 2, 3, 9, 9, 9], 5), 19)     # ends above the line: label below it
+        self.assertEqual(dy([9, 9, 9, 3, 2, 1], 5), -6)     # ends below the line: label above it
+
+    def test_spark_x_labels_render_only_when_given(self):
+        h = self.html(dict(self.S, x_start="12 wk ago", x_end="this wk"))
+        self.assertRegex(h, r'<text class="spark-x" x="0" y="17">12 wk ago</text>')
+        self.assertRegex(h, r'<text class="spark-x" x="100%" y="17" text-anchor="end">this wk</text>')
+        self.assertIn('<svg class="spark-xrow" height="22"', h)
+        self.assertIn("12 wk ago to this wk", h)
+        for bad in ({"x_start": 5}, {"x_end": "x" * 15}, {"x_start": ""}):
+            with self.assertRaises(card.CardError):
+                check(one(dict(self.S, **bad)))
+
+    def test_chart_tone_is_separate_from_direction(self):
+        """D62: colour is `tone` (good, bad, neutral), default neutral; the arrow
+        stays on `dir`. A card that sets only dir renders neutral, never red."""
+        h = self.html(
+            {"type": "figures", "items": [{"label": "l", "value": "v",
+                                           "delta": {"text": "-6%", "dir": "down"}}]},
+            {"type": "figures", "items": [{"label": "l", "value": "v",
+                                           "delta": {"text": "-1", "dir": "down", "tone": "bad"}}]},
+            {"type": "spark", "label": "l", "values": [3, 1], "dir": "down", "text": "-6%"},
+            {"type": "spark", "label": "l", "values": [3, 1], "dir": "down", "text": "-6%", "tone": "good"},
+            {"type": "quotes", "items": [{"name": "n", "value": "1", "spark": [3, 1], "tone": "bad",
+                                          "changes": [{"label": "d", "text": "-1%", "dir": "down", "tone": "good"},
+                                                      {"label": "m", "text": "-2%", "dir": "down"}]}]})
+        self.assertEqual(re.findall(r'class="chip (ct-\w+) dir-down"', h),
+                         ["ct-neutral", "ct-bad", "ct-neutral", "ct-good", "ct-good", "ct-neutral"])
+        self.assertEqual(re.findall(r'<(?:svg|div) class="spark (?:spark-big |q-spark )?(ct-\w+) ', h),
+                         ["ct-neutral", "ct-good", "ct-bad"])
+        self.assertEqual(h.count("\u25bc"), 6)                       # the arrow still follows dir
+        only_dir = self.html({"type": "quotes", "items": [{"name": "n", "value": "1", "spark": [3, 1],
+                              "changes": [{"label": "d", "text": "-1%", "dir": "down"}]}]})
+        self.assertNotIn("ct-bad", only_dir)
+        self.assertNotIn("ct-good", only_dir)
+        c = check(one({"type": "spark", "label": "l", "values": [1, 2], "dir": "down"}))
+        self.assertEqual(c.screens[0].blocks[0].tone, "neutral")
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        self.assertRegex(css, r"\.ct-bad \{ --ct: var\(--num-bad\)")
+        self.assertRegex(css, r"\.ct-neutral \{ --ct: var\(--num-neutral\)")
+        self.assertNotIn("--dir", css)
+        self.assertIn("--num-neutral: var(--ink)", css)
+
+    def test_bar_tone_accepts_neutral_and_rejects_unknown(self):
+        h = self.html({"type": "bars", "items": [{"label": "a", "value": 1, "tone": "neutral"}]})
+        self.assertIn("bar-rect tone-neutral", h)
+        with self.assertRaises(card.CardError):
+            check(one({"type": "bars", "items": [{"label": "a", "value": 1, "tone": "red"}]}))
+
+    def test_tone_and_usual_are_validated(self):
+        for name, block in {
+            "spark bad tone": {"type": "spark", "label": "l", "values": [1, 2], "tone": "red"},
+            "spark warn tone": {"type": "spark", "label": "l", "values": [1, 2], "tone": "warn"},
+            "spark usual string": {"type": "spark", "label": "l", "values": [1, 2], "usual": "5"},
+            "spark usual nan": {"type": "spark", "label": "l", "values": [1, 2], "usual": float("nan")},
+            "delta bad tone": {"type": "figures", "items": [
+                {"label": "l", "value": "v", "delta": {"text": "t", "dir": "up", "tone": "x\" y"}}]},
+            "change bad tone": {"type": "quotes", "items": [{"name": "n", "value": "1", "changes": [
+                {"label": "d", "text": "t", "dir": "up", "tone": "red"}]}]},
+            "quotes item bad tone": {"type": "quotes", "items": [{"name": "n", "value": "1", "tone": "red"}]},
+        }.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(one(block))
 
     def test_svg_is_safe(self):
         blocks = [
@@ -880,6 +1001,34 @@ class TestSite(EditionCase):
         self.assertNotIn('content: "i"', css)
         self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
 
+    def test_stylesheet_url_carries_content_hash(self):
+        """D62: every page links theme.css?v=<hash of the css>, so a cached older
+        stylesheet is never paired with new pages."""
+        import hashlib
+        files = self.make()
+        v = hashlib.sha256(files["theme.css"].encode()).hexdigest()[:10]
+        for name, page in files.items():
+            if name.endswith(".html"):
+                self.assertIn(f'href="theme.css?v={v}"', page, name)
+                self.assertNotIn('href="theme.css"', page, name)
+
+    def test_attention_is_a_border_not_a_fill(self):
+        """D62: no tile fill for attention; a 3px black border on the white body,
+        and the title keeps its accent strip."""
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        for tone in ("good", "warn", "bad"):
+            self.assertNotIn(f"--tone-{tone}", css)
+            for m in re.finditer(r"([^}]*\.tile\.tone-%s[^{}]*)\{([^}]*)\}" % tone, css):
+                if "::before" not in m.group(1):   # the marker stamp is a white chip, not a tile fill
+                    self.assertNotIn("background", m.group(2))
+        stamp = re.search(r"\.tile\.tone-warn \.tile-title::before, \.tile\.tone-bad \.tile-title::before \{([^}]*)\}", css).group(1)
+        for want in ("background: var(--paper)", "color: var(--ink)", "padding: 0 6px", "font-weight: 900"):
+            self.assertIn(want, stamp)
+        self.assertRegex(css, r"\.tile\.tone-good, \.tile\.tone-warn, \.tile\.tone-bad \{ border: var\(--attention-border\)")
+        self.assertIn("--attention-border: 3px solid var(--ink)", css)
+        # the title strip override is for the dashed unavailable tile only
+        self.assertNotRegex(css, r"\.tile\.tone-(good|warn|bad) \.tile-title \{[^}]*background: none")
+
     def fresh(self, day="2026-01-02"):
         """The freshness line of the stored edition, as the page shows it."""
         idx = self.site_files(day)["index.html"]
@@ -970,6 +1119,32 @@ class TestSite(EditionCase):
         idx = self.page_home({"channels": [{"id": "a", "title": "A", "status": "stale"}]})
         self.assertIn("A failed \u00b7 built Thu 06:00", idx)
         self.assertNotIn("not up to date", idx)
+
+    def test_tab_title_drops_a_repeated_segment(self):
+        """D62: a screen titled like its channel gives "Desk - Morning edition",
+        not "Desk - Desk - Morning edition"."""
+        self.assertEqual(site._doc_title("Desk", "Desk", "Morning edition"), "Desk - Morning edition")
+        self.assertEqual(site._doc_title(" desk", "Desk ", "Desk"), " desk")
+        self.assertEqual(site._doc_title("Today", "Desk", "Morning edition"),
+                         "Today - Desk - Morning edition")
+        self.edition(["desk"])
+        d = one({"type": "text", "text": "x"}, cid="desk", title="Desk")
+        self.file_channel("desk", d, title="Desk")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        page = self.site_files("2026-01-02")["desk-1.html"]
+        self.assertIn("<title>Desk - Test Edition</title>", page)
+        self.assertNotIn("Desk - Desk", page)
+
+    def test_masthead_is_two_rows_date_then_freshness(self):
+        """D62: the date and the freshness line are separate rows of one grid, so
+        they cannot share a line or overlap on a 360px phone."""
+        idx = self.make()["index.html"]
+        self.assertRegex(idx, r'<header class="masthead">\s*<h1><time class="date"[^>]*>[^<]*</time></h1>'
+                              r'\s*<p class="freshness">[^<]*</p>\s*</header>')
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        self.assertRegex(css, r"\.masthead \{[^}]*display: grid")
+        self.assertRegex(css, r"\.masthead h1 \{[^}]*grid-row: 1")
+        self.assertRegex(css, r"\.freshness \{[^}]*justify-self: start")
 
     def test_home_shows_long_date_and_keeps_iso_datetime(self):
         idx = self.make()["index.html"]
@@ -1136,11 +1311,12 @@ class TestHomeFit(EditionCase):
     def test_freshness_style_rules(self):
         css = self.build_eleven()["theme.css"]
         rule = re.search(r"\.freshness \{([^}]*)\}", css).group(1)
-        self.assertIn("font-size: var(--size-row)", rule)      # 18px
+        self.assertIn("font-size: var(--size-small)", rule)    # D62: 16px, its own row
+        self.assertIn("grid-row: 2", rule)
         self.assertIn("font-weight: 400", rule)
         warn = re.search(r"\.freshness-warn \{([^}]*)\}", css).group(1)
         self.assertIn("2px dashed var(--ink)", warn)
-        self.assertNotIn("background", warn)                    # white, not the amber needs-you fill
+        self.assertNotIn("background", warn)                    # white, not the attention border
         self.assertNotIn("masthead-title", self.build_eleven()["index.html"])
 
     def shot(self, name, html):
@@ -1165,6 +1341,98 @@ class TestHomeFit(EditionCase):
     def test_end_page_with_ten_answers_fits(self):
         self.assertIn("ask-grid", self.build_eleven()["end.html"])
         self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
+
+
+class TestPhoneFit(EditionCase):
+    """D62: charts have a fixed rendered height, so a chart-heavy screen keeps its
+    footer on the screen at both phone sizes; ten tiles show attention details.
+    Skipped when no Chrome is installed."""
+    SIZES = ((412, 714), (360, 740))
+
+    def render_to(self, name, ids, files):
+        d = Path(self.tmp.name) / name
+        d.mkdir(exist_ok=True)
+        for n, text in files.items():
+            (d / n).write_text(text)
+        return d
+
+    def bottom(self, d, page, size):
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        png = d / f"{page}-{size[0]}.png"
+        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+                        f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
+                        (d / page).as_uri()], capture_output=True, timeout=60)
+        return _content_bottom(png.read_bytes())
+
+    def test_chart_heavy_screen_fits(self):
+        card = good("fit", screens=1)
+        card["screens"] = [{"title": "This week", "blocks": [
+            {"type": "figures", "items": [
+                {"label": "Sessions", "value": "4", "delta": {"text": "+1 vs usual", "dir": "up", "tone": "good"}},
+                {"label": "Volume, kg", "value": "18.2k", "delta": {"text": "-6% vs usual", "dir": "down"}}]},
+            {"type": "bars", "title": "Change vs last week", "unit": "%", "items": [
+                {"label": "Squat", "value": 8, "text": "+8%", "tone": "good"},
+                {"label": "Bench", "value": 2.5, "text": "+2.5%"},
+                {"label": "Row", "value": -4, "text": "-4%"},
+                {"label": "Press", "value": -9.5, "text": "-9.5%", "tone": "bad"}]},
+            {"type": "spark", "label": "Resting heart rate", "text": "-6 bpm", "dir": "down",
+             "tone": "good", "usual": 240, "x_start": "12 wk ago", "x_end": "this wk",
+             "values": [75, 120, 180, 300, 460, 380, 250, 200, 140, 90, 120, 180]}]}]
+        self.edition(["fit", "other"])
+        self.file_channel("fit", card, title="Fitness")
+        self.file_channel("other", good("other"), title="Other")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+        d = self.render_to("chartfit", None, files)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.assertLessEqual(self.bottom(d, "fit-1.html", size), size[1] - 24)
+
+    def test_quotes_panel_screen_fits(self):
+        """D62: a screen that is only a five-row quotes panel fits 360 x 740 and
+        412 x 714."""
+        rows = [{"name": n, "value": v,
+                 "changes": [{"label": "day", "text": "+0.4%", "dir": "up"},
+                             {"label": "month", "text": "-2.1%", "dir": "down"}],
+                 "spark": [4, 5, 3, 6, 5, 7]}
+                for n, v in (("Northwind 100", "4,120.55"), ("Harbor Bond 10y", "3.82%"),
+                             ("Lantern Gold", "1,984"), ("Tidewater Crude", "71.40"),
+                             ("Fernlight Coin", "9,310"))]
+        card = good("mk", screens=1)
+        card["screens"] = [{"title": "Markets", "blocks": [{"type": "quotes", "items": rows}]}]
+        self.edition(["mk"])
+        self.file_channel("mk", card, title="Markets")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+        self.assertIn("(max-width: 380px)", files["theme.css"])
+        d = self.render_to("quotes", None, files)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.assertLessEqual(self.bottom(d, "mk-1.html", size), size[1] - 24)
+
+    def test_ten_tiles_with_attention_details_fit(self):
+        names = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
+                 "House and gear", "Radar", "Long reads"]
+        ids = [n.lower().replace(" and ", "-").replace(" ", "-") for n in names]
+        self.edition(ids)
+        for cid, name in zip(ids, names):
+            tile = {"fact": f"{name} fact line goes here"}
+            if name in ("Briefing", "Desk", "Fitness"):
+                tile = {"fact": f"{name} needs a look today", "detail": "2 need you", "tone": "warn"}
+            self.file_channel(cid, good(cid, tile=tile), title=name)
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+        self.assertEqual(files["index.html"].count('class="tile-detail"'), 3)   # D62: shown at 10 tiles
+        d = self.render_to("ten", ids, files)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.assertLessEqual(self.bottom(d, "index.html", size), size[1] - 24)
 
 
 class TestPublish(unittest.TestCase):

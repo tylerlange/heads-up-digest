@@ -335,8 +335,31 @@ class TestEndFeedback(AnswersCase):
         self.assertIn("ask-grid", page)
         self.assertNotIn("<script", page)
         css = (self.state / "edition/site/theme.css").read_text()
-        self.assertRegex(css, r"\.ask-grid \.ask-answer \{ min-height: var\(--target\)")
+        rule = re.search(r"\.ask-grid \.ask-answer \{([^}]*)\}", css).group(1)
+        self.assertIn("min-height: var(--target)", rule)          # D56: 56px targets
+        self.assertIn("white-space: nowrap", rule)                 # D62: never a letter per line
+        self.assertIn("overflow-wrap: normal", rule)
+        self.assertNotIn("anywhere", rule)
+        self.assertRegex(css, r"\.ask-grid > li:last-child \{ grid-column: 1 / -1; \}")
+        self.assertRegex(css, r"\.ask-status \{ display: block;")      # D62: own line
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
+
+    def test_closed_end_page_is_one_line_and_home(self):
+        """D62: a closed end-page ask is the single line "Answers closed for this
+        edition." with no question and no dead buttons; Home stays."""
+        self.setup_feedback()
+        self.assertEqual(self.build()[0], 0)
+        with self.db() as c:
+            c.execute("UPDATE answer_tokens SET expires_at = expires_at - ?",
+                      (answers.DEFAULT_TTL_HOURS * 3600 + 60,))
+        self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
+        page = self.page("end.html")
+        self.assertIn('<p class="ask-closed">Answers closed for this edition.</p>', page)
+        self.assertNotIn("Anything not worth reading today?", page)
+        self.assertNotIn("ask-answer", page)
+        self.assertNotIn("No longer open", page)
+        self.assertIn('<a class="home" href="index.html">Home</a>', page)
+        self.assertNotRegex(page, r"[0-9a-f]{32}")
 
     def test_token_row_is_keyed_by_date_pseudo_channel_and_ask(self):
         self.setup_feedback()

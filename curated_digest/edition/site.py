@@ -18,6 +18,7 @@ url is re-checked here even though card.validate already rejected a bad one,
 because the stored file is read back from disk. Nothing from a card is ever
 emitted as markup.
 """
+import hashlib
 import html
 import json
 import re
@@ -78,11 +79,19 @@ def _dir_cls(d) -> str:
     return f"dir-{d}" if d in cardmod.DIRS else ""
 
 
-def _chip(d, text, label=None) -> str:
+def _ct(tone) -> str:
+    """D62: the colour class of a chart, from the closed set only. A chart is
+    neutral (black) unless its producer states `good` or `bad`; the direction of
+    the numbers never picks a colour."""
+    return f"ct-{tone}" if tone in cardmod.CHART_TONES else "ct-neutral"
+
+
+def _chip(d, text, label=None, tone=None) -> str:
     """D53: arrow glyph plus text; the arrow carries direction without colour.
-    `d` was stated by the card's producer and is never guessed from `text`."""
+    `d` was stated by the card's producer and is never guessed from `text`.
+    D62: colour comes from `tone`, not from `d`."""
     lab = f' <span class="chip-label">{_e(label)}</span>' if label else ""
-    return (f'<span class="chip {_dir_cls(d)}"><span class="chip-arrow" aria-hidden="true">'
+    return (f'<span class="chip {_ct(tone)} {_dir_cls(d)}"><span class="chip-arrow" aria-hidden="true">'
             f'{ARROWS.get(d, "")}</span> {_e(text)}{lab}</span>')
 
 
@@ -103,9 +112,10 @@ def _trend(values) -> str:
     return "up" if values[-1] > values[0] else "down" if values[-1] < values[0] else "flat"
 
 
-def _spark_svg(values, w, h, pad, cls, label, last_label=False) -> str:
-    """D53: one polyline in a fixed viewBox, last point marked, no axes, no
-    text. Card text reaches the SVG only through `_e` in aria-label."""
+def _spark_svg(values, w, h, pad, cls, label) -> str:
+    """D53: the small sparkline of a quotes row: one polyline in a fixed viewBox,
+    last point marked, no axes, no text. Card text reaches the SVG only through
+    `_e` in aria-label. The full chart of a `spark` block is `_spark_chart`."""
     lo, hi = min(values), max(values)
     span = (hi - lo) or 1.0
     n = len(values)
@@ -116,23 +126,17 @@ def _spark_svg(values, w, h, pad, cls, label, last_label=False) -> str:
         pts.append((x, y))
     line = " ".join(f"{_n(x)},{_n(y)}" for x, y in pts)
     aria = f"{label}: from {_label_num(values[0])} to {_label_num(values[-1])}"
-    tail = ""
-    if last_label:  # the last value at the end dot, below it when near the top
-        lx, ly = pts[-1]
-        ty = ly + 20 if ly < 22 else ly - 9
-        tail = (f'<text class="spark-last" x="{_n(lx + 4)}" y="{_n(ty)}" '
-                f'text-anchor="end">{_e(_label_num(values[-1]))}</text>')
     return (f'<svg class="{cls}" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(aria)}" '
             f'focusable="false"><polyline class="spark-line" points="{line}"/>'
-            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="4.5"/>{tail}</svg>')
+            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="4.5"/></svg>')
 
 
 def _quotes(b) -> str:
     rows = []
     for i in b.items:
-        chips = "".join(_chip(c.dir, c.text, c.label) for c in i.changes)
+        chips = "".join(_chip(c.dir, c.text, c.label, c.tone) for c in i.changes)
         spark = (_spark_svg(i.spark, 120, 48, 6,
-                              f"spark q-spark {_dir_cls(_trend(i.spark))}", i.name)
+                              f"spark q-spark {_ct(i.tone)} {_dir_cls(_trend(i.spark))}", i.name)
                  if i.spark else "")
         rows.append(
             f'<li class="q{" q-nospark" if not spark else ""}">'
@@ -145,12 +149,15 @@ def _quotes(b) -> str:
     return f'<ul class="{cls}">{"".join(rows)}</ul>'
 
 
-BAR_W, BAR_H, BAR_PAD = 264, 36, 3
+BAR_W, BAR_H, BAR_PAD = 180, 36, 3
 
 
-def _bar_row(it, lo, hi, base, unit, reserve_l, reserve_r) -> str:
-    """One bar in its own SVG. The scale is shared by the block (lo, hi)."""
-    x0, x1 = reserve_l + BAR_PAD, BAR_W - reserve_r - BAR_PAD
+def _bar_row(it, lo, hi, base, unit) -> str:
+    """One bar in its own SVG, all rows on the block's shared scale (lo, hi).
+    D62: the value is a text cell beside the svg, not drawn at the bar end, so a
+    label can never collide with a bar; every bar is the same height and the
+    zero line is always drawn."""
+    x0, x1 = BAR_PAD, BAR_W - BAR_PAD
     span = (hi - lo) or 1.0
     px = lambda v: x0 + (x1 - x0) * (v - lo) / span
     zero = px(0)
@@ -161,32 +168,44 @@ def _bar_row(it, lo, hi, base, unit, reserve_l, reserve_r) -> str:
         right = left + wid
     else:
         left = right - wid
-    tone = _tone(it.tone).strip()
-    parts = []
+    tone = _bar_tone(it.tone)
     cls = f"bar-rect {tone}".strip()
     if it.value < 0:
         cls += " bar-neg"
-    parts.append(f'<rect class="{cls}" x="{_n(left)}" y="6" width="{_n(right - left)}" height="{BAR_H - 12}"/>')
+    parts = [f'<rect class="{cls}" x="{_n(left)}" y="7" width="{_n(right - left)}" height="{BAR_H - 14}"/>']
     if it.value < 0:  # hatching survives greyscale: white stripes inside the bar
         x = left + 4
         while x + 3 < right - 2:
-            parts.append(f'<rect class="bar-gap" x="{_n(x)}" y="9" width="3" height="{BAR_H - 18}"/>')
+            parts.append(f'<rect class="bar-gap" x="{_n(x)}" y="10" width="3" height="{BAR_H - 20}"/>')
             x += 8
-    if lo < 0:
-        parts.append(f'<line class="bar-zero" x1="{_n(zero)}" y1="0" x2="{_n(zero)}" y2="{BAR_H}"/>')
+    parts.append(f'<line class="bar-zero" x1="{_n(zero)}" y1="0" x2="{_n(zero)}" y2="{BAR_H}"/>')
     if base is not None:
         bx = px(base)
         parts.append(f'<line class="bar-base" x1="{_n(bx)}" y1="1" x2="{_n(bx)}" y2="{BAR_H - 1}"/>')
     shown = it.text if it.text is not None else (
         _label_num(it.value) + (f" {unit}" if unit else ""))
-    if it.value >= 0:
-        parts.append(f'<text class="bar-text" x="{_n(right + 6)}" y="{BAR_H // 2 + 6}">{_e(shown)}</text>')
-    else:
-        parts.append(f'<text class="bar-text" x="{_n(left - 6)}" y="{BAR_H // 2 + 6}" text-anchor="end">{_e(shown)}</text>')
     aria = f"{it.label}: {shown}"
     return (f'<li class="bar"><span class="bar-label">{_e(it.label)}</span>'
-            f'<svg class="bar-svg" viewBox="0 0 {BAR_W} {BAR_H}" role="img" '
-            f'aria-label="{_e(aria)}" focusable="false">{"".join(parts)}</svg></li>')
+            f'<svg class="bar-svg" viewBox="0 0 {BAR_W} {BAR_H}" preserveAspectRatio="none" '
+            f'role="img" aria-label="{_e(aria)}" focusable="false">{"".join(parts)}</svg>'
+            f'<span class="bar-value" aria-hidden="true">{_e(shown)}</span></li>')
+
+
+def _bar_tone(tone) -> str:
+    """A class for a bar's tone, from the closed set only (D62 adds neutral)."""
+    return f"tone-{tone}" if tone in cardmod.BAR_TONES else ""
+
+
+def _bar_axis(lo, hi) -> str:
+    """D62: a closing row that names the zero line, so the reader can tell what
+    the bars are measured from. No viewBox: the "0" sits at a percentage of the
+    width, so it stays aligned with the stretched bars and is never stretched."""
+    span = (hi - lo) or 1.0
+    zero = 100 * (BAR_PAD + (BAR_W - 2 * BAR_PAD) * (0 - lo) / span) / BAR_W
+    return ('<li class="bar bar-axis" aria-hidden="true"><span class="bar-label"></span>'
+            '<svg class="bar-axis-svg" height="22" focusable="false">'
+            f'<text class="bar-axis-text" x="{_n(zero)}%" y="17" text-anchor="middle">0</text></svg>'
+            '<span class="bar-value"></span></li>')
 
 
 def _bars(b) -> str:
@@ -194,31 +213,110 @@ def _bars(b) -> str:
     if b.baseline is not None:
         vals.append(b.baseline)
     lo, hi = min(0, min(vals)), max(0, max(vals))
-    def shown(it):
-        return it.text if it.text is not None else (
-            _label_num(it.value) + (f" {b.unit}" if b.unit else ""))
-    est = lambda it: min(110, 9.5 * len(shown(it)) + 10)
-    reserve_r = max((est(i) for i in b.items if i.value >= 0), default=0)
-    reserve_l = max((est(i) for i in b.items if i.value < 0), default=0)
     head = ""
     if b.title or b.unit:
-        unit = f' <span class="chart-unit">{_e(b.unit)}</span>' if b.unit else ""
-        head = f'<p class="chart-title">{_e(b.title or "")}{unit}</p>'
-    rows = "".join(_bar_row(i, lo, hi, b.baseline, b.unit, reserve_l, reserve_r)
-                   for i in b.items)
-    return f'<div class="b-bars">{head}<ul class="bar-list">{rows}</ul></div>'
+        if b.title:
+            unit = f' <span class="chart-unit">({_e(b.unit)})</span>' if b.unit else ""
+            text = f'{_e(b.title)}{unit}'
+        else:
+            text = f'<span class="chart-unit">In {_e(b.unit)}</span>'
+        head = f'<p class="chart-title">{text}</p>'
+    rows = "".join(_bar_row(i, lo, hi, b.baseline, b.unit) for i in b.items)
+    return (f'<div class="b-bars">{head}<ul class="bar-list">{rows}'
+            f'{_bar_axis(lo, hi)}</ul></div>')
+
+
+# D62: the spark chart's height is the theme's to choose, not the width's. Three
+# SVGs sit side by side in a grid: a left strip with the axis labels, the plot
+# (stretched across the width and the height with preserveAspectRatio="none",
+# every stroke non-scaling) and a right strip with the last value. Text lives only
+# in the strips, an overlay with no viewBox and an x-label row, never in the
+# stretched plot, and every vertical position of it is a percentage of the chart
+# height (plus a 5px offset to the baseline), so the chart can grow to fill
+# spare screen height and the labels stay on their marks.
+SPARK_VW, SPARK_VH = 300, 100   # the plot's own units; stretched to the grid cell
+SPARK_TOP, SPARK_BOTTOM = 8, 92
+SPARK_XROW = 22                 # px, the row of start and end labels when given
+
+
+def _spark_chart(b) -> str:
+    """D62: the `spark` block's chart. A left axis with the low and high of the
+    scale labelled at its two ends, a baseline, the line with its last point
+    marked and labelled, an optional dashed `usual` reference line labelled
+    "usual <value>" at its right end, and optional `x_start` / `x_end` labels under
+    the ends. Every stroke is 2px or more and black or the tone colour; meaning
+    rests on position and text, not colour. Numbers are formatted here; card text
+    reaches the SVG only as escaped text."""
+    vals = list(b.values)
+    scale = vals + ([b.usual] if b.usual is not None else [])
+    lo, hi = min(scale), max(scale)
+    span = (hi - lo) or 1.0
+    top, bottom = SPARK_TOP, SPARK_BOTTOM
+    lo_t, hi_t, last_t = _label_num(lo), _label_num(hi), _label_num(vals[-1])
+    y = lambda v: (top + bottom) / 2 if hi == lo else top + (bottom - top) * (1 - (v - lo) / span)
+    n = len(vals)
+    pts = [(4 + (SPARK_VW - 8) * i / (n - 1), y(v)) for i, v in enumerate(vals)]
+    line = " ".join(f"{_n(px)},{_n(py)}" for px, py in pts)
+    lx, ly = pts[-1]
+    # left strip: tick marks and the scale's ends (percent y, 5px down to the baseline)
+    lw = 10 * max(len(lo_t), len(hi_t)) + 14
+    left = []
+    if hi == lo:   # a flat series has one level: one label, on the line
+        left.append(f'<text class="spark-tick" x="{lw - 8}" y="50%" dy="5" text-anchor="end">{_e(hi_t)}</text>')
+    else:
+        for yy, t in ((top, hi_t), (bottom, lo_t)):
+            left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{yy}%" x2="{lw}" y2="{yy}%"/>')
+            left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy}%" dy="5" text-anchor="end">{_e(t)}</text>')
+    plot = [f'<line class="spark-axis" x1="1" y1="{top}" x2="1" y2="{bottom}"/>',
+            f'<line class="spark-axis" x1="0" y1="{bottom}" x2="{SPARK_VW}" y2="{bottom}"/>']
+    over = ""
+    if b.usual is not None:
+        uy = y(b.usual)
+        plot.append(f'<line class="spark-usual" x1="0" y1="{_n(uy)}" x2="{SPARK_VW}" y2="{_n(uy)}"/>')
+        # Pinned at the right end of the line, on the side the series is farther
+        # from there (the last third of the points): above if it runs below the
+        # line, below if it runs above it.
+        tail = pts[-max(2, n // 3):]
+        below = sum(py for _, py in tail) / len(tail) > uy
+        above = below if not (uy < 14 or uy > 86) else uy > 86
+        dy = -6 if above else 19
+        over = ('<svg class="spark-over" aria-hidden="true" focusable="false">'
+                f'<text class="spark-note" x="100%" y="{_n(uy)}%" dy="{dy}" text-anchor="end">'
+                f'usual {_e(_label_num(b.usual))}</text></svg>')
+    plot.append(f'<polyline class="spark-line" points="{line}"/>')
+    # a zero-length line with a round cap is a dot that no stretching can squash
+    plot.append(f'<line class="spark-dot" x1="{_n(lx)}" y1="{_n(ly)}" x2="{_n(lx)}" y2="{_n(ly)}"/>')
+    rw = 10 * len(last_t) + 16
+    right = f'<text class="spark-last" x="6" y="{_n(ly)}%" dy="5">{_e(last_t)}</text>'
+    xrow = ""
+    if b.x_start or b.x_end:
+        xs = f'<text class="spark-x" x="0" y="17">{_e(b.x_start)}</text>' if b.x_start else ""
+        xe = (f'<text class="spark-x" x="100%" y="17" text-anchor="end">{_e(b.x_end)}</text>'
+              if b.x_end else "")
+        xrow = (f'<svg class="spark-xrow" height="{SPARK_XROW}" aria-hidden="true" '
+                f'focusable="false">{xs}{xe}</svg>')
+    aria = (f"{b.label}: from {_label_num(vals[0])} to {_label_num(vals[-1])}, "
+            f"low {lo_t}, high {hi_t}"
+            + (f", usual {_label_num(b.usual)}" if b.usual is not None else "")
+            + (f", {b.x_start} to {b.x_end}" if b.x_start and b.x_end else ""))
+    cls = f"spark spark-big {_ct(b.tone)} {_dir_cls(b.dir or _trend(vals))}"
+    svg = lambda cls_, inner, extra="": (f'<svg class="{cls_}"{extra} aria-hidden="true" '
+                                         f'focusable="false">{inner}</svg>')
+    return (f'<div class="{cls}" role="img" aria-label="{_e(aria)}">'
+            + svg("spark-strip spark-left", "".join(left), f' width="{lw}"')
+            + svg("spark-plot", "".join(plot),
+                  f' viewBox="0 0 {SPARK_VW} {SPARK_VH}" preserveAspectRatio="none"')
+            + over
+            + svg("spark-strip spark-right", right, f' width="{rw}"')
+            + xrow + '</div>')
 
 
 def _spark_block(b) -> str:
-    d = _dir_cls(b.dir or _trend(b.values))
-    chip = _chip(b.dir, b.text) if b.dir and b.text else (
-        f'<span class="chip">{_e(b.text)}</span>' if b.text else "")
-    svg = _spark_svg(b.values, 360, 68, 8, f"spark spark-big {d}".strip(), b.label,
-                    last_label=True)
+    chip = _chip(b.dir, b.text, tone=b.tone) if b.dir and b.text else (
+        f'<span class="chip {_ct(b.tone)}">{_e(b.text)}</span>' if b.text else "")
     return (f'<figure class="b-spark"><figcaption class="spark-head">'
-            f'<span class="spark-label">{_e(b.label)}</span>{chip}</figcaption>{svg}'
-            f'<p class="spark-range"><span>Low {_e(_label_num(min(b.values)))}</span>'
-            f'<span>High {_e(_label_num(max(b.values)))}</span></p></figure>')
+            f'<span class="spark-label">{_e(b.label)}</span>{chip}</figcaption>'
+            f'{_spark_chart(b)}</figure>')
 
 
 def _ask(b, base, state, grid=False) -> str:
@@ -229,6 +327,9 @@ def _ask(b, base, state, grid=False) -> str:
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
+    if grid and base and not live and answered is None:
+        # D62: a closed end-page ask is one line, not a question with dead buttons.
+        return '<p class="ask-closed">Answers closed for this edition.</p>'
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
@@ -335,7 +436,7 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
             f'<div class="fig{_tone(i.tone)}">'
             f'<dt class="fig-label">{_e(i.label)}</dt>'
             f'<dd class="fig-value">{_e(i.value)}</dd>'
-            + (f'<dd class="fig-delta">{_chip(i.delta.dir, i.delta.text)}</dd>' if i.delta else "")
+            + (f'<dd class="fig-delta">{_chip(i.delta.dir, i.delta.text, tone=i.delta.tone)}</dd>' if i.delta else "")
             + (f'<dd class="fig-context">{_e(i.context)}</dd>' if i.context else "")
             + "</div>" for i in b.items)
         return f'<dl class="b-figures">{rows}</dl>'
@@ -538,6 +639,17 @@ def _tile(e, cards) -> str:
 GENERIC_TITLE_WORDS = ("today",)
 
 
+def _doc_title(*parts) -> str:
+    """D62: the tab title, "Screen - Channel - Edition", with a segment dropped
+    when it repeats the one before it (a screen named like its channel would read
+    "Desk - Desk - Morning edition"). Comparison ignores case and edge space."""
+    kept = []
+    for p in parts:
+        if not kept or p.strip().casefold() != kept[-1].strip().casefold():
+            kept.append(p)
+    return " - ".join(kept)
+
+
 def _screen_parts(channel_title, screen):
     """D52: one title, and the header band already names the channel. Returns
     (h1 text, blocks). The screen title is dropped when it is the
@@ -569,6 +681,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         css = (theme_dir / "theme.css").read_text("utf-8")
     except OSError as e:
         raise ThemeError(f"theme {theme_dir}: {e}") from e
+    # D62: the stylesheet URL carries its content hash, so a reader that cached an
+    # older theme.css never pairs new pages with old styles (seen on a phone).
+    css_href = "theme.css?v=" + hashlib.sha256(css.encode("utf-8")).hexdigest()[:10]
     manifest, cards = _load(edition_dir)
     chans = manifest["channels"]
     stored_channels = manifest.pop("_stored_channels")
@@ -591,7 +706,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         built=_e(_built(manifest.get("built_at"))), status=status,
         freshness=fresh_html,
         tiles="".join(_tile(e, cards) for e in chans),
-        tiles_class=f"tiles-n-{len(chans)}", css="theme.css")
+        tiles_class=f"tiles-n-{len(chans)}", css=css_href)
 
     live = [e for e in chans if e["id"] in cards]
     for ci, e in enumerate(live):
@@ -641,10 +756,11 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
                 channel=_e(e["title"]), screen=_e(screen.title), heading=heading,
+                doc_title=_e(_doc_title(screen.title, e["title"], manifest["title"])),
                 accent=_e("accent-" + _accent(e)), notice=notice,
                 blocks=body(blocks),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
-                position=f"{n} / {total}", css="theme.css")
+                position=f"{n} / {total}", css=css_href)
 
     feedback = ""
     if end_feedback and answers_base:
@@ -658,5 +774,5 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                               feedback=feedback,
                               end_class=" end-feedback" if feedback else "",
                               home='<a class="home" href="index.html">Home</a>',
-                              css="theme.css")
+                              css=css_href)
     return files
