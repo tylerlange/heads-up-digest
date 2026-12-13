@@ -4,6 +4,7 @@ The things worth pinning: a card is untrusted (R31) and nothing from one can
 reach a page as markup (R29); a broken channel is visible, never quiet (R36);
 rendering runs no writer (R3); a bad site_dir cannot be wiped (publish)."""
 import contextlib
+import html
 import io
 import json
 import os
@@ -670,8 +671,8 @@ class TestConfig(EditionCase):
         self.assertEqual([c.lead for c in cfg.channels], [True, False])
         build.build("2026-01-02")
         idx = self.site_files("2026-01-02")["index.html"]
-        self.assertIn('class="tile tile-blue tile-lead"', idx)
-        self.assertIn('class="tile tile-teal"', idx)
+        self.assertIn('<a class="lead tile-blue" href="a-1.html">', idx)   # D64
+        self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
         self.assertIn('<main class="tiles tiles-n-2">', idx)
         self.file_channel("a", lead="yes")
         cfg, errors = channels.load()
@@ -684,8 +685,8 @@ class TestConfig(EditionCase):
         self.file_channel("b")
         build.build("2026-01-02")
         files = self.site_files("2026-01-02")
-        self.assertIn('class="tile tile-purple"', files["index.html"])
-        self.assertIn('class="tile tile-teal"', files["index.html"])
+        self.assertIn('class="row tile-purple"', files["index.html"])
+        self.assertIn('class="row tile-teal"', files["index.html"])
         self.assertIn("<body class=\"page-screen accent-purple\">", files["a-1.html"])
         self.assertEqual(site._accent({"accent": "accent-3"}), "green")
         self.assertEqual(site._accent({"accent": 'x" onclick="y'}), "blue")
@@ -909,7 +910,7 @@ class TestSite(EditionCase):
         self.assertIn("Built Fri 05:30 \u00b7 2 of 2 cards OK", idx)
         self.assertIn("2026-01-02", idx)
         self.assertLess(idx.index("a-1.html"), idx.index("b-1.html"))
-        self.assertRegex(idx, r'<a class="tile tile-blue" href="a-1.html">')
+        self.assertRegex(idx, r'<a class="row tile-blue" href="a-1.html">')
         self.assertIn('name="viewport"', idx)
         self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
                                       "end.html", "theme.css", "manifest.webmanifest",
@@ -936,7 +937,7 @@ class TestSite(EditionCase):
         self.assertIn('<p class="screen-page">2 / 2</p>', files["a-2.html"])
         # Walk home -> end following only Next links.
         seen = []
-        here = re.search(r'<a class="tile [^"]*" href="([^"]+)"', files["index.html"]).group(1)
+        here = re.search(r'<a class="row [^"]*" href="([^"]+)"', files["index.html"]).group(1)
         while here != "end.html":
             seen.append(here)
             here = nav[here][1]
@@ -1135,7 +1136,7 @@ class TestSite(EditionCase):
                                           {"text": "y", "tone": "good"}]}
         self.assertNotIn("tone-", self._page(same))
 
-    def test_info_tile_has_no_fill_class_or_glyph_and_warn_keeps_marker(self):
+    def test_info_row_has_no_stamp_and_warn_keeps_one(self):
         self.edition(["a", "b", "c"])
         for cid, tone in (("a", "info"), ("b", "warn"), ("c", None)):
             d = good(cid, screens=1)
@@ -1146,13 +1147,15 @@ class TestSite(EditionCase):
         files = self.site_files("2026-01-02")
         idx = files["index.html"]
         self.assertNotIn("tone-info", idx)
-        # Detail lines only on attention tiles: 1 warn tile of 3.
-        self.assertEqual(idx.count('class="tile-detail"'), 1)
+        # D64: the index shows name and fact only; the detail line is the lead's.
+        self.assertNotIn("tile-detail", idx)
+        self.assertNotIn("more", idx)
         self.assertEqual(idx.count("tone-warn"), 1)
-        self.assertRegex(idx, r'<a class="tile tile-blue" href="a-1.html">')
+        self.assertRegex(idx, r'<a class="row tile-blue" href="a-1.html">')
+        self.assertIn('<a class="row tile-teal tone-warn" href="b-1.html">', idx)
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         self.assertNotIn('content: "i"', css)
-        self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
+        self.assertIn('.tone-warn .row-name::before, .lead.tone-warn .lead-tag::before { content: "!"; }', css)
 
     def test_stylesheet_url_carries_content_hash(self):
         """D62: every page links theme.css?v=<hash of the css>, so a cached older
@@ -1165,22 +1168,20 @@ class TestSite(EditionCase):
                 self.assertIn(f'href="theme.css?v={v}"', page, name)
                 self.assertNotIn('href="theme.css"', page, name)
 
-    def test_attention_is_a_border_not_a_fill(self):
-        """D62: no tile fill for attention; a 3px black border on the white body,
-        and the title keeps its accent strip."""
+    def test_attention_is_a_stamp_not_a_fill_or_a_border(self):
+        """D64: attention is a white stamp with black ink beside the name, and
+        nothing else: no block or row fill, no thick black border."""
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         for tone in ("good", "warn", "bad"):
             self.assertNotIn(f"--tone-{tone}", css)
-            for m in re.finditer(r"([^}]*\.tile\.tone-%s[^{}]*)\{([^}]*)\}" % tone, css):
-                if "::before" not in m.group(1):   # the marker stamp is a white chip, not a tile fill
+            for m in re.finditer(r"([^}]*tone-%s[^{}]*)\{([^}]*)\}" % tone, css):
+                if "::before" not in m.group(1) and re.search(r"\.(row|lead)\b", m.group(1)):
                     self.assertNotIn("background", m.group(2))
-        stamp = re.search(r"\.tile\.tone-warn \.tile-title::before, \.tile\.tone-bad \.tile-title::before \{([^}]*)\}", css).group(1)
-        for want in ("background: var(--paper)", "color: var(--ink)", "padding: 0 6px", "font-weight: 900"):
+                    self.assertNotIn("border", m.group(2))
+        stamp = re.search(r"\.tone-good \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
+        for want in ("background: var(--paper)", "color: var(--ink)", "padding: 0 5px", "font-weight: 900"):
             self.assertIn(want, stamp)
-        self.assertRegex(css, r"\.tile\.tone-good, \.tile\.tone-warn, \.tile\.tone-bad \{ border: var\(--attention-border\)")
-        self.assertIn("--attention-border: 3px solid var(--ink)", css)
-        # the title strip override is for the dashed unavailable tile only
-        self.assertNotRegex(css, r"\.tile\.tone-(good|warn|bad) \.tile-title \{[^}]*background: none")
+        self.assertNotIn("--attention-border", css)
 
     def fresh(self, day="2026-01-02"):
         """The freshness line of the stored edition, as the page shows it."""
@@ -1248,8 +1249,8 @@ class TestSite(EditionCase):
         self.file_channel("b")
         build.build("2026-01-02")
         idx = self.site_files("2026-01-02")["index.html"]
-        self.assertNotIn("tile-lead", idx)
-        self.assertIn('href="b-1.html"', idx)
+        self.assertNotIn('class="lead', idx)   # D64: no lead block, the index lists the rest
+        self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
         self.assertIn("tiles-n-1", idx)
 
     def test_all_channels_sitting_out_still_renders(self):
@@ -1261,7 +1262,8 @@ class TestSite(EditionCase):
         self.assertEqual(set(files), {"index.html", "end.html", "theme.css",
                                       "manifest.webmanifest", "icon.svg"})
         idx = files["index.html"]
-        self.assertNotIn('class="tile ', idx)
+        self.assertNotIn('class="row', idx)
+        self.assertNotIn('class="lead', idx)
         self.assertIn("tiles-n-0", idx)
         self.assertIn("Built Fri 05:30", idx)
         self.assertNotIn("0 of 0", idx)
@@ -1565,14 +1567,12 @@ class TestHomeFit(EditionCase):
                            answers_base="/m/a", end_feedback=True,
                            token_for=lambda day, cid, ask: ("open", "a" * 32))
 
-    def test_eleven_tiles_get_the_dense_layout(self):
+    def test_eleven_channels_get_one_line_index_facts(self):
         files = self.build_eleven()
         self.assertIn('class="tiles tiles-n-11"', files["index.html"])
         css = files["theme.css"]
-        for sel in (".tiles-n-11 .tile-title", ".tiles-n-11 .tile-fact", ".tiles-n-11 .tile-detail"):
-            self.assertIn(sel, css)
-        self.assertIn(".page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }", css)
-        self.assertIn("font-size: 18px; line-height: 1.15; white-space: nowrap", css)
+        self.assertIn(".tiles-n-11 .row-fact", css)
+        self.assertIn("white-space: nowrap; text-overflow: ellipsis", css)
 
     def test_freshness_style_rules(self):
         css = self.build_eleven()["theme.css"]
@@ -1599,10 +1599,6 @@ class TestHomeFit(EditionCase):
                         "--window-size=412,714", f"--screenshot={png}",
                         (d / html).as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
-
-    def test_home_with_eleven_tiles_fits_without_scrolling(self):
-        # 714 less the 24px clear space at the foot.
-        self.assertLessEqual(self.shot("home11", "index.html"), 714 - 24)
 
     def test_end_page_with_ten_answers_fits(self):
         self.assertIn("ask-grid", self.build_eleven()["end.html"])
@@ -1681,24 +1677,260 @@ class TestPhoneFit(EditionCase):
             with self.subTest(size=size):
                 self.assertLessEqual(self.bottom(d, "mk-1.html", size), size[1] - 24)
 
-    def test_ten_tiles_with_attention_details_fit(self):
-        names = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
-                 "House and gear", "Radar", "Long reads"]
+
+class TestFrontPage(EditionCase):
+    """D64: the home page is a lead block plus an index of the other channels."""
+
+    def words(self, n, cid="a", per_screen=200):
+        """A card of about n words over several screens (a screen is capped at 1400 characters)."""
+        d = good(cid, screens=0)
+        left, i = n, 0
+        while left > 0:
+            i += 1
+            k = min(per_screen, left)
+            d["screens"].append({"title": f"S{i}", "blocks": [{"type": "text", "text": " ".join(["word"] * k)}]})
+            left -= k
+        return d
+
+    def front(self, specs, now=None):
+        """specs: (id, card dict, extra channel keys). Returns the site files."""
+        self.edition([cid for cid, _, _ in specs])
+        for cid, card_, extra in specs:
+            self.file_channel(cid, card_, title=cid.title(), **extra)
+        build.build("2026-01-02", now=now or datetime(2026, 1, 2, 5, 30))
+        return self.site_files("2026-01-02")
+
+    def test_read_minutes_from_words_rounded_up_min_one(self):
+        def stub(n, detail=None):
+            body = cardmod_text(" ".join(["word"] * n))
+            return card.Card("a", "2026-01-01T06:00:00Z", card.Tile("f", detail),
+                             (card.Screen("", (body,)),))
+        cardmod_text = card.Text
+        for n, want in ((0, 1), (1, 1), (230, 1), (231, 2), (460, 2), (461, 3)):
+            self.assertEqual(site.read_minutes(stub(n)), want, n)
+        # structural fields (type, url, tone, dir) are not words; every text field is
+        c = check(one({"type": "list", "items": [{"text": "one two", "url": "https://example.com/a",
+                                                  "tone": "warn"}]},
+                      {"type": "figures", "items": [{"label": "L abel", "value": "3", "context": "x y"}]},
+                      title="Screen title"))
+        self.assertEqual(site._words(c.screens), 2 + 2 + 1 + 2 + 2)
+        self.assertEqual(site._words(None), 0)
+
+    def test_declared_read_time_wins(self):
+        c = card.Card("a", "2026-01-01T06:00:00Z", card.Tile("f", "16 min read"),
+                      (card.Screen("", (card.Text("a b c"),)),))
+        self.assertEqual(site.read_minutes(c), 16)
+        c2 = card.Card("a", "2026-01-01T06:00:00Z", card.Tile("f", "2 picks"),
+                       (card.Screen("", (card.Text("a b c"),)),))
+        self.assertEqual(site.read_minutes(c2), 1)
+
+    def test_lead_block_and_index_rows(self):
+        warn = good("b", screens=1)
+        warn["tile"] = {"fact": "One call to make", "detail": "Keep the import?", "tone": "warn"}
+        lead = self.words(600, "a")
+        lead["tile"] = {"fact": "Judge pauses Prop 134", "detail": "Five families sued", "tone": "warn"}
+        long_ = self.words(10, "c")
+        long_["tile"]["detail"] = "16 min read"
+        idx = self.front([("a", lead, {"lead": True}), ("b", warn, {}), ("c", long_, {})])["index.html"]
+        self.assertIn('<a class="lead tile-blue tone-warn" href="a-1.html">'
+                      '<span class="lead-tag">A · 3 min</span>'
+                      '<span class="lead-fact">Judge pauses Prop 134</span>'
+                      '<span class="lead-detail">Five families sued</span></a>', idx)
+        self.assertEqual(idx.count('class="lead '), 1)
+        self.assertLess(idx.index("lead-tag"), idx.index('class="index"'))
+        # The lead is not repeated in the index; the others keep edition order.
+        index = idx[idx.index('class="index"'):]
+        self.assertNotIn("a-1.html", index)
+        self.assertLess(index.index("b-1.html"), index.index("c-1.html"))
+        self.assertIn('<span class="row-name">B</span><span class="row-fact">One call to make</span>', index)
+        self.assertIn('<span class="row-min">1 m</span>', index)
+        self.assertIn('<span class="row-min">16 m</span>', index)     # declared
+        self.assertIn("row tile-teal tone-warn", index)
+        self.assertNotIn("Keep the import?", index)                 # detail is the lead's
+        self.assertEqual(index.count('class="row-bar"'), 2)
+
+    def test_no_lead_flag_means_no_lead_block(self):
+        idx = self.front([("a", good("a"), {}), ("b", good("b"), {})])["index.html"]
+        self.assertNotIn('class="lead', idx)
+        self.assertEqual(idx.count('<a class="row '), 2)
+
+    def test_unavailable_lead_has_no_block_and_stays_in_the_index(self):
+        self.edition(["a", "b"])
+        self.channel("a", {"type": "file", "path": "missing.json"}, lead=True)
+        self.file_channel("b")
+        build.build("2026-01-02")
+        idx = self.site_files("2026-01-02")["index.html"]
+        self.assertNotIn('class="lead', idx)
+        self.assertIn('<div class="row tile-blue row-unavailable">', idx)
+        self.assertIn('<span class="row-note">Unavailable</span>', idx)
+        self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
+        self.assertNotIn("a-1.html", idx)
+
+    def test_stale_channel_keeps_its_note_in_the_row_and_the_lead(self):
+        self.edition(["a", "b"])
+        pa = self.file_channel("a", lead=True)
+        pb = self.file_channel("b")
+        build.build("2026-01-01")
+        pa.unlink()
+        pb.unlink()
+        build.build("2026-01-02")
+        idx = self.site_files("2026-01-02")["index.html"]
+        self.assertIn('<span class="lead-note">Not updated since 2026-01-01</span>', idx)
+        self.assertIn('<span class="row-note">Not updated since 2026-01-01</span>', idx)
+
+    def test_attention_is_a_stamp_class_and_info_is_not(self):
+        cards = []
+        for cid, tone in (("a", "good"), ("b", "bad"), ("c", "info"), ("d", None)):
+            d = good(cid, screens=1)
+            if tone:
+                d["tile"]["tone"] = tone
+            cards.append((cid, d, {}))
+        idx = self.front(cards)["index.html"]
+        self.assertIn("row tile-blue tone-good", idx)
+        self.assertIn("row tile-teal tone-bad", idx)
+        self.assertEqual(idx.count("tone-"), 2)
+        css = self.site_files("2026-01-02")["theme.css"]
+        self.assertIn('.tone-bad .row-name::before, .lead.tone-bad .lead-tag::before { content: "\\00d7"; }', css)
+        self.assertIn('.tone-good .row-name::before, .lead.tone-good .lead-tag::before { content: "+"; }', css)
+
+    def test_card_text_is_escaped_on_the_front_page(self):
+        d = good("a")
+        d["tile"] = {"fact": EVIL, "detail": EVIL}
+        e = good("b")
+        e["tile"] = {"fact": EVIL}
+        idx = self.front([("a", d, {"lead": True}), ("b", e, {})])["index.html"]
+        self.assertNotIn("<script>", idx)
+        self.assertEqual(idx.count("&lt;script&gt;"), 3)
+
+    def test_css_rules_for_the_front_page(self):
+        css = re.sub(r"/\*.*?\*/", "", self.front([("a", good("a"), {"lead": True})])["theme.css"], flags=re.S)
+        rule = lambda sel: re.search(r"(?m)^%s \{([^}]*)\}" % re.escape(sel), css).group(1)
+        self.assertIn("border: 3px solid var(--accent)", rule(".lead"))
+        self.assertIn("font-size: 26px", rule(".lead-fact"))
+        self.assertIn("font-weight: 700", rule(".lead-fact"))
+        self.assertIn("font-size: 17px", rule(".lead-detail"))
+        row = rule(".row")
+        self.assertIn("grid-template-columns: 8px minmax(0, 1fr) auto", row)
+        self.assertIn("min-height: var(--target)", row)
+        self.assertIn("border-top: var(--rule)", rule(".row + .row"))
+        self.assertIn("background: var(--accent)", rule(".row-bar"))
+        self.assertIn("font-weight: 600", rule(".row-fact"))
+        self.assertIn("white-space: nowrap", rule(".row-min"))
+        self.assertIn("--target: 56px", css)
+        self.assertNotIn(".tile {", css)
+
+
+# A script appended to a copy of the home page inside a framed page of an exact
+# width (headless Chrome will not open a window under 500px): it measures the
+# page and posts the result to the harness, which writes it to the DOM.
+_MEASURE_JS = """<script>
+(function(){
+var d=document, de=d.documentElement, W=de.clientWidth, over=[], rows=[], bottom=0;
+d.querySelectorAll("body *").forEach(function(el){
+  var b=el.getBoundingClientRect();
+  if(b.width>0 && (b.right>W+0.5 || b.left<-0.5)) over.push(el.className||el.tagName);
+});
+d.querySelectorAll(".row").forEach(function(el){
+  var q=function(s){var x=el.querySelector(s);return x?x.getBoundingClientRect():null};
+  var m=q(".row-min"), n=q(".row-name"), f=q(".row-fact");
+  rows.push({h:el.getBoundingClientRect().height, min:m&&m.height, minw:m&&m.width,
+             name:n&&n.height, fact:f&&f.height});
+});
+var ix=d.querySelector(".index"); if(ix) bottom=ix.getBoundingClientRect().bottom;
+var lead=d.querySelector(".lead"), tag=d.querySelector(".lead-tag"), lf=d.querySelector(".lead-fact");
+parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, over:over, rows:rows, bottom:bottom,
+  lead:lead&&lead.getBoundingClientRect().height, tag:tag&&tag.getBoundingClientRect().height,
+  leadfact:lf&&lf.getBoundingClientRect().height}),"*");
+})();
+</script>"""
+
+
+class TestFrontFit(EditionCase):
+    """D64: the front page fits 360, 412 and 480 px wide: nothing wider than the
+    screen, no label wrapped letter by letter, rows 56px or more, and nine
+    channels need no scrolling at 412 x 714. Skipped when no Chrome is installed."""
+    NAMES = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
+             "House and gear", "Long reads", "Night", "Radar"]
+    WIDTHS = ((360, 740), (412, 714), (480, 800))
+
+    def build(self, count):
+        names = self.NAMES[:count]
         ids = [n.lower().replace(" and ", "-").replace(" ", "-") for n in names]
         self.edition(ids)
         for cid, name in zip(ids, names):
-            tile = {"fact": f"{name} fact line goes here"}
-            if name in ("Briefing", "Desk", "Fitness"):
-                tile = {"fact": f"{name} needs a look today", "detail": "2 need you", "tone": "warn"}
-            self.file_channel(cid, good(cid, tile=tile), title=name)
+            tile = {"fact": f"{name} fact line goes here for the day, a long one"}
+            if name == "Briefing":
+                tile = {"fact": "Judge pauses Prop 134 over a long question", "detail": "Five families sued the state",
+                        "tone": "warn"}
+            elif name in ("Desk", "Fitness"):
+                tile["tone"] = "warn"
+            elif name == "Night":
+                tile["tone"] = "good"
+            card_ = good(cid, tile=tile, screens=1)
+            if name == "Long reads":
+                card_["tile"]["detail"] = "16 min read"
+            self.file_channel(cid, card_, title=name, **({"lead": True} if name == "Briefing" else {}))
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
         cfg, _ = channels.load()
-        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
-        self.assertEqual(files["index.html"].count('class="tile-detail"'), 3)   # D62: shown at 10 tiles
-        d = self.render_to("ten", ids, files)
-        for size in self.SIZES:
+        return site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+
+    def measure(self, files, size):
+        import subprocess
+        import urllib.parse
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        d = Path(self.tmp.name) / f"front-{size[0]}"
+        d.mkdir(exist_ok=True)
+        for n, text in files.items():
+            (d / n).write_text(text)
+        (d / "probe.html").write_text(files["index.html"].replace("</body>", _MEASURE_JS + "</body>"))
+        (d / "harness.html").write_text(
+            f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
+            'style="border:0"></iframe><script>addEventListener("message",function(e){'
+            'document.body.setAttribute("data-m",e.data)})</script></body></html>')
+        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+                              "--window-size=600,900", "--virtual-time-budget=3000",
+                              (d / "harness.html").as_uri()],
+                             capture_output=True, text=True, timeout=90).stdout
+        m = re.search(r'data-m="([^"]*)"', out)
+        self.assertIsNotNone(m, "the page did not report its measurements")
+        return json.loads(html.unescape(m.group(1)))
+
+    def check_layout(self, files, size, rows):
+        r = self.measure(files, size)
+        self.assertEqual(r["iw"], size[0])
+        self.assertLessEqual(r["sw"], size[0], "horizontal overflow")
+        self.assertEqual(r["over"], [], "elements past the screen edge")
+        self.assertEqual(len(r["rows"]), rows)
+        for row in r["rows"]:
+            self.assertGreaterEqual(row["h"], 56)
+            self.assertLessEqual(row["min"], 24, "minutes wrapped")        # one 16px line
+            self.assertGreaterEqual(row["minw"], 24)   # "1 m" in full
+            self.assertLessEqual(row["name"], 24, "channel name wrapped")
+            self.assertLessEqual(row["fact"], 45, "fact over two lines")   # 2 x 17px x 1.2
+        self.assertLessEqual(r["tag"], 24, "lead tag wrapped")
+        self.assertLessEqual(r["leadfact"], 3 * 26 * 1.12 + 2, "lead headline over three lines")
+        return r
+
+    def test_nine_channels_fit_every_width_without_scrolling(self):
+        files = self.build(9)
+        for size in self.WIDTHS:
             with self.subTest(size=size):
-                self.assertLessEqual(self.bottom(d, "index.html", size), size[1] - 24)
+                r = self.check_layout(files, size, 8)
+                self.assertLessEqual(r["bottom"], size[1] - 24)
+
+    def test_eleven_channels_do_not_overflow_sideways(self):
+        files = self.build(11)
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                self.check_layout(files, size, 10)
+
+    def test_a_lone_channel_without_a_lead_fits(self):
+        files = self.build(2)
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                self.check_layout(files, size, 1)
 
 
 class TestPublish(unittest.TestCase):

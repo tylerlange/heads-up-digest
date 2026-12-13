@@ -1400,3 +1400,60 @@ Not covered: the `model` writer cannot sit out (it returns only `tile` and
 a quiet channel's absence mentioned somewhere (D7 and R26 say no heartbeat, so this
 decision adds none).
 *2026-12-12*
+
+### D64. Edition home is a front page: a lead block and an index
+The tile grid (D52, D53, D56, D62) gave every channel a block of the same weight.
+At nine to eleven channels that meant compaction rules that shrank type and dropped
+detail lines, and the day's one headline sat among its equals. The owner picked a
+newspaper front page from five mock-ups: one story up top, everything else as a
+list.
+
+- **Lead block.** The channel with `lead: true` (D53) whose card exists renders as
+  one bordered block in its accent colour: a small uppercase tag "Channel · N min"
+  (with the attention stamp when its tile has attention), the tile fact as a 26px
+  bold headline (up to three lines), the tile detail as one 17px line. The whole block is one
+  link to the channel's first page. The first lead wins if several are flagged; the
+  rest are ordinary rows.
+- **Index.** Every other channel on the edition, in edition order, is one row: an
+  8px accent bar, the channel name (16px uppercase, attention stamp when it has
+  attention) over the tile fact (17px semibold, two lines, one line from nine
+  channels), and "N m" right-aligned. A row is 56px or more, one anchor, with a 1px
+  black rule between rows. The tile detail is not shown on a row.
+- **No lead.** A lead that sat out (D63) or is unavailable draws no block; the index
+  lists everything, an unavailable lead as its dashed "Unavailable" row. With no
+  `lead: true` channel the page is the index alone. A stale lead keeps its block and
+  carries the "Not updated since" line; a stale row carries the same note (D56).
+- **Attention is a stamp and nothing else.** The 3px black border of D62 is gone
+  from home: `warn` shows "!", `bad` "×" and
+  `good` "+", a white chip with black ink before the name, so it survives a
+  greyscale display. `info` and no tone show nothing. No colour fills, as before.
+- **Read minutes** are computed by the renderer, not written by a model: the words
+  of every text field on the channel's screens (types, urls, tones and numbers
+  excluded) over 230, rounded up, at least 1. A channel that declares a time in its
+  tile detail ("16 min read", the long-reads convention) uses that number instead.
+  Same card, same minutes on every render.
+- **Fit.** One layout at all widths. Nothing is under 16px, no label wraps letter by
+  letter (names, minutes and the tag are single lines; a long name is cut with an
+  ellipsis), nothing is wider than 360px. Nine channels (a lead and eight rows) fit
+  412 x 714 without scrolling; rows are not shrunk below 56px for more, so ten or
+  eleven channels scroll. The tests measure 360, 412 and 480 px in headless Chrome.
+
+Supersedes the tile grid wherever D52, D53, D56 and D62 describe it: `tile`,
+`tile-title`, `tile-fact`, `tile-detail`, `tile-note`, `tile-lead`,
+`tile-unavailable` and the count-aware `tiles-n-9` to `-12` compaction are gone
+from the default theme; the 3px attention border is gone. Kept: the
+`<main class="tiles tiles-n-<count>">` wrapper, the `tile-<accent>` class (now on
+the lead and each row), `tone-good|warn|bad`, `$tiles` and every placeholder. A custom
+theme that styled the old tile classes must restyle `lead`, `row` and their parts
+(theme README); its `home.html` needs no change.
+
+**Why not a bigger grid or a reading list:** the grid spreads attention evenly over
+things that are not equal; a numbered list adds a ranking the engine cannot justify.
+A lead plus an index is the one layout where the card author's own `lead` flag does
+real work.
+
+**Revisit if:** the right-edge minutes sit under the device's overlay button (the
+README warns against anything at the far right of the upper third), a day needs more
+than one lead, or read minutes from word counts disagree with how long a channel
+actually takes (a table-heavy channel reads faster than its words).
+*2026-12-13*
