@@ -54,7 +54,7 @@ BLOCK_KEYS = {
     "ask": ({"id", "text", "answers"}, set()),
     "quotes": ({"items"}, set()),
     "bars": ({"items"}, {"title", "unit", "baseline"}),
-    "spark": ({"label", "values"}, {"text", "dir"}),
+    "spark": ({"label", "values"}, {"text", "dir", "tone", "usual"}),
 }
 # D48, D53: blocks a model writer may not emit (model_writer.check_reply).
 NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
@@ -62,6 +62,11 @@ NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
 # D53: limits for the data graphics. Numbers are finite and bounded so the
 # renderer's arithmetic can never overflow; text is short so rows never wrap.
 DIRS = ("up", "down", "flat")
+# D62: what a chart's number means, apart from which way it moved. `dir` draws the
+# arrow; `tone` picks the colour. A fall in resting heart rate is `down` and `good`;
+# a fall in sleep is `down` and `bad`; a figure with no opinion is `neutral` (the
+# default, drawn black), so red is only ever a stated alarm.
+CHART_TONES = ("good", "bad", "neutral")
 NUM_LIMIT = 1e12
 QUOTES_MAX, BARS_MAX = 8, 8
 SPARK_MIN, SPARK_MAX = 2, 60
@@ -73,6 +78,9 @@ BAR_TEXT_MAX, UNIT_MAX, CHART_TITLE_MAX = 16, 12, 80
 # must survive a greyscale display, so a tone only ever accompanies text that
 # already says the same thing.
 TONES = ("good", "warn", "bad", "info")
+
+
+BAR_TONES = TONES + ("neutral",)   # D62
 
 
 class CardError(ValueError):
@@ -113,9 +121,11 @@ class ListBlock:
 
 @dataclass(frozen=True)
 class Delta:
-    """D53: a direction the producer states; the renderer never infers it."""
+    """D53: a direction the producer states; the renderer never infers it.
+    D62: `tone` is separate from `dir` and defaults to neutral."""
     text: str
     dir: str
+    tone: str = "neutral"
 
 
 @dataclass(frozen=True)
@@ -174,6 +184,7 @@ class Change:
     label: str
     text: str
     dir: str
+    tone: str = "neutral"
 
 
 @dataclass(frozen=True)
@@ -182,6 +193,7 @@ class Instrument:
     value: str
     changes: tuple = ()
     spark: tuple | None = None
+    tone: str = "neutral"   # D62: the colour of the row's sparkline
 
 
 @dataclass(frozen=True)
@@ -213,6 +225,8 @@ class Spark:
     values: tuple
     text: str | None = None
     dir: str | None = None
+    tone: str = "neutral"
+    usual: float | None = None   # D62: a dashed reference line
     type: str = "spark"
 
 
@@ -268,6 +282,22 @@ def _tone(value, where):
     return value
 
 
+def _chart_tone(value, where):
+    """D62: absent means neutral; anything outside the closed set is rejected."""
+    if value is None:
+        return "neutral"
+    if value not in CHART_TONES:
+        _fail(where, f"must be one of {', '.join(CHART_TONES)}")
+    return value
+
+
+def _bar_tone(value, where):
+    """A bar's tone is the list tone set (good, warn, bad, info) plus neutral."""
+    if value is not None and value not in BAR_TONES:
+        _fail(where, f"must be one of {', '.join(BAR_TONES)}")
+    return value
+
+
 def _dir(value, where):
     if value not in DIRS:
         _fail(where, f"must be one of {', '.join(DIRS)}")
@@ -297,31 +327,34 @@ def _count(value, where, lo, hi):
 
 
 def _delta(raw, where):
-    _obj(raw, where, {"text", "dir"})
+    _obj(raw, where, {"text", "dir"}, {"tone"})
     return Delta(_str(raw["text"], f"{where}.text", limit=CHANGE_TEXT_MAX),
-                 _dir(raw["dir"], f"{where}.dir"))
+                 _dir(raw["dir"], f"{where}.dir"),
+                 _chart_tone(raw.get("tone"), f"{where}.tone"))
 
 
 def _quotes(raw, where):
     out = []
     for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, QUOTES_MAX)):
         w = f"{where}.items[{i}]"
-        _obj(it, w, {"name", "value"}, {"changes", "spark"})
+        _obj(it, w, {"name", "value"}, {"changes", "spark", "tone"})
         changes = []
         for j, c in enumerate(_count(it.get("changes", []), f"{w}.changes", 0, 2)):
             cw = f"{w}.changes[{j}]"
-            _obj(c, cw, {"label", "text", "dir"})
+            _obj(c, cw, {"label", "text", "dir"}, {"tone"})
             changes.append(Change(
                 _str(c["label"], f"{cw}.label", limit=CHANGE_LABEL_MAX),
                 _str(c["text"], f"{cw}.text", limit=CHANGE_TEXT_MAX),
-                _dir(c["dir"], f"{cw}.dir")))
+                _dir(c["dir"], f"{cw}.dir"),
+                _chart_tone(c.get("tone"), f"{cw}.tone")))
         spark = it.get("spark")
         if spark is not None:
             spark = tuple(_num(v, f"{w}.spark[{k}]") for k, v in enumerate(
                 _count(spark, f"{w}.spark", SPARK_MIN, SPARK_MAX)))
         out.append(Instrument(_str(it["name"], f"{w}.name", limit=NAME_MAX),
                               _str(it["value"], f"{w}.value", limit=VALUE_MAX),
-                              tuple(changes), spark))
+                              tuple(changes), spark,
+                              _chart_tone(it.get("tone"), f"{w}.tone")))
     return Quotes(tuple(out))
 
 
@@ -335,7 +368,7 @@ def _bars(raw, where):
                            _num(it["value"], f"{w}.value"),
                            _str(text, f"{w}.text", limit=BAR_TEXT_MAX)
                            if text is not None else None,
-                           _tone(it.get("tone"), f"{w}.tone")))
+                           _bar_tone(it.get("tone"), f"{w}.tone")))
     title, unit, base = raw.get("title"), raw.get("unit"), raw.get("baseline")
     return Bars(tuple(out),
                 _str(title, f"{where}.title", limit=CHART_TITLE_MAX) if title is not None else None,
@@ -344,12 +377,14 @@ def _bars(raw, where):
 
 
 def _spark(raw, where):
-    text, d = raw.get("text"), raw.get("dir")
+    text, d, usual = raw.get("text"), raw.get("dir"), raw.get("usual")
     vals = tuple(_num(v, f"{where}.values[{k}]") for k, v in enumerate(
         _count(raw["values"], f"{where}.values", SPARK_MIN, SPARK_MAX)))
     return Spark(_str(raw["label"], f"{where}.label", limit=NAME_MAX), vals,
                  _str(text, f"{where}.text", limit=VALUE_MAX) if text is not None else None,
-                 _dir(d, f"{where}.dir") if d is not None else None)
+                 _dir(d, f"{where}.dir") if d is not None else None,
+                 _chart_tone(raw.get("tone"), f"{where}.tone"),
+                 _num(usual, f"{where}.usual") if usual is not None else None)
 
 
 def _url(value, where):

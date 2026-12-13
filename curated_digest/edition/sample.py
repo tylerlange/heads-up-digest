@@ -154,7 +154,8 @@ CARDS["numbers"] = {
             {"type": "link", "text": "Source: Fern Desk", "url": "https://example.com/desk"}]},
         {"title": "Training week", "blocks": [
             {"type": "figures", "items": [
-                {"label": "Sessions", "value": "4", "delta": {"text": "+1 vs usual", "dir": "up"}},
+                {"label": "Sessions", "value": "4",
+                 "delta": {"text": "+1 vs usual", "dir": "up", "tone": "good"}},
                 {"label": "Volume, kg", "value": "18.2k", "delta": {"text": "-6%", "dir": "down"}}]},
             {"type": "bars", "title": "Change vs last week", "unit": "%", "baseline": 0, "items": [
                 {"label": "Squat", "value": 8, "text": "+8%", "tone": "good"},
@@ -162,6 +163,7 @@ CARDS["numbers"] = {
                 {"label": "Row", "value": -4, "text": "-4%", "tone": "warn"},
                 {"label": "Press", "value": -9.5, "text": "-9.5%", "tone": "bad"}]},
             {"type": "spark", "label": "Weekly volume, 12 weeks", "text": "-6%", "dir": "down",
+             "usual": 17,
              "values": [14, 15.2, 15.8, 17, 16.4, 18.1, 19.5, 18.8, 20.1, 19.4, 19.4, 18.2]}]},
     ],
 }

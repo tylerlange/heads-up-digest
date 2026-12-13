@@ -117,6 +117,10 @@ class TestCard(unittest.TestCase):
         self.assertTrue(card.to_json(c).startswith("{\n  "))
 
 
+def site_css() -> str:
+    return (Path(site.__file__).parent / "theme" / "default" / "theme.css").read_text("utf-8")
+
+
 class TestCharts(unittest.TestCase):
     """D53: quotes, bars and spark."""
 
@@ -199,11 +203,11 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(",") , 4)
         self.assertIn("\u25b2", h)
         self.assertIn("\u25bc", h)
-        self.assertIn('class="chip dir-up"', h)
+        self.assertIn('class="chip ct-neutral dir-up"', h)
         self.assertIn('role="img"', h)
         self.assertIn("q-nospark", h)
 
-    def test_sparkline_colour_follows_its_own_series(self):
+    def test_sparkline_dir_class_follows_its_own_series(self):
         # D53: a falling series is dir-down even when the day change is up.
         def svg_cls(values, d="up"):
             h = self.html({"type": "quotes", "items": [{"name": "n", "value": "1",
@@ -224,28 +228,113 @@ class TestCharts(unittest.TestCase):
         h = self.html({"type": "quotes", "items": [
             {"name": "n", "value": "1", "changes": [
                 {"label": "d", "text": "-5%", "dir": "up"}]}]})
-        self.assertIn('class="chip dir-up"', h)
+        self.assertIn('class="chip ct-neutral dir-up"', h)
         self.assertNotIn("dir-down", h)
 
     def test_bars_render(self):
         h = self.html(self.B)
-        self.assertEqual(h.count("<svg"), 2)
+        self.assertEqual(h.count("<svg"), 3)       # two bars and the closing axis row (D62)
         self.assertIn("bar-neg", h)
         self.assertIn("bar-zero", h)
         self.assertIn("bar-base", h)
         self.assertIn("tone-good", h)
         pos = self.html({"type": "bars", "items": [{"label": "a", "value": 1}]})
-        self.assertNotIn("bar-zero", pos)
+        self.assertIn("bar-zero", pos)             # D62: the zero line is always drawn
         self.assertNotIn("bar-neg", pos)
+
+    def test_bar_values_are_text_cells_beside_the_chart(self):
+        """D62: a value is a cell of its own, never SVG text at the bar end, so it
+        cannot collide with a bar; every bar rect has the same height."""
+        h = self.html(self.B)
+        self.assertEqual(re.findall(r'<span class="bar-value"[^>]*>([^<]*)</span>', h),
+                         ["+3%", "-2 %", ""])
+        bars = re.search(r'<ul class="bar-list">.*?</ul>', h, re.S).group(0)
+        self.assertNotIn("<text", bars.split("bar-axis")[0])
+        self.assertEqual(len(set(re.findall(r'class="bar-rect[^"]*" x="[^"]+" y="(\d+)" width="[^"]+" height="(\d+)"', h))), 1)
+        self.assertIn('<p class="chart-title">T <span class="chart-unit">(%)</span></p>', h)
+        self.assertIn(">0</text>", h)              # the zero line is named
+        only_unit = self.html({"type": "bars", "unit": "kg", "items": [{"label": "a", "value": 1}]})
+        self.assertIn("In kg", only_unit)
 
     def test_spark_render(self):
         h = self.html(self.S)
         self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(","), 4)
-        self.assertIn("Low 1", h)
-        self.assertIn("High 5", h)
         self.assertIn("spark-dot", h)
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertIn("points=", flat)
+
+    def test_spark_has_axis_labels_last_point_and_usual_line(self):
+        """D62: low and high are labelled at the axis ends (no separate row), the
+        last point is labelled, `usual` is a dashed line labelled "usual"."""
+        h = self.html(dict(self.S, usual=2.5))
+        self.assertNotIn("spark-range", h)
+        self.assertNotIn("Low ", h)
+        ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
+        self.assertEqual(ticks, ["5", "1"])                      # high at the top, low at the bottom
+        self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
+        self.assertRegex(h, r'<line class="spark-usual"')
+        self.assertRegex(h, r'<text class="spark-note"[^>]*>usual</text>')
+        self.assertIn("usual 2.5", h)                            # in the aria-label
+        self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks
+        plain = self.html(self.S)
+        self.assertNotIn("spark-usual", plain)
+        # The scale includes `usual`, so a reference line outside the data stays on the chart.
+        wide = self.html(dict(self.S, usual=10))
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])
+        flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
+        self.assertEqual(flat.count("spark-tick"), 1)
+        self.assertEqual(re.search(r'viewBox="0 0 316 (\d+)"', plain).group(1), "88")
+
+    def test_chart_tone_is_separate_from_direction(self):
+        """D62: colour is `tone` (good, bad, neutral), default neutral; the arrow
+        stays on `dir`. A card that sets only dir renders neutral, never red."""
+        h = self.html(
+            {"type": "figures", "items": [{"label": "l", "value": "v",
+                                           "delta": {"text": "-6%", "dir": "down"}}]},
+            {"type": "figures", "items": [{"label": "l", "value": "v",
+                                           "delta": {"text": "-1", "dir": "down", "tone": "bad"}}]},
+            {"type": "spark", "label": "l", "values": [3, 1], "dir": "down", "text": "-6%"},
+            {"type": "spark", "label": "l", "values": [3, 1], "dir": "down", "text": "-6%", "tone": "good"},
+            {"type": "quotes", "items": [{"name": "n", "value": "1", "spark": [3, 1], "tone": "bad",
+                                          "changes": [{"label": "d", "text": "-1%", "dir": "down", "tone": "good"},
+                                                      {"label": "m", "text": "-2%", "dir": "down"}]}]})
+        self.assertEqual(re.findall(r'class="chip (ct-\w+) dir-down"', h),
+                         ["ct-neutral", "ct-bad", "ct-neutral", "ct-good", "ct-good", "ct-neutral"])
+        self.assertEqual(re.findall(r'<svg class="spark (?:spark-big |q-spark )?(ct-\w+) ', h),
+                         ["ct-neutral", "ct-good", "ct-bad"])
+        self.assertEqual(h.count("\u25bc"), 6)                       # the arrow still follows dir
+        only_dir = self.html({"type": "quotes", "items": [{"name": "n", "value": "1", "spark": [3, 1],
+                              "changes": [{"label": "d", "text": "-1%", "dir": "down"}]}]})
+        self.assertNotIn("ct-bad", only_dir)
+        self.assertNotIn("ct-good", only_dir)
+        c = check(one({"type": "spark", "label": "l", "values": [1, 2], "dir": "down"}))
+        self.assertEqual(c.screens[0].blocks[0].tone, "neutral")
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        self.assertRegex(css, r"\.ct-bad \{ --ct: var\(--num-bad\)")
+        self.assertRegex(css, r"\.ct-neutral \{ --ct: var\(--num-neutral\)")
+        self.assertNotIn("--dir", css)
+        self.assertIn("--num-neutral: var(--ink)", css)
+
+    def test_bar_tone_accepts_neutral_and_rejects_unknown(self):
+        h = self.html({"type": "bars", "items": [{"label": "a", "value": 1, "tone": "neutral"}]})
+        self.assertIn("bar-rect tone-neutral", h)
+        with self.assertRaises(card.CardError):
+            check(one({"type": "bars", "items": [{"label": "a", "value": 1, "tone": "red"}]}))
+
+    def test_tone_and_usual_are_validated(self):
+        for name, block in {
+            "spark bad tone": {"type": "spark", "label": "l", "values": [1, 2], "tone": "red"},
+            "spark warn tone": {"type": "spark", "label": "l", "values": [1, 2], "tone": "warn"},
+            "spark usual string": {"type": "spark", "label": "l", "values": [1, 2], "usual": "5"},
+            "spark usual nan": {"type": "spark", "label": "l", "values": [1, 2], "usual": float("nan")},
+            "delta bad tone": {"type": "figures", "items": [
+                {"label": "l", "value": "v", "delta": {"text": "t", "dir": "up", "tone": "x\" y"}}]},
+            "change bad tone": {"type": "quotes", "items": [{"name": "n", "value": "1", "changes": [
+                {"label": "d", "text": "t", "dir": "up", "tone": "red"}]}]},
+            "quotes item bad tone": {"type": "quotes", "items": [{"name": "n", "value": "1", "tone": "red"}]},
+        }.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(one(block))
 
     def test_svg_is_safe(self):
         blocks = [

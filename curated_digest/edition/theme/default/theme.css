@@ -231,19 +231,21 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 /* Data graphics (D53). Inline SVG made by the renderer; colour comes only from
    these classes. Direction is always also an arrow or a shape, never colour
    alone. Strokes are 2px or more and nothing is light grey (it vanishes on
-   paper displays). Direction colours are the dark number colours, flat is dark grey. */
-:root { --dir-up: var(--num-good); --dir-down: var(--num-bad); --dir-flat: #444; }
-.dir-up { --dir: var(--dir-up); }
-.dir-down { --dir: var(--dir-down); }
-.dir-flat { --dir: var(--dir-flat); }
-.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--dir, var(--ink)); }
+   paper displays).
+   D62: colour is the producer's stated tone (`ct-good|bad|neutral`), not the
+   direction: a number falling can be good news. Red is only for a stated `bad`;
+   neutral, the default, is plain black. `dir-*` still marks the arrow's way. */
+.ct-good { --ct: var(--num-good); }
+.ct-bad { --ct: var(--num-bad); }
+.ct-neutral { --ct: var(--num-neutral); }
+.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--ct, var(--ink)); }
 .chip-arrow { font-size: 0.85em; }
 .chip-label { font-weight: 600; color: var(--ink); }
 .chart-title { margin: 0 0 4px; font-size: var(--size-small); font-weight: 800; }
 .chart-unit { font-weight: 600; font-size: var(--size-small); }
 .spark { display: block; overflow: visible; }
-.spark-line { fill: none; stroke: var(--dir, var(--ink)); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.spark-dot { fill: var(--dir, var(--ink)); stroke: var(--paper); stroke-width: 1.5; }
+.spark-line { fill: none; stroke: var(--ct, var(--ink)); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.spark-dot { fill: var(--ct, var(--ink)); stroke: var(--paper); stroke-width: 2; }
 
 /* Quotes: a panel of bands. Name, big value, change chips; sparkline at right. */
 .b-quotes { list-style: none; padding: 0; margin: 0 0 var(--gap-block); border: var(--rule-thick); }
@@ -259,30 +261,41 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .q-changes { grid-area: chg; display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 0; margin-top: 1px; }
 .q-spark { grid-area: spark; width: 112px; height: 45px; align-self: center; }
 
-/* Bars: label over a full-width bar; the value sits at the bar end. */
+/* Bars (D62): label, bar, value in three columns shared by every row, so the
+   bars sit on one scale and a value can never run into a bar. A 2px zero line is
+   always drawn and the closing axis row names it. Tone colours: good green, bad
+   red, neutral black; an untoned bar keeps the channel accent; a negative bar is
+   striped, so direction never rests on colour. */
 .b-bars { margin: 0 0 var(--gap-block); }
-.bar-list { list-style: none; margin: 0; padding: 0; }
-.bar { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 0; }
+.bar-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.bar { display: contents; }
 .bar-label { font-size: var(--size-small); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-value { font-size: var(--size-small); font-weight: 800; line-height: 1.2; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bar-svg { display: block; width: 100%; height: auto; }
 .bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
 .bar-rect.tone-good { fill: var(--bar-good); }
 .bar-rect.tone-warn { fill: var(--bar-warn); }
 .bar-rect.tone-bad { fill: var(--bar-bad); }
 .bar-rect.tone-info { fill: var(--bar-info); }
+.bar-rect.tone-neutral { fill: var(--ink); }
 .bar-neg { stroke-dasharray: none; }
 .bar-gap { fill: var(--paper); }
 .bar-zero { stroke: var(--ink); stroke-width: 2; }
 .bar-base { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; }
-.bar-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.bar-axis-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); }
 
-/* Spark: one larger trend line with its low and high. */
+/* Spark (D62): one trend line with a left axis (low and high labelled at its
+   ends), a baseline, the last point labelled, and an optional dashed "usual"
+   reference line. Labels carry a white halo so a line passing under them stays
+   readable; nothing is a hairline and nothing is grey. */
 .b-spark { margin: 0 0 var(--gap-block); }
 .spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .spark-label { font-size: var(--size-base); font-weight: 800; }
-.spark-big { width: 100%; height: auto; margin-top: 6px; }
-.spark-last { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
-.spark-range { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: var(--size-small); font-weight: 700; font-variant-numeric: tabular-nums; }
+.spark-big { width: 100%; height: auto; margin-top: 4px; }
+.spark-axis { stroke: var(--ink); stroke-width: 2; }
+.spark-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 5; }
+.spark-tick, .spark-note, .spark-last { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.spark-note { font-weight: 700; }
 
 .b-table { width: 100%; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
 .b-table th, .b-table td { border-bottom: var(--rule); padding: 8px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }

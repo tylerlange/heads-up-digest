@@ -37,14 +37,19 @@ is a paper-like display's browser.
   Figures also have `fig-delta` (holding a `chip`, D53).
 - Data graphics (D53): `b-quotes` (a `ul`; each `li.q` holds `q-name`, `q-value`,
   `q-changes`, and an svg `spark q-spark`; `q-nospark` when the row has no series),
-  `b-bars` with `chart-title`, `chart-unit`, `bar-list`, `li.bar`
-  (`bar-label`, svg `bar-svg` with `bar-rect` plus `tone-*` and `bar-neg`,
-  `bar-gap` stripes, `bar-zero`, `bar-base`, `bar-text`), `b-spark` (a `figure`:
-  `spark-head`, `spark-label`, svg `spark spark-big`, `spark-range`). Shared:
-  `chip` with `dir-up|down|flat`, `chip-arrow`, `chip-label`; SVG parts
-  `spark-line` and `spark-dot`. Direction colour is the `--dir` variable set by
-  `dir-*`. Keep strokes at 2px or more and avoid light greys. All SVG is inline;
-  a theme styles it by class only.
+  `b-bars` with `chart-title`, `chart-unit`, `bar-list` (a 3-column grid: label, svg,
+  value; each `li.bar` is `display: contents`), `li.bar` (`bar-label`, svg `bar-svg`
+  with `bar-rect` plus `tone-*` and `bar-neg`, `bar-gap` stripes, `bar-zero` (always
+  drawn), `bar-base`; the value is a `bar-value` span, D62) and a closing
+  `li.bar-axis` naming the zero (`bar-axis-text`), `b-spark` (a `figure`: `spark-head`,
+  `spark-label`, svg `spark spark-big` with `spark-axis` lines, `spark-tick` axis end
+  labels, optional `spark-usual` line and `spark-note` label, `spark-line`,
+  `spark-dot`, `spark-last`). Shared: `chip` with `ct-good|bad|neutral` (D62: the
+  producer's stated tone, the only thing that colours a chart; sets `--ct`) and
+  `dir-up|down|flat` (the arrow's way only), `chip-arrow`, `chip-label`. Keep strokes
+  at 2px or more and avoid light greys; text in an svg is 16px or more at 360px
+  (the spark viewBox is 316 units wide for that reason). All SVG is inline; a theme
+  styles it by class only.
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (D56, with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen`, `page-end`.
