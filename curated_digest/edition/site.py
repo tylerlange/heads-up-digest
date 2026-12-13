@@ -337,9 +337,12 @@ def _spark_chart(b) -> str:
     if hi == lo:   # a flat series has one level: one label, on the line
         left.append(f'<text class="spark-tick" x="{lw - 8}" y="50%" dy="5" text-anchor="end">{_e(hi_t)}</text>')
     else:
-        for yy, t in ((top, hi_t), (bottom, lo_t)):
+        for yy, t, v in ((top, hi_t, hi), (bottom, lo_t, lo)):
             left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{yy}%" x2="{lw}" y2="{yy}%"/>')
-            left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy}%" dy="5" text-anchor="end">{_e(t)}</text>')
+            # D66 (design gate 2026-12-13): when the last point is this end of the scale, its own
+            # label already says the number at the same height; the axis keeps only the tick.
+            if not (vals[-1] == v and last_t == t):
+                left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy}%" dy="5" text-anchor="end">{_e(t)}</text>')
         my = y(mid)   # the rounded midpoint, a hair off the plot's middle at most
         if show_mid:
             left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{_n(my)}%" x2="{lw}" y2="{_n(my)}%"/>')

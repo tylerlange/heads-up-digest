@@ -332,7 +332,7 @@ class TestCharts(unittest.TestCase):
         self.assertNotIn("spark-range", h)
         self.assertNotIn("Low ", h)
         ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
-        self.assertEqual(ticks, ["5", "1"])                      # high at the top, low at the bottom; no D66 midpoint beside `usual`
+        self.assertEqual(ticks, ["1"])                           # the last point is the high: its own label says 5; high at the top, low at the bottom; no D66 midpoint beside `usual`
         self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
         self.assertRegex(h, r'<line class="spark-usual"')
         self.assertRegex(h, r'<text class="spark-note"[^>]*>usual 2.5</text>')   # the value is printed on the line
@@ -600,21 +600,29 @@ class TestRicherCharts(unittest.TestCase):
         self.assertRegex(plot, r'<line class="spark-grid" x1="0" y1="44" x2="300" y2="44"/>')
         self.assertTrue(plot.index("spark-grid") < plot.index("spark-axis"))      # drawn first
         ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
-        self.assertEqual(ticks, ["8", "1", "5"])      # 4.5 is not whole between whole ends: rounds half up
+        self.assertEqual(ticks, ["1", "5"])           # 8 is the last point's own label; 4.5 is not whole between whole ends: rounds half up
         self.assertRegex(h, r'<text class="spark-tick" x="\d+" y="44%" dy="5" text-anchor="end">5</text>')
         self.assertEqual(h.count('class="spark-axis"'), 5)
         self.assertNotIn("<text", plot)
 
+    def test_axis_end_label_is_not_repeated_by_the_last_point(self):   # D66, design gate 2026-12-13
+        h = self.html(dict(self.S, values=[460, 300, 75]))
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h), ["460", "268"])
+        self.assertEqual(h.count('class="spark-axis"'), 5)      # axis, baseline and all three ticks stay
+        self.assertIn(">75<", h)                                # said once, by the end point
+        h = self.html(dict(self.S, values=[75, 300, 460, 100]))
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)[:2], ["460", "75"])
+
     def test_midpoint_label_formatting(self):
         mid = lambda vals, **kw: re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>',
                                             self.html(dict(self.S, values=vals, **kw)))
-        self.assertEqual(mid([10, 20]), ["20", "10", "15"])
-        self.assertEqual(mid([0, 1000]), ["1,000", "0", "500"])
-        self.assertEqual(mid([0.5, 1.5]), ["1.5", "0.5", "1"])
-        self.assertEqual(mid([1.25, 2.5]), ["2.5", "1.25", "1.88"])    # a non-whole scale keeps its decimals
-        self.assertEqual(mid([3, 4]), ["4", "3"])                      # 3.5 rounds to 4, the same text as the high: skipped
-        self.assertEqual(mid([2, 3]), ["3", "2"])                      # 2.5 rounds to 3: skipped
-        self.assertEqual(mid([2, 4]), ["4", "2", "3"])
+        self.assertEqual(mid([10, 20]), ["10", "15"])    # each series ends at its high, labelled by the end point
+        self.assertEqual(mid([0, 1000]), ["0", "500"])
+        self.assertEqual(mid([0.5, 1.5]), ["0.5", "1"])
+        self.assertEqual(mid([1.25, 2.5]), ["1.25", "1.88"])    # a non-whole scale keeps its decimals
+        self.assertEqual(mid([3, 4]), ["3"])                      # 3.5 rounds to 4, the same text as the high: skipped
+        self.assertEqual(mid([2, 3]), ["2"])                      # 2.5 rounds to 3: skipped
+        self.assertEqual(mid([2, 4]), ["2", "3"])
         self.assertEqual(mid([1, 2], usual=9), ["9", "1"])             # `usual` is the reference: no midpoint
         self.assertNotIn("spark-grid", self.html(dict(self.S, values=[1, 2], usual=9)))
 
@@ -629,7 +637,7 @@ class TestRicherCharts(unittest.TestCase):
             self.assertLessEqual(float(y), 100)
         mid = self.html(dict(self.S, values=[10, 20]))              # a real midpoint still draws all three
         self.assertEqual(mid.count('class="spark-grid"'), 1)
-        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', mid), ["20", "10", "15"])
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', mid), ["10", "15"])
 
     def test_tick_labels_at_the_ends_stay_inside_the_plot(self):
         row = lambda **kw: re.search(r'<svg class="spark-xrow".*?</svg>', self.spark(**kw), re.S).group(0)

@@ -1623,4 +1623,8 @@ deterministic rule after the model has written.
 **Revisit if:** the rows read as too tight on the device, a day regularly has more
 than nine `fyi` channels, or the instance needs a per-day rule for setting `fyi` (that
 rule belongs to the instance, not the engine).
+
+**Also, a D66 refinement shipped with this:** when a spark's last point is the low or high
+of the scale, the left axis keeps that end's tick but not its number; the end point's own
+label says it at the same height. Why: the design gate read "75" twice on one baseline.
 *2026-12-13*
