@@ -292,20 +292,23 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 
 /* Spark (D62): one trend line with a left axis (low and high labelled at its
    ends), a baseline, the last point labelled, an optional dashed "usual"
-   reference line and optional start and end labels. Its height is fixed (96px,
-   118px with the x labels) at every width: a left strip and a right strip hold the
-   text, the plot between them stretches sideways only, and every stroke is
-   non-scaling so it stays 2px or more. A white halo keeps the overlay labels
+   reference line labelled at its right end, and optional start and end labels.
+   Its height is the screen's, not the width's: at least 96px, growing to fill
+   spare height on a screen that has some (at most 240px). A left strip and a right
+   strip hold the text, the plot between them stretches both ways, and every stroke
+   is non-scaling so it stays 2px or more. A white halo keeps the overlay labels
    readable over the line. Nothing is a hairline and nothing is grey. */
-.b-spark { margin: 0 0 var(--gap-block); }
+.blocks:has(.b-spark) { display: flex; flex-direction: column; }
+.b-spark { flex: 1 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
 .spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .spark-label { font-size: var(--size-base); font-weight: 800; }
-.spark-big { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; margin-top: 4px; }
-.spark-big > svg { display: block; grid-row: 1; overflow: visible; }
-.spark-big > .spark-strip:first-child { grid-column: 1; }
-.spark-big > .spark-plot { grid-column: 2; width: 100%; }
-.spark-big > .spark-over { grid-column: 2; width: 100%; pointer-events: none; }
-.spark-big > .spark-strip:last-child { grid-column: 3; }
+.spark-big { flex: 1 1 auto; min-height: 96px; max-height: 240px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(96px, 1fr) auto; margin-top: 4px; }
+.spark-big > svg { display: block; overflow: visible; }
+.spark-big > .spark-strip, .spark-big > .spark-plot, .spark-big > .spark-over { grid-row: 1; height: 100%; min-height: 0; }
+.spark-big > .spark-left { grid-column: 1; }
+.spark-big > .spark-plot, .spark-big > .spark-over { grid-column: 2; width: 100%; }
+.spark-big > .spark-right { grid-column: 3; }
+.spark-big > .spark-xrow { grid-row: 2; grid-column: 2; width: 100%; }
 .spark-axis { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
 .spark-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
 .spark-big .spark-line { vector-effect: non-scaling-stroke; }

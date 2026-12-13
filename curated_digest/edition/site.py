@@ -226,78 +226,89 @@ def _bars(b) -> str:
             f'{_bar_axis(lo, hi)}</ul></div>')
 
 
-# D62: the spark chart has a fixed rendered height at every width. Three SVGs sit
-# side by side in a grid: a left strip with the axis labels, the plot (stretched
-# across the width with preserveAspectRatio="none", every stroke non-scaling) and
-# a right strip with the last value. Text lives only in the two strips and in an
-# overlay with no viewBox, so it is never stretched and stays 16px.
-SPARK_VW = 300                  # the plot's own x units; it is stretched to the width
-SPARK_TOP, SPARK_BOTTOM = 8, 88
-SPARK_PLOT_H = 96
-SPARK_XROW = 22                 # extra height when start and end labels are given
+# D62: the spark chart's height is the theme's to choose, not the width's. Three
+# SVGs sit side by side in a grid: a left strip with the axis labels, the plot
+# (stretched across the width and the height with preserveAspectRatio="none",
+# every stroke non-scaling) and a right strip with the last value. Text lives only
+# in the strips, an overlay with no viewBox and an x-label row, never in the
+# stretched plot, and every vertical position of it is a percentage of the chart
+# height (plus a 5px offset to the baseline), so the chart can grow to fill
+# spare screen height and the labels stay on their marks.
+SPARK_VW, SPARK_VH = 300, 100   # the plot's own units; stretched to the grid cell
+SPARK_TOP, SPARK_BOTTOM = 8, 92
+SPARK_XROW = 22                 # px, the row of start and end labels when given
 
 
 def _spark_chart(b) -> str:
     """D62: the `spark` block's chart. A left axis with the low and high of the
     scale labelled at its two ends, a baseline, the line with its last point
     marked and labelled, an optional dashed `usual` reference line labelled
-    "usual <value>", and optional `x_start` / `x_end` labels under the ends. Every
-    stroke is 2px or more and black or the tone colour; meaning rests on position
-    and text, not colour. Numbers are formatted here; card text reaches the SVG
-    only as escaped text."""
+    "usual <value>" at its right end, and optional `x_start` / `x_end` labels under
+    the ends. Every stroke is 2px or more and black or the tone colour; meaning
+    rests on position and text, not colour. Numbers are formatted here; card text
+    reaches the SVG only as escaped text."""
     vals = list(b.values)
     scale = vals + ([b.usual] if b.usual is not None else [])
     lo, hi = min(scale), max(scale)
     span = (hi - lo) or 1.0
     top, bottom = SPARK_TOP, SPARK_BOTTOM
-    height = SPARK_PLOT_H + (SPARK_XROW if (b.x_start or b.x_end) else 0)
     lo_t, hi_t, last_t = _label_num(lo), _label_num(hi), _label_num(vals[-1])
     y = lambda v: (top + bottom) / 2 if hi == lo else top + (bottom - top) * (1 - (v - lo) / span)
     n = len(vals)
     pts = [(4 + (SPARK_VW - 8) * i / (n - 1), y(v)) for i, v in enumerate(vals)]
     line = " ".join(f"{_n(px)},{_n(py)}" for px, py in pts)
     lx, ly = pts[-1]
-    # left strip: tick marks and the scale's ends
+    # left strip: tick marks and the scale's ends (percent y, 5px down to the baseline)
     lw = 10 * max(len(lo_t), len(hi_t)) + 14
     left = []
     if hi == lo:   # a flat series has one level: one label, on the line
-        mid = (top + bottom) / 2
-        left.append(f'<text class="spark-tick" x="{lw - 8}" y="{_n(mid + 5)}" text-anchor="end">{_e(hi_t)}</text>')
+        left.append(f'<text class="spark-tick" x="{lw - 8}" y="50%" dy="5" text-anchor="end">{_e(hi_t)}</text>')
     else:
         for yy, t in ((top, hi_t), (bottom, lo_t)):
-            left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{yy}" x2="{lw}" y2="{yy}"/>')
-            left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy + 5}" text-anchor="end">{_e(t)}</text>')
+            left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{yy}%" x2="{lw}" y2="{yy}%"/>')
+            left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy}%" dy="5" text-anchor="end">{_e(t)}</text>')
     plot = [f'<line class="spark-axis" x1="1" y1="{top}" x2="1" y2="{bottom}"/>',
             f'<line class="spark-axis" x1="0" y1="{bottom}" x2="{SPARK_VW}" y2="{bottom}"/>']
-    over = []
+    over = ""
     if b.usual is not None:
         uy = y(b.usual)
         plot.append(f'<line class="spark-usual" x1="0" y1="{_n(uy)}" x2="{SPARK_VW}" y2="{_n(uy)}"/>')
-        ty = uy - 6 if uy - 6 - 12 >= 0 else uy + 19
-        over.append(f'<text class="spark-note" x="8" y="{_n(ty)}">usual {_e(_label_num(b.usual))}</text>')
+        # Pinned at the right end of the line, on the side the series is farther
+        # from there (the last third of the points): above if it runs below the
+        # line, below if it runs above it.
+        tail = pts[-max(2, n // 3):]
+        below = sum(py for _, py in tail) / len(tail) > uy
+        above = below if not (uy < 14 or uy > 86) else uy > 86
+        dy = -6 if above else 19
+        over = ('<svg class="spark-over" aria-hidden="true" focusable="false">'
+                f'<text class="spark-note" x="100%" y="{_n(uy)}%" dy="{dy}" text-anchor="end">'
+                f'usual {_e(_label_num(b.usual))}</text></svg>')
     plot.append(f'<polyline class="spark-line" points="{line}"/>')
     # a zero-length line with a round cap is a dot that no stretching can squash
     plot.append(f'<line class="spark-dot" x1="{_n(lx)}" y1="{_n(ly)}" x2="{_n(lx)}" y2="{_n(ly)}"/>')
-    if b.x_start:
-        over.append(f'<text class="spark-x" x="0" y="{height - 3}">{_e(b.x_start)}</text>')
-    if b.x_end:
-        over.append(f'<text class="spark-x" x="100%" y="{height - 3}" text-anchor="end">{_e(b.x_end)}</text>')
     rw = 10 * len(last_t) + 16
-    right = f'<text class="spark-last" x="6" y="{_n(ly + 5)}">{_e(last_t)}</text>'
+    right = f'<text class="spark-last" x="6" y="{_n(ly)}%" dy="5">{_e(last_t)}</text>'
+    xrow = ""
+    if b.x_start or b.x_end:
+        xs = f'<text class="spark-x" x="0" y="17">{_e(b.x_start)}</text>' if b.x_start else ""
+        xe = (f'<text class="spark-x" x="100%" y="17" text-anchor="end">{_e(b.x_end)}</text>'
+              if b.x_end else "")
+        xrow = (f'<svg class="spark-xrow" height="{SPARK_XROW}" aria-hidden="true" '
+                f'focusable="false">{xs}{xe}</svg>')
     aria = (f"{b.label}: from {_label_num(vals[0])} to {_label_num(vals[-1])}, "
             f"low {lo_t}, high {hi_t}"
             + (f", usual {_label_num(b.usual)}" if b.usual is not None else "")
             + (f", {b.x_start} to {b.x_end}" if b.x_start and b.x_end else ""))
     cls = f"spark spark-big {_ct(b.tone)} {_dir_cls(b.dir or _trend(vals))}"
-    svg = lambda cls_, inner, extra="": (f'<svg class="{cls_}" height="{height}"{extra} '
-                                         f'aria-hidden="true" focusable="false">{inner}</svg>')
+    svg = lambda cls_, inner, extra="": (f'<svg class="{cls_}"{extra} aria-hidden="true" '
+                                         f'focusable="false">{inner}</svg>')
     return (f'<div class="{cls}" role="img" aria-label="{_e(aria)}">'
-            + svg("spark-strip", "".join(left), f' width="{lw}"')
+            + svg("spark-strip spark-left", "".join(left), f' width="{lw}"')
             + svg("spark-plot", "".join(plot),
-                  f' viewBox="0 0 {SPARK_VW} {height}" preserveAspectRatio="none"')
-            + svg("spark-over", "".join(over))
-            + svg("spark-strip", right, f' width="{rw}"')
-            + '</div>')
+                  f' viewBox="0 0 {SPARK_VW} {SPARK_VH}" preserveAspectRatio="none"')
+            + over
+            + svg("spark-strip spark-right", right, f' width="{rw}"')
+            + xrow + '</div>')
 
 
 def _spark_block(b) -> str:

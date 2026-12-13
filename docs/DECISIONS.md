@@ -1313,11 +1313,13 @@ optional.
   its two ends (the "Low / High" row is gone), a 2px baseline, the last point
   labelled to the right of its dot, an optional `usual` number drawn as a dashed
   line labelled "usual <value>" and included in the scale, optional `x_start` and
-  `x_end` labels under the ends, and a fixed 96px of height (a viewBox that scaled
-  with the width made a fitness screen overflow 412 x 714). The chart is three SVGs
+  `x_end` labels under the ends, and a height that does not follow the width (a viewBox that scaled
+  with it made a fitness screen overflow 412 x 714): at least 96px, growing to fill
+  spare screen height up to 240px. The "usual" label is pinned at the right end of
+  its line, on the side the series is farther from there. The chart is SVGs
   in a grid: text strips left and right, a plot between them that stretches
-  sideways only with non-scaling strokes, and an overlay with no viewBox for the
-  labels, so text is never stretched and stays 16px. Bars are 30px a row at every
+  with non-scaling strokes, and an overlay and an x-label row with no viewBox, so
+  text is never stretched and stays 16px; its vertical positions are percentages. Bars are 30px a row at every
   width for the same reason. On phones under 380px a quotes row puts name and
   value beside a smaller sparkline and the change chips under both, so names are
   shown whole. `bars`: the zero line

@@ -275,6 +275,7 @@ class TestCharts(unittest.TestCase):
         self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
         self.assertRegex(h, r'<line class="spark-usual"')
         self.assertRegex(h, r'<text class="spark-note"[^>]*>usual 2.5</text>')   # the value is printed on the line
+        self.assertIn('x="100%"', re.search(r'<text class="spark-note"[^>]*>', h).group(0))   # pinned at the right end
         self.assertIn("usual 2.5", h)                            # in the aria-label
         self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks
         plain = self.html(self.S)
@@ -284,19 +285,33 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertEqual(flat.count("spark-tick"), 1)
-        # D62: a fixed rendered height at every width: the plot stretches sideways
-        # only, text is outside it, strokes are non-scaling.
-        self.assertEqual(set(re.findall(r'<svg class="spark-\w+" height="(\d+)"', plain)), {"96"})
+        # D62: the height belongs to the theme (it grows into spare screen height),
+        # so no svg carries a fixed height attribute; the plot stretches, text is outside it.
+        self.assertNotRegex(plain, r'<svg class="spark-(strip|plot|over)[^>]* height=')
         self.assertIn('preserveAspectRatio="none"', plain)
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        rule = re.search(r"\.spark-big \{([^}]*)\}", css).group(1)
+        self.assertIn("min-height: 96px", rule)
+        self.assertIn("max-height: 240px", rule)
+        self.assertRegex(css, r"\.b-spark \{ flex: 1 1 auto;")
         plot = re.search(r'<svg class="spark-plot".*?</svg>', plain, re.S).group(0)
         self.assertNotIn("<text", plot)
         self.assertNotIn("spark-x", plain)                      # no x labels unless given
 
+    def test_usual_label_sits_on_the_side_the_series_is_farther_from(self):
+        """D62: at the right end of the dashed line, below it when the series runs
+        above the line there, above it when the series runs below."""
+        def dy(values, usual):
+            h = self.html({"type": "spark", "label": "l", "values": values, "usual": usual})
+            return int(re.search(r'<text class="spark-note"[^>]* dy="(-?\d+)"', h).group(1))
+        self.assertEqual(dy([1, 2, 3, 9, 9, 9], 5), 19)     # ends above the line: label below it
+        self.assertEqual(dy([9, 9, 9, 3, 2, 1], 5), -6)     # ends below the line: label above it
+
     def test_spark_x_labels_render_only_when_given(self):
         h = self.html(dict(self.S, x_start="12 wk ago", x_end="this wk"))
-        self.assertRegex(h, r'<text class="spark-x" x="0" y="115">12 wk ago</text>')
-        self.assertRegex(h, r'<text class="spark-x" x="100%" y="115" text-anchor="end">this wk</text>')
-        self.assertEqual(set(re.findall(r'<svg class="spark-\w+" height="(\d+)"', h)), {"118"})
+        self.assertRegex(h, r'<text class="spark-x" x="0" y="17">12 wk ago</text>')
+        self.assertRegex(h, r'<text class="spark-x" x="100%" y="17" text-anchor="end">this wk</text>')
+        self.assertIn('<svg class="spark-xrow" height="22"', h)
         self.assertIn("12 wk ago to this wk", h)
         for bad in ({"x_start": 5}, {"x_end": "x" * 15}, {"x_start": ""}):
             with self.assertRaises(card.CardError):
@@ -1376,6 +1391,29 @@ class TestPhoneFit(EditionCase):
         for size in self.SIZES:
             with self.subTest(size=size):
                 self.assertLessEqual(self.bottom(d, "fit-1.html", size), size[1] - 24)
+
+    def test_quotes_panel_screen_fits(self):
+        """D62: a screen that is only a five-row quotes panel fits 360 x 740 and
+        412 x 714."""
+        rows = [{"name": n, "value": v,
+                 "changes": [{"label": "day", "text": "+0.4%", "dir": "up"},
+                             {"label": "month", "text": "-2.1%", "dir": "down"}],
+                 "spark": [4, 5, 3, 6, 5, 7]}
+                for n, v in (("Northwind 100", "4,120.55"), ("Harbor Bond 10y", "3.82%"),
+                             ("Lantern Gold", "1,984"), ("Tidewater Crude", "71.40"),
+                             ("Fernlight Coin", "9,310"))]
+        card = good("mk", screens=1)
+        card["screens"] = [{"title": "Markets", "blocks": [{"type": "quotes", "items": rows}]}]
+        self.edition(["mk"])
+        self.file_channel("mk", card, title="Markets")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+        self.assertIn("(max-width: 380px)", files["theme.css"])
+        d = self.render_to("quotes", None, files)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.assertLessEqual(self.bottom(d, "mk-1.html", size), size[1] - 24)
 
     def test_ten_tiles_with_attention_details_fit(self):
         names = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",

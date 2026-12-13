@@ -42,13 +42,15 @@ is a paper-like display's browser.
   with `bar-rect` plus `tone-*` and `bar-neg`, `bar-gap` stripes, `bar-zero` (always
   drawn), `bar-base`; the value is a `bar-value` span, D62) and a closing
   `li.bar-axis` naming the zero (`bar-axis-text`), `b-spark` (a `figure`: `spark-head`,
-  `spark-label`, then a `div.spark.spark-big` of three svgs, D62: a left `spark-strip`
+  `spark-label`, then a `div.spark.spark-big` grid of svgs, D62: a left `spark-strip spark-left`
   with `spark-axis` ticks and `spark-tick` axis end labels, the `spark-plot` (stretched
-  sideways, `preserveAspectRatio="none"`; `spark-axis`, optional `spark-usual`,
-  `spark-line`, `spark-dot`), a `spark-over` overlay with no viewBox (`spark-note`
-  "usual N", optional `spark-x` labels) and a right `spark-strip` with `spark-last`).
-  Chart heights are fixed at every width (bars 30px a row, spark 96px, 118px with x
-  labels); text is never inside a stretched svg. Shared: `chip` with `ct-good|bad|neutral` (D62: the
+  both ways, `preserveAspectRatio="none"`; `spark-axis`, optional `spark-usual`,
+  `spark-line`, `spark-dot`), an optional `spark-over` overlay (`spark-note`
+  "usual N", pinned at the line's right end), a right `spark-strip spark-right` with
+  `spark-last`, and an optional `spark-xrow` (`spark-x` labels)). Chart height does
+  not depend on width: bars are 30px a row, the spark is 96px at least and grows to
+  fill spare screen height (240px at most); text is never inside a stretched svg and
+  its vertical positions are percentages of the chart height. Shared: `chip` with `ct-good|bad|neutral` (D62: the
   producer's stated tone, the only thing that colours a chart; sets `--ct`) and
   `dir-up|down|flat` (the arrow's way only), `chip-arrow`, `chip-label`. Keep strokes
   at 2px or more and avoid light greys; text in an svg is 16px or more at 360px
