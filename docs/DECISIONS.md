@@ -1467,3 +1467,37 @@ on the device), the 3-minute threshold hides too much, a day needs more
 than one lead, or read minutes from word counts disagree with how long a channel
 actually takes (a table-heavy channel reads faster than its words).
 *2026-12-13*
+
+### D65. Front page index goes single-line past eight rows
+D64 kept rows at 56px with up to two lines of fact, which fits a lead and eight rows
+at 412 x 714. Measured: nine rows overflow by 19px, and an instance with eleven
+rows by about 130px, so it scrolled on the paper display it was built for.
+
+- **Threshold.** `site.COMPACT_INDEX_ABOVE = 8`, the most rows the roomy layout holds.
+  The renderer adds `index--compact` to `<div class="index">` when the index has
+  more rows than that. Count-based and deterministic, no script; a few channels
+  keep the D64 layout unchanged.
+- **Compact row.** One line: the name label, then the fact on the same line, cut
+  with an ellipsis (no wrap, no two-line clamp), 38px rows with the same accent bar,
+  attention stamp, minutes cell and single anchor. A stale row keeps its
+  "Not updated since" note and an unavailable row its note, each on a second line
+  (rare, so the budget absorbs them). Lead block, masthead and markup are unchanged;
+  only the class is new.
+- **Fit.** A lead and twelve rows measure 687px of content at 412 wide (budget 714),
+  with the lead at two lines of headline. Nine rows measure 573px.
+
+Supersedes the D64 Fit sentence that rows are never shrunk below 56px and that ten
+or eleven channels scroll: that holds up to eight rows only. The 56px target is
+deliberately given up in compact mode; the whole row stays one tap target, but a
+mis-tap is likelier on a paper display than at 56px.
+
+**Why not shrink everything by count (as `tiles-n-9` to `-12` did):** that cut type
+below 16px. One line per row keeps the type size and drops only the second line.
+
+**Revisit if:** a lead can run to three headline lines plus a stale note and the
+twelve-row case then overflows (the budget has about 25px spare), a day needs more
+than twelve rows, or the 38px rows prove too small to hit on the device.
+*2026-12-13*
+- **A good tone gets no stamp.** The boxed `+` on a good-tone row or lead read as an
+  expand button in the design gate; the stamp exists for attention (`!`, `x`), and the
+  row's own fact already says the state. Good-tone rows and leads render plain.
