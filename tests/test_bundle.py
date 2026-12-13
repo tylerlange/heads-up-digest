@@ -80,6 +80,10 @@ def fake_curate(items, criteria, model):
         raise ProviderError("provider said <script>no</script>")
     if criteria == "wall":
         raise RateLimited("quota", "provider_quota", 4_000_000_000)
+    if criteria == "notier":      # the model omitted `tier`; parse_judgments' guess
+        js = [Judgment(i.id, True, "fyi", "", line=i.title, tier_defaulted=True)
+              for i in items]
+        return js, js, 0.0
     js = [Judgment(i.id, True,
                    "fyi" if criteria == "fyi" or (criteria == "mixed"
                                                   and not i.title.startswith("ACT"))
@@ -488,6 +492,55 @@ class ShowAct(Fixture):
         self.assertIn("1. ", art.body)
         self.assertEqual(len(art.buttons), 1)
         self.assertEqual(art.buttons[0][0][0], "1 +")
+
+
+class ShowActFailOpen(ShowAct):
+    """A notification is never withheld on a guess (D51)."""
+    def inbox(self, tid, criteria):
+        d = self.root / "state" / "inbox" / "alerts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "door.json").write_text(json.dumps({"title": "Door left open"}))
+        self.member(tid, source="{type: inbox, id: alerts}", criteria=criteria)
+        self.bundle([tid, "news"], extra="show: act")
+
+    def test_an_inbox_item_is_shown_even_when_the_model_says_fyi(self):
+        self.inbox("alerts", "fyi")
+        self.run_bundle()
+        self.assertIn("Door left open", self.sent[0].body)
+        self.assertEqual(self.reasons("alerts"), {k: "delivered"
+                         for k in self.reasons("alerts")})
+        self.assertEqual(len(self.reasons("alerts")), 1)
+
+    def test_a_missing_tier_is_treated_as_act_not_withheld(self):
+        self.member("jobs", source=items_cmd(("j", "Globex opening")), criteria="notier")
+        self.bundle(["jobs", "news"], extra="show: act")
+        self.run_bundle()
+        self.assertIn("Globex opening", self.sent[0].body)
+        self.assertEqual(self.reasons("jobs"), {"j": "delivered"})
+
+    def test_parse_judgments_flags_a_defaulted_tier(self):
+        from curated_digest.curate import parse_judgments
+        js = parse_judgments('{"id": "a", "keep": true, "line": "x"}\n'
+                             '{"id": "b", "keep": true, "tier": "fyi", "line": "y"}',
+                             {"a", "b"})
+        self.assertEqual([(j.tier, j.tier_defaulted) for j in js],
+                         [("fyi", True), ("fyi", False)])
+
+    def test_an_act_item_held_back_by_the_cap_is_not_recorded_and_returns(self):
+        pairs = [(f"x{n}", f"Item {n}") for n in range(renderer.MAX_ACT + 1)]
+        self.member("many", source=items_cmd(*pairs))
+        self.bundle(["many"], extra="show: act")
+        res = self.run_bundle()
+        self.assertEqual(len(self.reasons("many")), renderer.MAX_ACT)
+        self.assertEqual(res["withheld"], 0)
+        self.sent.clear()
+        self.run_bundle()
+        self.assertEqual(len(self.reasons("many")), renderer.MAX_ACT + 1)
+        self.assertEqual(set(self.reasons("many").values()), {"delivered"})
+
+    def test_show_all_result_has_no_withheld_key(self):
+        self.bundle(["health", "news"])
+        self.assertNotIn("withheld", self.run_bundle())
 
 
 class BrokenMembers(Fixture):

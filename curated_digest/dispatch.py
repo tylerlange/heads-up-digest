@@ -238,7 +238,9 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
             # D51: an FYI finding is not shown. Its item is withheld only if no
             # kept finding of it is `act`; an item with an act finding is shown
             # (and settled) whole, as R14 has it. Injection flags still count.
-            judged, rows = _act_only(prepared[0], by_id, prepared[3])
+            judged, rows = _act_only(
+                prepared[0], by_id, prepared[3],
+                {src.id for src in m.sources if src.type == "inbox"})
             if rows:
                 withheld[m.id] = rows
                 mout["withheld"] = len(rows)
@@ -260,7 +262,8 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
     if artifact is None:
         out["outcome"] = "silent"        # R26: every member empty, no message
         if not dry_run:
-            _settle_withheld(conn, withheld, out)      # nothing to send, so done
+            if act_only:
+                _settle_withheld(conn, withheld, out)  # nothing to send, so done
         return out, walls
     out["artifact"] = artifact.body
     out["buttons"] = artifact.buttons
@@ -285,7 +288,8 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
             store.mark_reported(conn, mid, reported)
             out["members"][mid]["reported"] = len(reported)
             out["reported"] += len(reported)
-        _settle_withheld(conn, withheld, out)
+        if act_only:
+            _settle_withheld(conn, withheld, out)
         conn.execute("RELEASE bundle_delivered")
     except Exception:
         conn.execute("ROLLBACK TO bundle_delivered")
@@ -294,16 +298,23 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
     return out, walls
 
 
-def _act_only(judged, by_id, rows_by_id):
+def _act_only(judged, by_id, rows_by_id, inbox_ids=frozenset()):
     """D51: the judgments a `show: act` bundle hands its renderer, and the rows
     of items it withholds. FYI findings become `keep=False` (so the renderer and
     its verdict never see them); an item is withheld when it has kept findings,
-    all FYI, and is present."""
-    acting = {j.item_id for j in judged if j.keep and j.tier == "act"}
-    fyi = [j.item_id for j in judged if j.keep and j.tier != "act"]
+    all FYI, and is present. Fail open: an item from an `inbox` source (D46) is
+    always shown, and a tier the model failed to give is treated as `act`, so a
+    notification is never withheld on a guess."""
+    def fyi_only(j):
+        if not j.keep or j.tier == "act" or j.tier_defaulted:
+            return False
+        it = by_id.get(j.item_id)
+        return not (it and it.source_id in inbox_ids)
+    acting = {j.item_id for j in judged if j.keep and not fyi_only(j)}
+    fyi = [j.item_id for j in judged if fyi_only(j)]
     rows = [rows_by_id[i] for i in dict.fromkeys(fyi)
             if i not in acting and i in by_id and i in rows_by_id]
-    shown = tuple(dataclasses.replace(j, keep=False) if j.keep and j.tier != "act" else j
+    shown = tuple(dataclasses.replace(j, keep=False) if fyi_only(j) else j
                   for j in judged)
     return shown, rows
 
@@ -313,7 +324,7 @@ def _settle_withheld(conn, withheld, out):
     send of the shown part was confirmed, or when there was nothing to send."""
     for mid, rows in withheld.items():
         store.mark_withheld(conn, mid, rows)
-    out["withheld"] = sum(len(r) for r in withheld.values())
+    out["withheld"] = sum(len(r) for r in withheld.values())   # only when act-only
 
 
 def _failed_line(conn, task, source_id) -> str:
