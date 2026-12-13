@@ -70,6 +70,145 @@ def _row(i) -> str:
             f'{_e(i.text)}</a>')
 
 
+ARROWS = {"up": "\u25b2", "down": "\u25bc", "flat": "\u2013"}
+
+
+def _dir_cls(d) -> str:
+    return f"dir-{d}" if d in cardmod.DIRS else ""
+
+
+def _chip(d, text, label=None) -> str:
+    """D53: arrow glyph plus text; the arrow carries direction without colour.
+    `d` was stated by the card's producer and is never guessed from `text`."""
+    lab = f' <span class="chip-label">{_e(label)}</span>' if label else ""
+    return (f'<span class="chip {_dir_cls(d)}"><span class="chip-arrow" aria-hidden="true">'
+            f'{ARROWS.get(d, "")}</span> {_e(text)}{lab}</span>')
+
+
+def _n(v) -> str:
+    """A coordinate: the renderer formats every number it draws (D53)."""
+    out = f"{round(float(v), 2):.2f}".rstrip("0").rstrip(".")
+    return "0" if out in ("-0", "") else out
+
+
+def _label_num(v) -> str:
+    """A number shown as text: 2 decimals at most, thousands separators."""
+    out = f"{round(float(v), 2):,.2f}".rstrip("0").rstrip(".")
+    return "0" if out in ("-0", "") else out
+
+
+def _spark_svg(values, w, h, pad, cls, label) -> str:
+    """D53: one polyline in a fixed viewBox, last point marked, no axes, no
+    text. Card text reaches the SVG only through `_e` in aria-label."""
+    lo, hi = min(values), max(values)
+    span = (hi - lo) or 1.0
+    n = len(values)
+    pts = []
+    for i, v in enumerate(values):
+        x = pad + (w - 2 * pad) * i / (n - 1)
+        y = h / 2 if hi == lo else pad + (h - 2 * pad) * (1 - (v - lo) / span)
+        pts.append((x, y))
+    line = " ".join(f"{_n(x)},{_n(y)}" for x, y in pts)
+    aria = f"{label}: from {_label_num(values[0])} to {_label_num(values[-1])}"
+    return (f'<svg class="{cls}" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(aria)}" '
+            f'focusable="false"><polyline class="spark-line" points="{line}"/>'
+            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="4.5"/></svg>')
+
+
+def _quotes(b) -> str:
+    rows = []
+    for i in b.items:
+        d = i.changes[0].dir if i.changes else None
+        chips = "".join(_chip(c.dir, c.text, c.label) for c in i.changes)
+        spark = (_spark_svg(i.spark, 120, 48, 6, f"spark q-spark {_dir_cls(d)}", i.name)
+                 if i.spark else "")
+        rows.append(
+            f'<li class="q{" q-nospark" if not spark else ""}">'
+            f'<span class="q-name">{_e(i.name)}</span>'
+            f'<span class="q-value">{_e(i.value)}</span>'
+            + (f'<span class="q-changes">{chips}</span>' if chips else "")
+            + spark + "</li>")
+    return f'<ul class="b-quotes">{"".join(rows)}</ul>'
+
+
+BAR_W, BAR_H, BAR_PAD = 360, 26, 3
+
+
+def _bar_row(it, lo, hi, base, unit, reserve_l, reserve_r) -> str:
+    """One bar in its own SVG. The scale is shared by the block (lo, hi)."""
+    x0, x1 = reserve_l + BAR_PAD, BAR_W - reserve_r - BAR_PAD
+    span = (hi - lo) or 1.0
+    px = lambda v: x0 + (x1 - x0) * (v - lo) / span
+    zero = px(0)
+    end = px(it.value)
+    left, right = min(zero, end), max(zero, end)
+    wid = max(right - left, 3.0)  # a zero value still leaves a visible stub
+    if it.value >= 0:
+        right = left + wid
+    else:
+        left = right - wid
+    tone = _tone(it.tone).strip()
+    parts = []
+    cls = f"bar-rect {tone}".strip()
+    if it.value < 0:
+        cls += " bar-neg"
+    parts.append(f'<rect class="{cls}" x="{_n(left)}" y="4" width="{_n(right - left)}" height="{BAR_H - 8}"/>')
+    if it.value < 0:  # hatching survives greyscale: white stripes inside the bar
+        x = left + 4
+        while x + 3 < right - 2:
+            parts.append(f'<rect class="bar-gap" x="{_n(x)}" y="6" width="3" height="{BAR_H - 12}"/>')
+            x += 8
+    if lo < 0:
+        parts.append(f'<line class="bar-zero" x1="{_n(zero)}" y1="0" x2="{_n(zero)}" y2="{BAR_H}"/>')
+    if base is not None:
+        bx = px(base)
+        parts.append(f'<line class="bar-base" x1="{_n(bx)}" y1="1" x2="{_n(bx)}" y2="{BAR_H - 1}"/>')
+    shown = it.text if it.text is not None else (
+        _label_num(it.value) + (f" {unit}" if unit else ""))
+    if it.value >= 0:
+        parts.append(f'<text class="bar-text" x="{_n(right + 6)}" y="{BAR_H - 7}">{_e(shown)}</text>')
+    else:
+        parts.append(f'<text class="bar-text" x="{_n(left - 6)}" y="{BAR_H - 7}" text-anchor="end">{_e(shown)}</text>')
+    aria = f"{it.label}: {shown}"
+    return (f'<li class="bar"><span class="bar-label">{_e(it.label)}</span>'
+            f'<svg class="bar-svg" viewBox="0 0 {BAR_W} {BAR_H}" role="img" '
+            f'aria-label="{_e(aria)}" focusable="false">{"".join(parts)}</svg></li>')
+
+
+def _bars(b) -> str:
+    vals = [i.value for i in b.items]
+    if b.baseline is not None:
+        vals.append(b.baseline)
+    lo, hi = min(0, min(vals)), max(0, max(vals))
+    def shown(it):
+        return it.text if it.text is not None else (
+            _label_num(it.value) + (f" {b.unit}" if b.unit else ""))
+    est = lambda it: min(150, 9.5 * len(shown(it)) + 10)
+    reserve_r = max((est(i) for i in b.items if i.value >= 0), default=0)
+    reserve_l = max((est(i) for i in b.items if i.value < 0), default=0)
+    head = ""
+    if b.title or b.unit:
+        unit = f' <span class="chart-unit">{_e(b.unit)}</span>' if b.unit else ""
+        head = f'<p class="chart-title">{_e(b.title or "")}{unit}</p>'
+    foot = ""
+    if b.baseline is not None:
+        foot = (f'<p class="chart-note">Dashed line: {_e(_label_num(b.baseline))}</p>')
+    rows = "".join(_bar_row(i, lo, hi, b.baseline, b.unit, reserve_l, reserve_r)
+                   for i in b.items)
+    return f'<div class="b-bars">{head}<ul class="bar-list">{rows}</ul>{foot}</div>'
+
+
+def _spark_block(b) -> str:
+    d = _dir_cls(b.dir)
+    chip = _chip(b.dir, b.text) if b.dir and b.text else (
+        f'<span class="chip">{_e(b.text)}</span>' if b.text else "")
+    svg = _spark_svg(b.values, 360, 68, 8, f"spark spark-big {d}".strip(), b.label)
+    return (f'<figure class="b-spark"><figcaption class="spark-head">'
+            f'<span class="spark-label">{_e(b.label)}</span>{chip}</figcaption>{svg}'
+            f'<p class="spark-range"><span>Low {_e(_label_num(min(b.values)))}</span>'
+            f'<span>High {_e(_label_num(max(b.values)))}</span></p></figure>')
+
+
 def _ask(b, base, state) -> str:
     """D48. `state` is ("open", token), ("answered", label) or None; `base` is
     the configured answers url or None (answers disabled). Only a validated
@@ -115,6 +254,7 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
             f'<div class="fig{_tone(i.tone)}">'
             f'<dt class="fig-label">{_e(i.label)}</dt>'
             f'<dd class="fig-value">{_e(i.value)}</dd>'
+            + (f'<dd class="fig-delta">{_chip(i.delta.dir, i.delta.text)}</dd>' if i.delta else "")
             + (f'<dd class="fig-context">{_e(i.context)}</dd>' if i.context else "")
             + "</div>" for i in b.items)
         return f'<dl class="b-figures">{rows}</dl>'
@@ -144,6 +284,12 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
                 f'rel="noopener noreferrer">{_e(b.text)}</a></p>')
     if isinstance(b, cardmod.Ask):
         return _ask(b, answers_base, state)
+    if isinstance(b, cardmod.Quotes):
+        return _quotes(b)
+    if isinstance(b, cardmod.Bars):
+        return _bars(b)
+    if isinstance(b, cardmod.Spark):
+        return _spark_block(b)
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -253,6 +399,8 @@ def _accent(e) -> str:
 
 def _tile(e, cards) -> str:
     cls = f"tile tile-{_e(_accent(e))}"
+    if e.get("lead") is True:  # D53: the day's headline may take two lines
+        cls += " tile-lead"
     head = f'<span class="tile-title">{_e(e["title"])}</span>'
     if e["status"] == "unavailable":
         return (f'<div class="{cls} tile-unavailable">{head}'
@@ -319,7 +467,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         skel["home.html"], "home.html", title=title, date=day,
         date_long=_e(_long_date(manifest["date"])), head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
-        tiles="".join(_tile(e, cards) for e in chans), css="theme.css")
+        tiles="".join(_tile(e, cards) for e in chans),
+        tiles_class=f"tiles-n-{len(chans)}", css="theme.css")
 
     live = [e for e in chans if e["id"] in cards]
     for ci, e in enumerate(live):

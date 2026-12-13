@@ -7,8 +7,11 @@ A card is JSON, all text plain and never HTML:
             "tone": "<optional: good | warn | bad | info>"},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
-Blocks: heading, text, list, figures, table, quote, link, ask (BLOCK_KEYS
-below is the whole schema). An `ask` is a question with 1 to 4 fixed answers
+Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
+spark (BLOCK_KEYS below is the whole schema). D53: `quotes`, `bars` and `spark`
+are data graphics (an instrument panel, bars, one trend line). Like `ask` they
+are never accepted from a model (NOT_MODEL_BLOCKS): a deterministic writer
+computes them. An `ask` is a question with 1 to 4 fixed answers
 (D48): `{"type": "ask", "id": "<item id>", "text": "<question>",
 "answers": [{"id": "yes", "label": "Yes", "tone": "<optional>"}, ...]}`.
 It is the only block that can lead to anything inbound, and it carries no
@@ -22,6 +25,7 @@ to fit. The renderer (site.py) only ever sees a validated Card, and still
 escapes every field and re-checks every url (R29).
 """
 import json
+import math
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -48,7 +52,21 @@ BLOCK_KEYS = {
     "quote": ({"text"}, {"source"}),
     "link": ({"text", "url"}, set()),
     "ask": ({"id", "text", "answers"}, set()),
+    "quotes": ({"items"}, set()),
+    "bars": ({"items"}, {"title", "unit", "baseline"}),
+    "spark": ({"label", "values"}, {"text", "dir"}),
 }
+# D48, D53: blocks a model writer may not emit (model_writer.check_reply).
+NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
+
+# D53: limits for the data graphics. Numbers are finite and bounded so the
+# renderer's arithmetic can never overflow; text is short so rows never wrap.
+DIRS = ("up", "down", "flat")
+NUM_LIMIT = 1e12
+QUOTES_MAX, BARS_MAX = 8, 8
+SPARK_MIN, SPARK_MAX = 2, 60
+NAME_MAX, VALUE_MAX, CHANGE_TEXT_MAX, CHANGE_LABEL_MAX = 40, 20, 16, 12
+BAR_TEXT_MAX, UNIT_MAX, CHART_TITLE_MAX = 16, 12, 80
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -94,11 +112,19 @@ class ListBlock:
 
 
 @dataclass(frozen=True)
+class Delta:
+    """D53: a direction the producer states; the renderer never infers it."""
+    text: str
+    dir: str
+
+
+@dataclass(frozen=True)
 class Figure:
     label: str
     value: str
     context: str | None = None
     tone: str | None = None
+    delta: Delta | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +167,53 @@ class Ask:
     text: str
     answers: tuple
     type: str = "ask"
+
+
+@dataclass(frozen=True)
+class Change:
+    label: str
+    text: str
+    dir: str
+
+
+@dataclass(frozen=True)
+class Instrument:
+    name: str
+    value: str
+    changes: tuple = ()
+    spark: tuple | None = None
+
+
+@dataclass(frozen=True)
+class Quotes:
+    items: tuple
+    type: str = "quotes"
+
+
+@dataclass(frozen=True)
+class BarItem:
+    label: str
+    value: float
+    text: str | None = None
+    tone: str | None = None
+
+
+@dataclass(frozen=True)
+class Bars:
+    items: tuple
+    title: str | None = None
+    unit: str | None = None
+    baseline: float | None = None
+    type: str = "bars"
+
+
+@dataclass(frozen=True)
+class Spark:
+    label: str
+    values: tuple
+    text: str | None = None
+    dir: str | None = None
+    type: str = "spark"
 
 
 @dataclass(frozen=True)
@@ -195,6 +268,85 @@ def _tone(value, where):
     return value
 
 
+def _dir(value, where):
+    if value not in DIRS:
+        _fail(where, f"must be one of {', '.join(DIRS)}")
+    return value
+
+
+def _num(value, where):
+    """A finite JSON number. A bool is not a number; NaN and infinity (which
+    Python's json accepts) are rejected."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        _fail(where, "must be a number")
+    if not math.isfinite(value) or abs(value) > NUM_LIMIT:
+        _fail(where, f"must be finite and within {NUM_LIMIT:g}")
+    return value
+
+
+def _count(value, where, lo, hi):
+    items = _list(value, where, nonempty=False)
+    if not lo <= len(items) <= hi:
+        _fail(where, f"needs {lo} to {hi} entries, has {len(items)}")
+    return items
+
+
+def _delta(raw, where):
+    _obj(raw, where, {"text", "dir"})
+    return Delta(_str(raw["text"], f"{where}.text", limit=CHANGE_TEXT_MAX),
+                 _dir(raw["dir"], f"{where}.dir"))
+
+
+def _quotes(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, QUOTES_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"name", "value"}, {"changes", "spark"})
+        changes = []
+        for j, c in enumerate(_count(it.get("changes", []), f"{w}.changes", 0, 2)):
+            cw = f"{w}.changes[{j}]"
+            _obj(c, cw, {"label", "text", "dir"})
+            changes.append(Change(
+                _str(c["label"], f"{cw}.label", limit=CHANGE_LABEL_MAX),
+                _str(c["text"], f"{cw}.text", limit=CHANGE_TEXT_MAX),
+                _dir(c["dir"], f"{cw}.dir")))
+        spark = it.get("spark")
+        if spark is not None:
+            spark = tuple(_num(v, f"{w}.spark[{k}]") for k, v in enumerate(
+                _count(spark, f"{w}.spark", SPARK_MIN, SPARK_MAX)))
+        out.append(Instrument(_str(it["name"], f"{w}.name", limit=NAME_MAX),
+                              _str(it["value"], f"{w}.value", limit=VALUE_MAX),
+                              tuple(changes), spark))
+    return Quotes(tuple(out))
+
+
+def _bars(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, BARS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "value"}, {"text", "tone"})
+        text = it.get("text")
+        out.append(BarItem(_str(it["label"], f"{w}.label", limit=NAME_MAX),
+                           _num(it["value"], f"{w}.value"),
+                           _str(text, f"{w}.text", limit=BAR_TEXT_MAX)
+                           if text is not None else None,
+                           _tone(it.get("tone"), f"{w}.tone")))
+    title, unit, base = raw.get("title"), raw.get("unit"), raw.get("baseline")
+    return Bars(tuple(out),
+                _str(title, f"{where}.title", limit=CHART_TITLE_MAX) if title is not None else None,
+                _str(unit, f"{where}.unit", limit=UNIT_MAX) if unit is not None else None,
+                _num(base, f"{where}.baseline") if base is not None else None)
+
+
+def _spark(raw, where):
+    text, d = raw.get("text"), raw.get("dir")
+    vals = tuple(_num(v, f"{where}.values[{k}]") for k, v in enumerate(
+        _count(raw["values"], f"{where}.values", SPARK_MIN, SPARK_MAX)))
+    return Spark(_str(raw["label"], f"{where}.label", limit=NAME_MAX), vals,
+                 _str(text, f"{where}.text", limit=VALUE_MAX) if text is not None else None,
+                 _dir(d, f"{where}.dir") if d is not None else None)
+
+
 def _url(value, where):
     _str(value, where, limit=2000)
     if not URL_RE.fullmatch(value):
@@ -231,6 +383,12 @@ def _block(raw, where):
         return Link(_str(raw["text"], f"{where}.text"), _url(raw["url"], f"{where}.url"))
     if kind == "ask":
         return _ask(raw, where)
+    if kind == "quotes":
+        return _quotes(raw, where)
+    if kind == "bars":
+        return _bars(raw, where)
+    if kind == "spark":
+        return _spark(raw, where)
     if kind == "list":
         items = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
@@ -248,12 +406,14 @@ def _block(raw, where):
         figs = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
             w = f"{where}.items[{i}]"
-            _obj(it, w, {"label", "value"}, {"context", "tone"})
+            _obj(it, w, {"label", "value"}, {"context", "tone", "delta"})
             ctx = it.get("context")
+            delta = it.get("delta")
             figs.append(Figure(_str(it["label"], f"{w}.label"),
                                _str(it["value"], f"{w}.value"),
                                _str(ctx, f"{w}.context") if ctx is not None else None,
-                               _tone(it.get("tone"), f"{w}.tone")))
+                               _tone(it.get("tone"), f"{w}.tone"),
+                               _delta(delta, f"{w}.delta") if delta is not None else None))
         return Figures(tuple(figs))
     # table
     cols = [_str(c, f"{where}.columns[{i}]")
@@ -302,7 +462,16 @@ def _size(block) -> int:
     if isinstance(block, Ask):
         return len(block.text) + sum(len(a.label) for a in block.answers)
     if isinstance(block, Figures):
-        return sum(len(i.label) + len(i.value) + len(i.context or "") for i in block.items)
+        return sum(len(i.label) + len(i.value) + len(i.context or "")
+                   + (len(i.delta.text) if i.delta else 0) for i in block.items)
+    if isinstance(block, Quotes):
+        return sum(len(i.name) + len(i.value) + sum(len(c.text) + len(c.label) for c in i.changes)
+                   for i in block.items)
+    if isinstance(block, Bars):
+        return (len(block.title or "") + len(block.unit or "")
+                + sum(len(i.label) + len(i.text or "") for i in block.items))
+    if isinstance(block, Spark):
+        return len(block.label) + len(block.text or "")
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
 

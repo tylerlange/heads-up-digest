@@ -104,6 +104,8 @@ def build(date, *, cfg=None, now=None) -> dict:
     for ch in cfg.channels:
         entry = {"id": ch.id, "title": ch.title, "accent": ch.accent,
                  "status": "ok", "stale_since": None, "error": None}
+        if ch.lead:
+            entry["lead"] = True
         try:
             text = chan.WRITERS[ch.writer["type"]].run(ch.writer, cfg.edition_dir,
                                                          channel=ch, limits=limits)

@@ -220,6 +220,18 @@ class TestRejections(ModelCase):
             {"type": "ask", "id": "x", "text": "Go?", "answers": [{"id": "y", "label": "Y"}]})
         self.assertIn("ask", self.rejected(json.dumps(d)))
 
+    def test_chart_blocks_are_not_model_output(self):
+        # D53: charts come from deterministic writers only.
+        blocks = {
+            "quotes": {"type": "quotes", "items": [{"name": "n", "value": "1"}]},
+            "bars": {"type": "bars", "items": [{"label": "a", "value": 1}]},
+            "spark": {"type": "spark", "label": "l", "values": [1, 2]}}
+        for kind, block in blocks.items():
+            with self.subTest(kind):
+                d = json.loads(reply())
+                d["screens"][0]["blocks"].append(block)
+                self.assertIn(f"{kind} blocks are not allowed", self.rejected(json.dumps(d)))
+
     def test_unknown_block_and_extra_key(self):
         d = json.loads(reply())
         d["screens"][0]["blocks"].append({"type": "html", "text": "x"})

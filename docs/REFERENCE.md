@@ -59,7 +59,7 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | `curated-digest.env` | `CURATED_DIGEST_HC_PING_URL` (watchdog) | `KEY=value`, mode 0600 |
 | `checks/` | Scripts for `shell` sources. Commands run from the config home | Executables: exit 0 healthy, 1 a finding (stdout is the item), anything else broken (D32) |
 | `edition/edition.yaml` | The edition (D47) | YAML: `title`, `channels` (ids, tile order); optional `theme` (dir), `site_dir`, `limits` (`max_blocks_per_screen`, `max_chars_per_screen`), and the answers keys (D48): `answers_url` (a path such as `/morning/a`, or an absolute http(s) url; unset disables answers), `back_url` (where Cancel and Back go; default `../../`), `allowed_logins` (list of `Tailscale-User-Login` values), `allowed_hosts` (host[:port] list; the forwarded host must be one of them or the request gets 421), `answer_ttl_hours` (1..720, default 36). Relocate with `$CURATED_DIGEST_EDITION_DIR` |
-| `edition/channels/<id>.yaml` | One channel (D47) | YAML: `id` (the file name), `title`, `writer` (`{type: shell, command, timeout?}` runs a command with no shell and a scrubbed environment, stdout is the card; `{type: file, path}`; `{type: model, ...}` below); optional `max_screens` (1..6, default 3), `accent` (a palette name: blue, teal, green, olive, orange, brown, purple, magenta or grey; default by channel position, D52) |
+| `edition/channels/<id>.yaml` | One channel (D47) | YAML: `id` (the file name), `title`, `writer` (`{type: shell, command, timeout?}` runs a command with no shell and a scrubbed environment, stdout is the card; `{type: file, path}`; `{type: model, ...}` below); optional `max_screens` (1..6, default 3), `accent` (a palette name: blue, teal, green, olive, orange, brown, purple, magenta or grey; default by channel position, D52), `lead` (true or false: the tile carries the day's headline and may show two lines, D53) |
 | `voice.md` | The voice the digest is written in | Plain text. Defaults to `prompts/voice.md` |
 
 #### The `model` writer (D49)
@@ -77,11 +77,27 @@ writer:
   label: "Analysis, not advice"  # optional fixed line, added by the writer to every screen
 ```
 
-The model gets the prompt file, the card schema and the items (inside `<untrusted_item>` tags, opaque ids) and nothing else: no tools, no files, no network. It returns `{"tile", "screens"}` as JSON; the writer adds `channel` and `generated_at`. A link is written `"url": "item:<id>"` and replaced with that item's real url; a raw URL, an unknown id, an `ask` block or any schema violation rejects the reply, gets one retry with the error, then the channel is stale or unavailable. A broken source, an empty result from every source, or an over-budget build does the same; a partial card is never written. A provider that reports no cost is charged at a pessimistic estimate, so a free local model still needs a `budget_usd` that covers the estimate (worst case about $0.45 for 40 full-length items at the defaults). `edition build --no-publish` still calls the model (it stores cards, mints nothing); `edition render` never does.
+The model gets the prompt file, the card schema and the items (inside `<untrusted_item>` tags, opaque ids) and nothing else: no tools, no files, no network. It returns `{"tile", "screens"}` as JSON; the writer adds `channel` and `generated_at`. A link is written `"url": "item:<id>"` and replaced with that item's real url; a raw URL, an unknown id, an `ask`, `quotes`, `bars` or `spark` block or any schema violation rejects the reply, gets one retry with the error, then the channel is stale or unavailable. A broken source, an empty result from every source, or an over-budget build does the same; a partial card is never written. A provider that reports no cost is charged at a pessimistic estimate, so a free local model still needs a `budget_usd` that covers the estimate (worst case about $0.45 for 40 full-length items at the defaults). `edition build --no-publish` still calls the model (it stores cards, mints nothing); `edition render` never does.
 
 Market analysis (N4, D49): allowed in a model channel that sets `label: "Analysis, not advice"`. Its sources must be public. The engine adds nothing but `sources` to the input, but it cannot stop a `shell` source from reading private data, so do not point one at holdings or accounts.
 
 The site is one HTML file per screen plus `theme.css`, `manifest.webmanifest` and `icon.svg` (D50): every page links the manifest and sets `theme-color`, so "Add to Home screen" on the device opens it full screen (`display: standalone`, relative `start_url`). Editions are stored under `<state dir>/edition/editions/<date>/` (one card per channel plus `edition.json`) and published to `<state dir>/edition/site` unless `site_dir` says otherwise. The site directory is replaced wholesale and carries a `.edition-site` marker; publishing refuses a non-empty directory without it.
+
+### Edition chart blocks (D53)
+
+Besides `heading`, `text`, `list`, `figures`, `table`, `quote`, `link` and `ask`, a card may hold data graphics. They are drawn as inline SVG, need no script and keep direction readable in greyscale (arrow glyph plus text, colour is extra).
+
+```json
+{"type": "quotes", "items": [{"name": "Northwind Index", "value": "4,120.55",
+  "changes": [{"label": "day", "text": "+0.4%", "dir": "up"}], "spark": [4210, 4195, 4120.55]}]}
+{"type": "bars", "title": "Change vs last week", "unit": "%", "baseline": 0,
+ "items": [{"label": "Squat", "value": 8, "text": "+8%", "tone": "good"}]}
+{"type": "spark", "label": "Weekly volume", "text": "-6%", "dir": "down", "values": [14, 15.2, 18.2]}
+```
+
+Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; `bars` 1 to 8 items, `text` at most 16 characters, `tone` one of good/warn/bad/info; `spark` 2 to 60 `values`. `dir` is `up`, `down` or `flat` and is never inferred from text. Numbers are finite (no NaN or infinity, no strings). A `figures` item may add `delta: {text, dir}`. Any unknown key rejects the card.
+
+These blocks are never accepted from a model writer (the reply is rejected, like `ask`): compute them in a `shell` or `file` writer, or have an instance wrapper add them to a validated card. A model-written text block can sit beside the chart and explain it.
 
 ### Edition answers (D48)
 
