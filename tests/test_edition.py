@@ -328,22 +328,26 @@ class TestSite(EditionCase):
         chain = ["a-1.html", "a-2.html", "b-1.html"]
         nav = {}
         for name in chain:
-            m = re.search(r'class="nav-back" href="([^"]+)">([^<]*)</a>'
-                          r'<span class="nav-pos">([^<]*)</span>'
-                          r'<a class="nav-next" href="([^"]+)">([^<]*)</a>', files[name])
-            nav[name] = m.groups()
-        self.assertEqual(nav["a-1.html"][:4], ("index.html", "Back", "1 / 2", "a-2.html"))
-        self.assertEqual(nav["a-2.html"][0], "a-1.html")
-        self.assertEqual(nav["a-2.html"][2:], ("2 / 2", "b-1.html", "Next: B"))
-        self.assertEqual(nav["b-1.html"][0], "index.html")
-        self.assertEqual(nav["b-1.html"][2], "1 / 1")
-        self.assertEqual(nav["b-1.html"][3], "end.html")
+            body = files[name]
+            m = re.search(r'<nav class="(nav[^"]*)">(?:<a class="nav-back" href="([^"]+)">Back</a>)?'
+                          r'<a class="nav-home" href="index.html">Home</a>'
+                          r'<a class="nav-next" href="([^"]+)">([^<]*)</a></nav>', body)
+            self.assertIsNotNone(m, name)
+            nav[name] = (m.group(2), m.group(3), m.group(4), m.group(1))
+            # The page count is in the header band only.
+            self.assertEqual(body.count("nav-pos"), 0)
+            self.assertEqual(len(re.findall(r">\d / \d<", body)), 1)
+        # First screens: no Back (it would duplicate Home), two-button bar.
+        self.assertEqual(nav["a-1.html"], (None, "a-2.html", "Next", "nav nav-2"))
+        self.assertEqual(nav["a-2.html"], ("a-1.html", "b-1.html", "Next: B", "nav"))
+        self.assertEqual(nav["b-1.html"], (None, "end.html", "End", "nav nav-2"))
+        self.assertIn('<p class="screen-page">2 / 2</p>', files["a-2.html"])
         # Walk home -> end following only Next links.
         seen = []
         here = re.search(r'<a class="tile [^"]*" href="([^"]+)"', files["index.html"]).group(1)
         while here != "end.html":
             seen.append(here)
-            here = nav[here][3]
+            here = nav[here][1]
         self.assertEqual(seen, chain)
         self.assertIn("End of edition", files["end.html"])
         self.assertIn('href="index.html"', files["end.html"])
@@ -511,6 +515,8 @@ class TestSite(EditionCase):
         files = self.site_files("2026-01-02")
         idx = files["index.html"]
         self.assertNotIn("tone-info", idx)
+        # Detail lines only on attention tiles: 1 warn tile of 3.
+        self.assertEqual(idx.count('class="tile-detail"'), 1)
         self.assertEqual(idx.count("tone-warn"), 1)
         self.assertRegex(idx, r'<a class="tile tile-accent-1" href="a-1.html">')
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)

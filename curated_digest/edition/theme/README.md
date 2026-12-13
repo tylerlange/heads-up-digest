@@ -34,7 +34,7 @@ is a paper-like display's browser.
 - Blocks: `b-heading` (h2), `b-text`, `b-list` (each `<li>` holds one `row`, an `<a>` when linked), `b-figures` with `fig`,
   `fig-label`, `fig-value`, `fig-context`, `b-table`, `b-quote` with
   `b-quote-source`, `b-link` (holding a `btn`), `b-ask` (see Asks below).
-- Navigation: `nav` containing `nav-back`, `nav-pos`, `nav-next`.
+- Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`. Body classes in the default skeletons:
   `page-home`, `page-screen`, `page-end`.
 

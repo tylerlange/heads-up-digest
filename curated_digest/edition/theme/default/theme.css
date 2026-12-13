@@ -61,8 +61,9 @@ a { color: var(--ink); text-decoration: none; }
 h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
 
 /* Home header: small edition title over the long date. */
-.masthead { padding: 16px 0 14px; border-bottom: var(--rule-thick); margin-bottom: var(--gap); }
-.masthead-title { margin: 0 0 2px; font-size: var(--size-small); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0 8px; border-bottom: var(--rule-thick); margin-bottom: 8px; }
+.masthead h1 { font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; }
+.masthead-title { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
 .built { display: none; }
 .status, .notice {
   border: var(--rule-thick);
@@ -73,10 +74,11 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 }
 
 /* Home tiles: a stack of blocks. Channel name, then the fact, then detail. */
-.page-home .tiles { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.page-home .tiles { flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .tile {
   display: block;
-  padding: 10px 14px 11px;
+  padding: 7px 14px 8px;
+  min-height: var(--target);
   border: var(--rule);
   border-left: var(--bar) solid var(--ink);
   color: var(--ink);
@@ -85,8 +87,8 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .tile span { display: block; min-width: 0; overflow-wrap: anywhere; }
 .tile-title { font-size: 22px; line-height: 1.2; font-weight: 800; }
 .tile-fact { font-size: var(--size-base); line-height: 1.25; font-weight: 500; }
-.tile-detail { margin-top: 2px; font-size: var(--size-small); line-height: 1.25; }
-.tile-note { margin-top: 2px; font-size: var(--size-small); font-weight: 700; }
+.tile-detail { margin-top: 1px; font-size: 17px; line-height: 1.25; }
+.tile-note { margin-top: 1px; font-size: 17px; font-weight: 700; }
 .tile-unavailable { border-style: dashed; border-left-style: dashed; }
 .tile.tone-good { background: var(--tone-good); }
 .tile.tone-warn { background: var(--tone-warn); border: var(--rule-thick); border-left: var(--tone-bar) solid var(--ink); }
@@ -161,7 +163,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .b-quote-source { font-size: var(--size-small); margin-top: 4px; }
 
 /* Link block and pager buttons share one look: a bordered full-width row. */
-.btn, .nav a, .nav-pos, .home-btn, .end-home a {
+.btn, .nav a, .home-btn, .end-home a {
   font-weight: 700;
   text-align: center;
   text-decoration: none;
@@ -179,12 +181,13 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 /* Pager: in flow at the foot, 24px clear of the bottom edge (body padding). */
 .nav {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.5fr);
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.6fr);
   margin-top: var(--gap);
   border: var(--rule-thick);
   background: var(--paper);
 }
-.nav a, .nav-pos {
+.nav-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.nav a {
   display: block;
   min-width: 0;
   height: var(--target);
@@ -195,8 +198,8 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
   text-overflow: ellipsis;
   font-size: 18px;
 }
-.nav-pos { padding: 0 12px; }
-.nav-back { border-right: var(--rule); }
+.nav-home { border-left: var(--rule); }
+.nav-2 .nav-home { border-left: 0; }
 .nav-next { border-left: var(--rule); }
 
 .end { flex: 1 1 auto; padding-top: 20vh; text-align: center; }

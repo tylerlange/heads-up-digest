@@ -136,12 +136,15 @@ def _screen_file(cid, n) -> str:
     return f"{cid}-{n}.html"
 
 
-def _nav(back, back_label, pos, nxt, next_label) -> str:
-    return ('<nav class="nav">'
-            f'<a class="nav-back" href="{_e(back)}">{_e(back_label)}</a>'
-            f'<span class="nav-pos">{_e(pos)}</span>'
-            f'<a class="nav-next" href="{_e(nxt)}">{_e(next_label)}</a>'
-            "</nav>")
+def _nav(back, pos, nxt, next_label) -> str:
+    """D52: Back | Home | Next. On a channel's first screen Back would be Home,
+    so `back` is None and the bar is two equal buttons, Home | Next. The page
+    count lives in the header band only."""
+    home = '<a class="nav-home" href="index.html">Home</a>'
+    prev = f'<a class="nav-back" href="{_e(back)}">Back</a>' if back else ""
+    cls = "nav" if back else "nav nav-2"
+    return (f'<nav class="{cls}">{prev}{home}'
+            f'<a class="nav-next" href="{_e(nxt)}">{_e(next_label)}</a></nav>')
 
 
 THEME_COLOR = "#ffffff"
@@ -230,10 +233,11 @@ def _tile(e, cards) -> str:
         return (f'<div class="{cls} tile-unavailable">{head}'
                 '<span class="tile-note">Unavailable</span></div>')
     t = cards[e["id"]].tile
-    if t.tone in ("good", "warn", "bad"):  # D52: info and no tone carry no fill
+    attention = t.tone in ("good", "warn", "bad")
+    if attention:  # D52: info and no tone carry no fill and no detail line
         cls += _tone(t.tone)
     inner = head + f'<span class="tile-fact">{_e(t.fact)}</span>'
-    if t.detail:
+    if t.detail and attention:
         inner += f'<span class="tile-detail">{_e(t.detail)}</span>'
     if e["status"] == "stale":
         inner += f'<span class="tile-note">Not updated since {_e(e["stale_since"])}</span>'
@@ -296,7 +300,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             return render_block(b, answers_base=answers_base, state=st)
 
         for n, screen in enumerate(card.screens, 1):
-            back = _screen_file(e["id"], n - 1) if n > 1 else "index.html"
+            back = _screen_file(e["id"], n - 1) if n > 1 else None
             if n < total:
                 nxt, label = _screen_file(e["id"], n + 1), "Next"
             elif nxt_chan:
@@ -309,7 +313,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 channel=_e(e["title"]), screen=_e(screen.title),
                 accent=_e(_accent(e)), notice=notice,
                 blocks="".join(block(b) for b in _blocks_of(screen)),
-                nav=_nav(back, "Back", f"{n} / {total}", nxt, label),
+                nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 
     files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day, head=head,
