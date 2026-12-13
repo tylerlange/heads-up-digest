@@ -127,9 +127,12 @@ no check mark (a tick would read as already chosen). A channel without a card ha
 button. Answer labels are channel titles cut to 16 characters.
 
 Closed state: "Answered: <label>" or "No longer open" is a `<span class="ask-status">`
-inside the question line (18px bold), not a separate paragraph. The answer that was
+inside the question paragraph, drawn as a block of its own under the question
+(18px bold, D62), never run on after it. The answer that was
 given is `<span class="ask-answer ask-answer-chosen">`: filled black with white text.
-Other closed answers are `ask-answer-off` (dashed).
+Other closed answers are `ask-answer-off` (dashed, regular weight). In the
+feedback grid each label is one line (`nowrap`, cut with an ellipsis rather than
+wrapped letter by letter) in a 56px target, 16px bold.
 
 ## Device rules of the default theme (v3, D52)
 
