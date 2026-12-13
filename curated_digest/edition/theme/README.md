@@ -169,7 +169,8 @@ theme should keep them:
   untoned channels show nothing. A day with many attention channels must not read
   as one block of colour.
 - Home is a front page (D64): one lead block (3px accent border, 26px bold headline),
-  then rows of 56px or more with a 1px black rule between them.
+  then rows of 56px or more with a 1px black rule between them (one-line compact rows
+  past eight, D65).
 - A list is a stack of full-width row blocks, no bullets, no underlines; a linked
   row is one anchor, the whole row is the tap target (56px or more).
 - One slim header band (channel, page count), then one title. A first heading

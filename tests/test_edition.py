@@ -1949,8 +1949,9 @@ parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, sh:de.scrol
 
 class TestFrontFit(EditionCase):
     """D64: the front page fits 360, 412 and 480 px wide: nothing wider than the
-    screen, no label wrapped letter by letter, rows 56px or more, and nine
-    channels need no scrolling at 412 x 714. Skipped when no Chrome is installed."""
+    screen, no label wrapped letter by letter, rows 56px or more up to eight index
+    rows, and (D65) one-line compact rows past eight so up to twelve need no scrolling
+    at 412 x 714. Skipped when no Chrome is installed."""
     NAMES = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
              "House and gear", "Long reads", "Night", "Radar", "Garden", "Mail"]
     WIDTHS = ((360, 740), (412, 714), (480, 800))
