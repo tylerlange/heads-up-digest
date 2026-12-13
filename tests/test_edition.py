@@ -984,6 +984,21 @@ class TestSite(EditionCase):
         self.assertIn("A failed \u00b7 built Thu 06:00", idx)
         self.assertNotIn("not up to date", idx)
 
+    def test_tab_title_drops_a_repeated_segment(self):
+        """D62: a screen titled like its channel gives "Desk - Morning edition",
+        not "Desk - Desk - Morning edition"."""
+        self.assertEqual(site._doc_title("Desk", "Desk", "Morning edition"), "Desk - Morning edition")
+        self.assertEqual(site._doc_title(" desk", "Desk ", "Desk"), " desk")
+        self.assertEqual(site._doc_title("Today", "Desk", "Morning edition"),
+                         "Today - Desk - Morning edition")
+        self.edition(["desk"])
+        d = one({"type": "text", "text": "x"}, cid="desk", title="Desk")
+        self.file_channel("desk", d, title="Desk")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        page = self.site_files("2026-01-02")["desk-1.html"]
+        self.assertIn("<title>Desk - Test Edition</title>", page)
+        self.assertNotIn("Desk - Desk", page)
+
     def test_masthead_is_two_rows_date_then_freshness(self):
         """D62: the date and the freshness line are separate rows of one grid, so
         they cannot share a line or overlap on a 360px phone."""

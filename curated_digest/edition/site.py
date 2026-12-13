@@ -538,6 +538,17 @@ def _tile(e, cards) -> str:
 GENERIC_TITLE_WORDS = ("today",)
 
 
+def _doc_title(*parts) -> str:
+    """D62: the tab title, "Screen - Channel - Edition", with a segment dropped
+    when it repeats the one before it (a screen named like its channel would read
+    "Desk - Desk - Morning edition"). Comparison ignores case and edge space."""
+    kept = []
+    for p in parts:
+        if not kept or p.strip().casefold() != kept[-1].strip().casefold():
+            kept.append(p)
+    return " - ".join(kept)
+
+
 def _screen_parts(channel_title, screen):
     """D52: one title, and the header band already names the channel. Returns
     (h1 text, blocks). The screen title is dropped when it is the
@@ -641,6 +652,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
                 channel=_e(e["title"]), screen=_e(screen.title), heading=heading,
+                doc_title=_e(_doc_title(screen.title, e["title"], manifest["title"])),
                 accent=_e("accent-" + _accent(e)), notice=notice,
                 blocks=body(blocks),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
