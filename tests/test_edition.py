@@ -986,8 +986,12 @@ class TestSite(EditionCase):
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         for tone in ("good", "warn", "bad"):
             self.assertNotIn(f"--tone-{tone}", css)
-            for m in re.finditer(r"[^}]*\.tile\.tone-%s[^{}]*\{([^}]*)\}" % tone, css):
-                self.assertNotIn("background", m.group(1))
+            for m in re.finditer(r"([^}]*\.tile\.tone-%s[^{}]*)\{([^}]*)\}" % tone, css):
+                if "::before" not in m.group(1):   # the marker stamp is a white chip, not a tile fill
+                    self.assertNotIn("background", m.group(2))
+        stamp = re.search(r"\.tile\.tone-warn \.tile-title::before, \.tile\.tone-bad \.tile-title::before \{([^}]*)\}", css).group(1)
+        for want in ("background: var(--paper)", "color: var(--ink)", "padding: 0 6px", "font-weight: 900"):
+            self.assertIn(want, stamp)
         self.assertRegex(css, r"\.tile\.tone-good, \.tile\.tone-warn, \.tile\.tone-bad \{ border: var\(--attention-border\)")
         self.assertIn("--attention-border: 3px solid var(--ink)", css)
         # the title strip override is for the dashed unavailable tile only

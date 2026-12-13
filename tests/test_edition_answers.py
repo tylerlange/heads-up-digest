@@ -344,9 +344,9 @@ class TestEndFeedback(AnswersCase):
         self.assertRegex(css, r"\.ask-status \{ display: block;")      # D62: own line
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
 
-    def test_closed_end_page_asks_once_with_the_status_and_a_dimmed_grid(self):
-        """D62: the question appears once, its status is a block of its own, and
-        the grid is the same 2-column grid with every answer off."""
+    def test_closed_end_page_is_one_line_and_home(self):
+        """D62: a closed end-page ask is the single line "Answers closed for this
+        edition." with no question and no dead buttons; Home stays."""
         self.setup_feedback()
         self.assertEqual(self.build()[0], 0)
         with self.db() as c:
@@ -354,12 +354,11 @@ class TestEndFeedback(AnswersCase):
                       (answers.DEFAULT_TTL_HOURS * 3600 + 60,))
         self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
         page = self.page("end.html")
-        self.assertEqual(page.count("Anything not worth reading today?"), 1)
-        self.assertRegex(page, r'<p class="ask-text">Anything not worth reading today\?'
-                               r' <span class="ask-status">No longer open</span></p>')
-        self.assertIn('class="ask-answers ask-n-4 ask-grid"', page)
-        self.assertEqual(page.count('class="ask-answer ask-answer-off"')
-                         + page.count('class="ask-answer tone-good ask-answer-off"'), 4)
+        self.assertIn('<p class="ask-closed">Answers closed for this edition.</p>', page)
+        self.assertNotIn("Anything not worth reading today?", page)
+        self.assertNotIn("ask-answer", page)
+        self.assertNotIn("No longer open", page)
+        self.assertIn('<a class="home" href="index.html">Home</a>', page)
         self.assertNotRegex(page, r"[0-9a-f]{32}")
 
     def test_token_row_is_keyed_by_date_pseudo_channel_and_ask(self):

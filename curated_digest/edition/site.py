@@ -298,6 +298,9 @@ def _ask(b, base, state, grid=False) -> str:
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
+    if grid and base and not live and answered is None:
+        # D62: a closed end-page ask is one line, not a question with dead buttons.
+        return '<p class="ask-closed">Answers closed for this edition.</p>'
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"

@@ -162,8 +162,13 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
    the title keeps the channel accent strip. The dashed unavailable tile stays
    distinct from it. */
 .tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: var(--attention-border); }
-.tile.tone-warn .tile-title::before { content: "! "; }
-.tile.tone-bad .tile-title::before { content: "\00d7  "; }
+/* The marker is a stamp: a white chip with black ink, so it survives a reader
+   that flattens the accent strip behind it. */
+.tile.tone-warn .tile-title::before, .tile.tone-bad .tile-title::before {
+  background: var(--paper); color: var(--ink); padding: 0 6px; margin-right: 6px; font-weight: 900;
+}
+.tile.tone-warn .tile-title::before { content: "!"; }
+.tile.tone-bad .tile-title::before { content: "\00d7"; }
 
 /* Screen header: one slim band filled with the channel accent. */
 .screen-head {
@@ -419,6 +424,8 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .ask-grid .ask-answer.tone-good::before { content: none; }
 .end-feedback .ask-text { text-align: left; font-size: 20px; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
+/* A closed end-page ask (D62) is one line, then Home. */
+.ask-closed { margin: 8px 0 var(--gap); font-size: 20px; line-height: 1.25; text-align: left; }
 /* The answer that was given: filled black, white text, so a closed ask is not
    mistaken for an open one (a dashed outline is every other closed answer). */
 .ask-answer-chosen { background: var(--ink); color: var(--paper); border-style: solid; font-weight: 800; }
@@ -448,7 +455,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
    and gaps at every viewport height so the page never scrolls (412 x 714 holds 11
    tiles with three attention tiles and a two-line lead). A one-line fact is
    clamped; the lead tile (the day's headline, `tile-lead`) may take two lines.
-   Attention tiles keep their 3px border and marker; from 10 tiles on their detail line
+   Attention tiles keep their 3px border and marker; from 11 tiles on their detail line
    is dropped. Fact text stays at 18px. */
 .page-home .tiles-n-9, .page-home .tiles-n-10, .page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }
 .tiles-n-9 .tile, .tiles-n-10 .tile, .tiles-n-11 .tile, .tiles-n-12 .tile { min-height: 0; padding: 2px 14px 3px 24px; }
@@ -457,7 +464,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact, .tiles-n-11 .tile-fact, .tiles-n-12 .tile-fact { font-size: 18px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact, .tiles-n-11 .tile-lead .tile-fact, .tiles-n-12 .tile-lead .tile-fact { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; }
 .tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note, .tiles-n-11 .tile-detail, .tiles-n-11 .tile-note, .tiles-n-12 .tile-detail, .tiles-n-12 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.15; }
-.tiles-n-10 .tile-detail, .tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }
+.tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }   /* D62: 10 tiles have room for it */
 .tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { padding-top: 0; padding-bottom: 1px; }
 .tiles-n-9 .tile.tone-good .tile-title, .tiles-n-9 .tile.tone-warn .tile-title, .tiles-n-9 .tile.tone-bad .tile-title, .tiles-n-10 .tile.tone-good .tile-title, .tiles-n-10 .tile.tone-warn .tile-title, .tiles-n-10 .tile.tone-bad .tile-title, .tiles-n-11 .tile.tone-good .tile-title, .tiles-n-11 .tile.tone-warn .tile-title, .tiles-n-11 .tile.tone-bad .tile-title, .tiles-n-12 .tile.tone-good .tile-title, .tiles-n-12 .tile.tone-warn .tile-title, .tiles-n-12 .tile.tone-bad .tile-title { margin-top: 0; }
 .tile-lead .tile-fact { font-weight: 700; }

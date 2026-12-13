@@ -118,7 +118,7 @@ while the line is 40 characters or fewer, else it is counted; the default CSS al
 sets `nowrap`.
 
 Home capacity: `tiles-n-9` to `tiles-n-12` use one compact layout (4px gaps, 19px
-titles, 18px facts, detail lines dropped from 10 tiles), so 11 tiles with a two-line
+titles, 18px facts, detail lines dropped from 11 tiles), so 11 tiles with a two-line
 lead and three attention tiles fit 412 x 714 without scrolling.
 
 ## End-page feedback (D56)
