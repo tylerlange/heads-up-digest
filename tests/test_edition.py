@@ -89,7 +89,7 @@ class TestCard(unittest.TestCase):
         html = "".join(site.render_block(b) for b in c.screens[0].blocks)
         self.assertIn('class="fig tone-good"', html)
         self.assertIn('<li class="tone-warn">', html)
-        self.assertIn("<li>plain</li>", html)
+        self.assertIn('<li><span class="row">plain</span></li>', html)
         # R31: a tone is never free text that could reach a class attribute.
         for where in ("tile", "figure", "list"):
             bad = one({"type": "figures", "items": [{"label": "l", "value": "v"}]},
@@ -180,7 +180,8 @@ class TestConfig(EditionCase):
             "unknown writer key": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x", "q": 1}},
             "unknown writer": {"id": "a", "title": "A", "writer": {"type": "model"}},
             "max_screens 7": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "max_screens": 7},
-            "bad accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "x y"},
+            "bad accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "accent-9"},
+            "unknown accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "chartreuse"},
             "bad timeout": {"id": "a", "title": "A", "writer": {"type": "shell", "command": "x", "timeout": 0}},
         }
         import yaml
@@ -190,6 +191,59 @@ class TestConfig(EditionCase):
                 (self.edir / "channels" / "a.yaml").write_text(yaml.safe_dump(d))
                 cfg, errors = channels.load()
                 self.assertEqual(len(errors), 1)
+
+    def test_accent_declared_default_by_position_and_rejected(self):
+        self.edition(["a", "b", "c"])
+        self.file_channel("a")
+        self.file_channel("b", accent="grey")
+        self.file_channel("c")
+        cfg, _ = channels.load()
+        # Declared wins; otherwise the palette colour for the channel's position.
+        self.assertEqual([c.accent for c in cfg.channels], ["blue", "grey", "green"])
+        cfg2, _ = channels.load()
+        self.assertEqual([c.accent for c in cfg2.channels], [c.accent for c in cfg.channels])
+        self.assertEqual(len(channels.ACCENTS), 9)
+        import yaml
+        (self.edir / "channels" / "a.yaml").write_text(yaml.safe_dump(
+            {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"},
+             "accent": "chartreuse"}))
+        cfg3, errors = channels.load()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("accent must be one of blue", str(errors[0]))
+
+    def test_legacy_accent_tokens_load_as_palette_names(self):
+        self.edition(["a", "b"])
+        self.file_channel("a", accent="accent-3")
+        self.file_channel("b", accent="accent-8")
+        cfg, errors = channels.load()
+        self.assertEqual(errors, [])
+        self.assertEqual([c.accent for c in cfg.channels], ["green", "magenta"])
+
+    def test_long_date_is_locale_independent(self):
+        self.assertEqual(site._long_date("2026-12-12"), "Saturday 12 December")
+        self.assertEqual(site._long_date("2026-01-05"), "Monday 5 January")
+
+    def test_link_block_is_compact_unless_short_and_last(self):
+        c = card.validate(one({"type": "link", "text": "Source: thermostat log",
+                               "url": "https://h.example/a"}), channel_id="a", max_screens=3)
+        b = c.screens[0].blocks[0]
+        self.assertIn('class="src"', site.render_block(b))
+        short = card.validate(one({"type": "link", "text": "Read", "url": "https://h.example/a"}),
+                              channel_id="a", max_screens=3).screens[0].blocks[0]
+        self.assertIn('class="btn"', site.render_block(short, last=True))
+        self.assertIn('class="src"', site.render_block(short, last=False))
+
+    def test_accent_is_a_class_on_tile_and_body_and_legacy_tokens_map(self):
+        self.edition(["a", "b"])
+        self.file_channel("a", accent="purple")
+        self.file_channel("b")
+        build.build("2026-01-02")
+        files = self.site_files("2026-01-02")
+        self.assertIn('class="tile tile-purple"', files["index.html"])
+        self.assertIn('class="tile tile-teal"', files["index.html"])
+        self.assertIn("<body class=\"page-screen accent-purple\">", files["a-1.html"])
+        self.assertEqual(site._accent({"accent": "accent-3"}), "green")
+        self.assertEqual(site._accent({"accent": 'x" onclick="y'}), "blue")
 
     def test_edition_yaml_unknown_key_is_fatal(self):
         self.edition(["a"], bogus=1)
@@ -202,7 +256,7 @@ class TestConfig(EditionCase):
         self.file_channel("a")
         self.file_channel("b")
         cfg, errors = channels.load()
-        self.assertEqual([c.accent for c in cfg.channels], ["accent-1", "accent-2"])
+        self.assertEqual([c.accent for c in cfg.channels], ["blue", "teal"])
         self.assertEqual(cfg.channels[0].max_screens, 3)
         self.assertEqual(cfg.site_dir, self.state / "edition" / "site")
         self.assertEqual(cfg.theme, channels.DEFAULT_THEME)
@@ -317,7 +371,7 @@ class TestSite(EditionCase):
         self.assertIn("Built 05:30", idx)
         self.assertIn("2026-01-02", idx)
         self.assertLess(idx.index("a-1.html"), idx.index("b-1.html"))
-        self.assertRegex(idx, r'<a class="tile tile-accent-1" href="a-1.html">')
+        self.assertRegex(idx, r'<a class="tile tile-blue" href="a-1.html">')
         self.assertIn('name="viewport"', idx)
         self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
                                       "end.html", "theme.css", "manifest.webmanifest",
@@ -328,22 +382,26 @@ class TestSite(EditionCase):
         chain = ["a-1.html", "a-2.html", "b-1.html"]
         nav = {}
         for name in chain:
-            m = re.search(r'class="nav-back" href="([^"]+)">([^<]*)</a>'
-                          r'<span class="nav-pos">([^<]*)</span>'
-                          r'<a class="nav-next" href="([^"]+)">([^<]*)</a>', files[name])
-            nav[name] = m.groups()
-        self.assertEqual(nav["a-1.html"][:4], ("index.html", "Back", "1 / 2", "a-2.html"))
-        self.assertEqual(nav["a-2.html"][0], "a-1.html")
-        self.assertEqual(nav["a-2.html"][2:], ("2 / 2", "b-1.html", "Next: B"))
-        self.assertEqual(nav["b-1.html"][0], "index.html")
-        self.assertEqual(nav["b-1.html"][2], "1 / 1")
-        self.assertEqual(nav["b-1.html"][3], "end.html")
+            body = files[name]
+            m = re.search(r'<nav class="(nav[^"]*)">(?:<a class="nav-back" href="([^"]+)">Back</a>)?'
+                          r'<a class="nav-home" href="index.html">Home</a>'
+                          r'<a class="nav-next" href="([^"]+)">([^<]*)</a></nav>', body)
+            self.assertIsNotNone(m, name)
+            nav[name] = (m.group(2), m.group(3), m.group(4), m.group(1))
+            # The page count is in the header band only.
+            self.assertEqual(body.count("nav-pos"), 0)
+            self.assertEqual(len(re.findall(r">\d / \d<", body)), 1)
+        # First screens: no Back (it would duplicate Home), two-button bar.
+        self.assertEqual(nav["a-1.html"], (None, "a-2.html", "Next", "nav nav-2"))
+        self.assertEqual(nav["a-2.html"], ("a-1.html", "b-1.html", "B \u203a", "nav"))
+        self.assertEqual(nav["b-1.html"], (None, "end.html", "End", "nav nav-2"))
+        self.assertIn('<p class="screen-page">2 / 2</p>', files["a-2.html"])
         # Walk home -> end following only Next links.
         seen = []
         here = re.search(r'<a class="tile [^"]*" href="([^"]+)"', files["index.html"]).group(1)
         while here != "end.html":
             seen.append(here)
-            here = nav[here][3]
+            here = nav[here][1]
         self.assertEqual(seen, chain)
         self.assertIn("End of edition", files["end.html"])
         self.assertIn('href="index.html"', files["end.html"])
@@ -355,7 +413,7 @@ class TestSite(EditionCase):
         self.file_channel("b", good("b", screens=1))
         build.build("2026-01-02")
         files = self.site_files("2026-01-02")
-        self.assertIn('href="b-1.html">Next: B', files["a-1.html"])
+        self.assertIn('href="b-1.html">B \u203a', files["a-1.html"])
 
     def test_escaping_and_no_raw_script(self):
         text = {"type": "text", "text": EVIL}
@@ -387,7 +445,11 @@ class TestSite(EditionCase):
         self.file_channel("a", bad)
         self.assertEqual(build.build("2026-01-01")["unavailable"], ["a"])
         # A hand-edited stored card is re-checked by the renderer too.
-        self.assertEqual(site._anchor("x", "javascript:alert(1)"), "x")
+        item = unittest.mock.Mock(text="x", url="javascript:alert(1)")
+        self.assertEqual(site._row(item), '<span class="row">x</span>')
+        link = card.Link(text="x", url="javascript:alert(1)")
+        self.assertEqual(site.render_block(link),
+                         '<p class="b-link"><span class="btn">x</span></p>')
 
     def test_render_with_other_theme_runs_no_writer(self):
         self.make()
@@ -472,6 +534,117 @@ class TestSite(EditionCase):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
                 self.assertEqual(out.count('<li><a class="ask-answer'), n)
 
+    # D52: theme v3.
+    def test_linked_list_row_is_one_anchor_around_the_whole_row(self):
+        c = card.validate(one({"type": "list", "items": [
+            {"text": "A long headline that wraps <b>twice</b>", "url": "https://h.example/x"},
+            {"text": "no link"}]}), channel_id="a", max_screens=3)
+        out = site.render_block(c.screens[0].blocks[0])
+        self.assertIn('<li><a class="row" href="https://h.example/x" '
+                      'rel="noopener noreferrer">A long headline that wraps '
+                      '&lt;b&gt;twice&lt;/b&gt;</a></li>', out)
+        self.assertEqual(out.count("<a "), 1)
+        self.assertNotIn("<b>", out)
+
+    def test_duplicate_first_heading_is_dropped(self):
+        for head, shown in (("  s1 ", False), ("Other", True)):
+            d = one({"type": "heading", "text": head}, {"type": "text", "text": "body"},
+                    title="S1")
+            self.edition(["a"])
+            self.file_channel("a", d)
+            build.build("2026-01-02")
+            page = self.site_files("2026-01-02")["a-1.html"]
+            with self.subTest(head=head):
+                self.assertEqual("b-heading" in page, shown)
+                self.assertIn("body", page)
+
+    def _page(self, *blocks, title="S1"):
+        self.edition(["a"])
+        self.file_channel("a", one(*blocks, title=title))
+        build.build("2026-01-02")
+        return self.site_files("2026-01-02")["a-1.html"]
+
+    def test_screen_title_repeating_channel_is_dropped(self):
+        text = {"type": "text", "text": "body"}
+        for title in ("A", " a ", "A today", "A Today", "Today"):
+            with self.subTest(title=title):
+                page = self._page(text, title=title)
+                # No heading to promote: the one h1 falls back to the channel title.
+                self.assertEqual(page.count("<h1"), 1)
+                self.assertIn('<h1 class="screen-title">A</h1>', page)
+        # Not redundant: kept as the one h1.
+        self.assertIn('<h1 class="screen-title">Weekly</h1>', self._page(text, title="Weekly"))
+        self.assertIn("<h1", self._page(text, title="A tomorrow"))
+
+    def test_leading_heading_is_promoted_when_title_dropped(self):
+        page = self._page({"type": "heading", "text": "The conclusion"},
+                          {"type": "text", "text": "body"}, title="A today")
+        self.assertIn('<h1 class="screen-title">The conclusion</h1>', page)
+        self.assertNotIn("b-heading", page)
+        # A later heading stays a sub-heading.
+        page = self._page({"type": "text", "text": "x"},
+                          {"type": "heading", "text": "Later"}, title="A")
+        self.assertIn('<h2 class="b-heading">Later</h2>', page)
+        self.assertIn('<h1 class="screen-title">A</h1>', page)
+
+    def test_list_next_to_ask_is_neutral_and_uniform_tone_is_dropped(self):
+        ask = {"type": "ask", "id": "q", "text": "Q?",
+               "answers": [{"id": "y", "label": "Yes"}]}
+        lst = {"type": "list", "items": [{"text": "x", "tone": "warn"}, {"text": "y"}]}
+        self.assertNotIn("tone-", self._page(lst, ask))
+        self.assertIn("tone-warn", self._page(lst))
+        same = {"type": "list", "items": [{"text": "x", "tone": "good"},
+                                          {"text": "y", "tone": "good"}]}
+        self.assertNotIn("tone-", self._page(same))
+
+    def test_info_tile_has_no_fill_class_or_glyph_and_warn_keeps_marker(self):
+        self.edition(["a", "b", "c"])
+        for cid, tone in (("a", "info"), ("b", "warn"), ("c", None)):
+            d = good(cid, screens=1)
+            if tone:
+                d["tile"]["tone"] = tone
+            self.file_channel(cid, d)
+        build.build("2026-01-02")
+        files = self.site_files("2026-01-02")
+        idx = files["index.html"]
+        self.assertNotIn("tone-info", idx)
+        # Detail lines only on attention tiles: 1 warn tile of 3.
+        self.assertEqual(idx.count('class="tile-detail"'), 1)
+        self.assertEqual(idx.count("tone-warn"), 1)
+        self.assertRegex(idx, r'<a class="tile tile-blue" href="a-1.html">')
+        css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
+        self.assertNotIn('content: "i"', css)
+        self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
+
+    def test_home_shows_long_date_and_keeps_iso_datetime(self):
+        idx = self.make()["index.html"]
+        self.assertIn('<time class="date" datetime="2026-01-02">Friday 2 January</time>', idx)
+        self.assertEqual(site._long_date("not a date"), "not a date")
+
+    def test_table_numeric_columns_are_marked(self):
+        c = card.validate(one({"type": "table", "columns": ["Name", "Price", "Day"],
+                               "rows": [["S&P", "705.29", "+0.3%"], ["Oil", "61.10", "-1.2%"]]}),
+                          channel_id="a", max_screens=3)
+        out = site.render_block(c.screens[0].blocks[0])
+        self.assertIn('<th class="num">Price</th>', out)
+        self.assertIn('<td class="num">+0.3%</td>', out)
+        self.assertIn("<td>S&amp;P</td>", out)
+        self.assertNotIn('<th class="num">Name', out)
+
+    def test_toned_answer_and_list_row_render_classes(self):
+        c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
+            {"id": "y", "label": "Yes", "tone": "good"}, {"id": "n", "label": "No"}]})),
+            channel_id="a", max_screens=3)
+        out = site.render_block(c.screens[0].blocks[0], answers_base="/a", state=("open", "0" * 32))
+        self.assertIn('class="ask-answer tone-good"', out)
+
+    def test_link_block_is_a_button_row(self):
+        c = card.validate(one({"type": "link", "text": "Read", "url": "https://h.example/a"}),
+                          channel_id="a", max_screens=3)
+        out = site.render_block(c.screens[0].blocks[0])
+        self.assertEqual(out, '<p class="b-link"><a class="btn" href="https://h.example/a" '
+                              'rel="noopener noreferrer">Read</a></p>')
+
     def test_theme_css_device_rules(self):
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         for px in re.findall(r"font-size:\s*(\d+)px", css):
@@ -479,7 +652,7 @@ class TestSite(EditionCase):
         for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
             self.assertGreaterEqual(int(px), 16, name)
         self.assertIn("--bottom-safe: 24px", css)
-        self.assertIn("--corner: 64px", css)
+        self.assertIn("--side: 22px", css)
         self.assertRegex(css, r"--target:\s*(5[6-9]|[6-9]\d)px")
         self.assertIn("color: var(--ink)", css)
         self.assertIn("--ink: #000;", css)

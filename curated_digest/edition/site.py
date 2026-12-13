@@ -26,9 +26,10 @@ from pathlib import Path
 from string import Template
 
 from . import card as cardmod
+from .channels import ACCENTS, LEGACY_ACCENT_RE
 
 SKELETONS = ("home.html", "screen.html", "end.html")
-ACCENT_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+NUM_RE = re.compile(r"[+\-\u2212]?[$\u20ac\u00a3]?\d[\d,]*(\.\d+)?\s?(%|pt|bp|x|[kKmMbB])?")
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
 # Stored cards were validated against the channel's own limits at build time;
 # the renderer only needs to bound what it will read back.
@@ -54,16 +55,19 @@ def _href(url):
     return _e(url) if cardmod.URL_RE.fullmatch(url or "") else None
 
 
-def _anchor(text, url) -> str:
-    href = _href(url)
-    if href is None:
-        return _e(text)
-    return f'<a href="{href}" rel="noopener noreferrer">{_e(text)}</a>'
-
-
 def _tone(tone) -> str:
     """A class for a card's tone, from the closed set only."""
     return f" tone-{tone}" if tone in cardmod.TONES else ""
+
+
+def _row(i) -> str:
+    """D52: a list row is one block. A linked row is a single anchor around the
+    whole text, so the entire row is the tap target."""
+    href = _href(i.url) if i.url else None
+    if href is None:
+        return f'<span class="row">{_e(i.text)}</span>'
+    return (f'<a class="row" href="{href}" rel="noopener noreferrer">'
+            f'{_e(i.text)}</a>')
 
 
 def _ask(b, base, state) -> str:
@@ -91,16 +95,20 @@ def _ask(b, base, state) -> str:
             f'{note}</section>')
 
 
-def render_block(b, *, answers_base=None, state=None) -> str:
+def render_block(b, *, answers_base=None, state=None, neutral=False,
+                 last=True) -> str:
+    """`neutral` drops a list's tones (D52: a list next to an ask is not an alert)."""
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
         return f'<p class="b-text">{_lines(b.text)}</p>'
     if isinstance(b, cardmod.ListBlock):
+        tones = {i.tone for i in b.items}
+        # A tone that every row shares carries no information: draw none.
+        keep = not neutral and not (len(b.items) > 1 and len(tones) == 1)
         rows = "".join(
-            (f'<li class="{_tone(i.tone).strip()}">' if i.tone else "<li>")
-            + f"{_anchor(i.text, i.url) if i.url else _e(i.text)}</li>"
-            for i in b.items)
+            (f'<li class="{_tone(i.tone).strip()}">' if i.tone and keep else "<li>")
+            + _row(i) + "</li>" for i in b.items)
         return f'<ul class="b-list">{rows}</ul>'
     if isinstance(b, cardmod.Figures):
         rows = "".join(
@@ -111,8 +119,14 @@ def render_block(b, *, answers_base=None, state=None) -> str:
             + "</div>" for i in b.items)
         return f'<dl class="b-figures">{rows}</dl>'
     if isinstance(b, cardmod.Table):
-        head = "".join(f"<th>{_e(c)}</th>" for c in b.columns)
-        body = "".join("<tr>" + "".join(f"<td>{_e(c)}</td>" for c in r) + "</tr>"
+        # A column whose every cell looks like a number is right-aligned and
+        # never wraps. Layout only; nothing is inferred about meaning.
+        num = [bool(b.rows) and all(NUM_RE.fullmatch(r[i].strip()) for r in b.rows)
+               for i in range(len(b.columns))]
+        cls = lambda i: ' class="num"' if num[i] else ""
+        head = "".join(f"<th{cls(i)}>{_e(c)}</th>" for i, c in enumerate(b.columns))
+        body = "".join("<tr>" + "".join(f"<td{cls(i)}>{_e(c)}</td>"
+                                        for i, c in enumerate(r)) + "</tr>"
                        for r in b.rows)
         return (f'<table class="b-table"><thead><tr>{head}</tr></thead>'
                 f"<tbody>{body}</tbody></table>")
@@ -120,7 +134,14 @@ def render_block(b, *, answers_base=None, state=None) -> str:
         src = f'<footer class="b-quote-source">{_e(b.source)}</footer>' if b.source else ""
         return f'<blockquote class="b-quote"><p>{_lines(b.text)}</p>{src}</blockquote>'
     if isinstance(b, cardmod.Link):
-        return f'<p class="b-link">{_anchor(b.text, b.url)}</p>'
+        # D52: the heavy button is for a short label ("Read") closing a screen;
+        # anything else (a source name mid-page) is a compact row.
+        kind = "btn" if last and len(b.text) <= 12 else "src"
+        href = _href(b.url)
+        if href is None:
+            return f'<p class="b-link"><span class="{kind}">{_e(b.text)}</span></p>'
+        return (f'<p class="b-link"><a class="{kind}" href="{href}" '
+                f'rel="noopener noreferrer">{_e(b.text)}</a></p>')
     if isinstance(b, cardmod.Ask):
         return _ask(b, answers_base, state)
     raise TypeError(f"unknown block {type(b).__name__}")
@@ -130,12 +151,15 @@ def _screen_file(cid, n) -> str:
     return f"{cid}-{n}.html"
 
 
-def _nav(back, back_label, pos, nxt, next_label) -> str:
-    return ('<nav class="nav">'
-            f'<a class="nav-back" href="{_e(back)}">{_e(back_label)}</a>'
-            f'<span class="nav-pos">{_e(pos)}</span>'
-            f'<a class="nav-next" href="{_e(nxt)}">{_e(next_label)}</a>'
-            "</nav>")
+def _nav(back, pos, nxt, next_label) -> str:
+    """D52: Back | Home | Next. On a channel's first screen Back would be Home,
+    so `back` is None and the bar is two equal buttons, Home | Next. The page
+    count lives in the header band only."""
+    home = '<a class="nav-home" href="index.html">Home</a>'
+    prev = f'<a class="nav-back" href="{_e(back)}">Back</a>' if back else ""
+    cls = "nav" if back else "nav nav-2"
+    return (f'<nav class="{cls}">{prev}{home}'
+            f'<a class="nav-next" href="{_e(nxt)}">{_e(next_label)}</a></nav>')
 
 
 THEME_COLOR = "#ffffff"
@@ -185,6 +209,20 @@ def _built(stamp) -> str:
         return ""
 
 
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+          "August", "September", "October", "November", "December")
+
+
+def _long_date(day) -> str:
+    """"Saturday 12 December" from an ISO date; the raw text if it is not one."""
+    try:
+        d = datetime.strptime(str(day), "%Y-%m-%d")
+    except ValueError:
+        return str(day)
+    return f"{WEEKDAYS[d.weekday()]} {d.day} {MONTHS[d.month - 1]}"
+
+
 def _load(edition_dir: Path):
     """(manifest, {channel id: Card}). A stored card that cannot be read
     turns that channel unavailable on the page instead of failing the render
@@ -204,8 +242,13 @@ def _load(edition_dir: Path):
 
 
 def _accent(e) -> str:
+    """A palette name from the closed set. Stored editions from before D52 hold
+    `accent-N`; those map to the Nth palette colour."""
     a = e.get("accent")
-    return a if isinstance(a, str) and ACCENT_RE.fullmatch(a) else "accent-1"
+    if a in ACCENTS:
+        return a
+    m = LEGACY_ACCENT_RE.fullmatch(a) if isinstance(a, str) else None
+    return ACCENTS[int(m.group(1)) - 1] if m else ACCENTS[0]
 
 
 def _tile(e, cards) -> str:
@@ -215,13 +258,37 @@ def _tile(e, cards) -> str:
         return (f'<div class="{cls} tile-unavailable">{head}'
                 '<span class="tile-note">Unavailable</span></div>')
     t = cards[e["id"]].tile
-    cls += _tone(t.tone)
+    attention = t.tone in ("good", "warn", "bad")
+    if attention:  # D52: info and no tone carry no fill and no detail line
+        cls += _tone(t.tone)
     inner = head + f'<span class="tile-fact">{_e(t.fact)}</span>'
-    if t.detail:
+    if t.detail and attention:
         inner += f'<span class="tile-detail">{_e(t.detail)}</span>'
     if e["status"] == "stale":
         inner += f'<span class="tile-note">Not updated since {_e(e["stale_since"])}</span>'
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
+
+
+GENERIC_TITLE_WORDS = ("today",)
+
+
+def _screen_parts(channel_title, screen):
+    """D52: one title, and the header band already names the channel. Returns
+    (h1 text, blocks). The screen title is dropped when it is the
+    channel title, the channel title plus a generic word, or just "Today"; the
+    first block is then promoted to h1 if it is a heading. A kept title drops a
+    first heading that repeats it."""
+    blocks = list(screen.blocks)
+    t, c = screen.title.strip().casefold(), channel_title.strip().casefold()
+    redundant = (t == c or t == "today"
+                 or t in {f"{c} {w}" for w in GENERIC_TITLE_WORDS})
+    first = blocks[0] if blocks and isinstance(blocks[0], cardmod.Heading) else None
+    if redundant:
+        # Every screen keeps one h1: with no heading to promote, the channel title.
+        return (first.text, blocks[1:]) if first else (channel_title, blocks)
+    if first and first.text.strip().casefold() == t:
+        blocks = blocks[1:]
+    return screen.title, blocks
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
@@ -249,7 +316,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         status = (f'<p class="status">{len(broken)} of {len(chans)} '
                   "channels not up to date</p>")
     files["index.html"] = _fill(
-        skel["home.html"], "home.html", title=title, date=day, head=head,
+        skel["home.html"], "home.html", title=title, date=day,
+        date_long=_e(_long_date(manifest["date"])), head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
         tiles="".join(_tile(e, cards) for e in chans), css="theme.css")
 
@@ -262,31 +330,44 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
                       f'{_e(e["stale_since"])}</p>')
-        def block(b, e=e):
+        def block(b, e=e, neutral=False, last=True):
             st = None
             if (isinstance(b, cardmod.Ask) and answers_base and token_for
                     and e["status"] == "ok"):
                 st = token_for(manifest["date"], e["id"], b)
-            return render_block(b, answers_base=answers_base, state=st)
+            return render_block(b, answers_base=answers_base, state=st,
+                                neutral=neutral, last=last)
+
+        def body(blocks, block=block):
+            out = []
+            for i, b in enumerate(blocks):
+                near = blocks[max(i - 1, 0):i] + blocks[i + 1:i + 2]
+                out.append(block(b, neutral=any(isinstance(x, cardmod.Ask)
+                                                for x in near),
+                                last=i == len(blocks) - 1))
+            return "".join(out)
 
         for n, screen in enumerate(card.screens, 1):
-            back = _screen_file(e["id"], n - 1) if n > 1 else "index.html"
+            back = _screen_file(e["id"], n - 1) if n > 1 else None
             if n < total:
                 nxt, label = _screen_file(e["id"], n + 1), "Next"
             elif nxt_chan:
                 nxt = _screen_file(nxt_chan["id"], 1)
-                label = f'Next: {nxt_chan["title"]}'
+                label = f'{nxt_chan["title"]} \u203a'
             else:
                 nxt, label = "end.html", "End"
+            h1, blocks = _screen_parts(e["title"], screen)
+            heading = f'<h1 class="screen-title">{_e(h1)}</h1>' if h1 else ""
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
-                channel=_e(e["title"]), screen=_e(screen.title),
-                accent=_e(_accent(e)), notice=notice,
-                blocks="".join(block(b) for b in screen.blocks),
-                nav=_nav(back, "Back", f"{n} / {total}", nxt, label),
+                channel=_e(e["title"]), screen=_e(screen.title), heading=heading,
+                accent=_e("accent-" + _accent(e)), notice=notice,
+                blocks=body(blocks),
+                nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 
-    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day, head=head,
+    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
+                              date_long=_e(_long_date(manifest["date"])), head=head,
                               home='<a class="home" href="index.html">Home</a>',
                               css="theme.css")
     return files
