@@ -674,16 +674,24 @@ def _lead(chans, cards):
     unavailable or has no detail stays in the index as an ordinary row; no other
     channel is promoted in its place. A sat-out lead (D63) is not in `chans`."""
     for e in chans:
-        if e.get("lead") is True and e["id"] in cards and cards[e["id"]].tile.detail:
+        if e.get("lead") is True and e["id"] in cards and _dek(cards[e["id"]]):
             return e
     return None
+
+
+def _dek(card) -> str:
+    """The lead's dek: the tile detail, unless it only states the read time the
+    tag already carries ("16 min read")."""
+    d = (card.tile.detail or "").strip()
+    return "" if DECLARED_READ_RE.fullmatch(d) else d
 
 
 def _row_fact(title, fact) -> str:
     """D64: the row's name already sits above the fact, so a fact that begins
     with it ("Desk not prepared" under DESK) loses it: "Not prepared". Case is
-    ignored; a name must be followed by a space or a colon; never stripped to nothing."""
-    m = re.match(r"\s*" + re.escape(title.strip()) + r"(?:\s*:\s*|\s+)(\S.*)", fact, re.IGNORECASE | re.DOTALL)
+    ignored; a name must be followed by a space or a colon and then a word character
+    ("Desk - not ready" stays as it is); never stripped to nothing."""
+    m = re.match(r"\s*" + re.escape(title.strip()) + r"(?:\s*:\s*|\s+)(\w.*)", fact, re.IGNORECASE | re.DOTALL)
     if not m:
         return fact
     rest = m.group(1).strip()
@@ -700,8 +708,8 @@ def _lead_block(e, cards) -> str:
     inner = (f'<span class="lead-tag">{tag}</span>'
              f'<span class="lead-fact">{_e(c.tile.fact)}</span>')
     # The dek is dropped when it only states the read time the tag already carries.
-    if c.tile.detail and not DECLARED_READ_RE.search(c.tile.detail):
-        inner += f'<span class="lead-detail">{_e(c.tile.detail)}</span>'
+    if _dek(c):
+        inner += f'<span class="lead-detail">{_e(_dek(c))}</span>'
     if e["status"] == "stale":
         inner += f'<span class="lead-note">Not updated since {_e(e["stale_since"])}</span>'
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'

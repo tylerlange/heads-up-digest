@@ -1856,13 +1856,20 @@ class TestFrontPage(EditionCase):
         self.assertIn('<a class="lead tile-blue" href="a-1.html">', idx)
         self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
 
-    def test_lead_dek_is_dropped_when_it_only_states_the_read_time(self):
+    def test_a_read_time_alone_is_no_dek(self):
+        # the tag already carries the minutes, so "16 min read" alone is no dek: the
+        # channel is an ordinary row, not a lead (a lead needs a dek)
         d = good("a")
         d["tile"] = {"fact": "Two long pieces", "detail": "16 min read"}
+        idx = self.front([("a", d, {"lead": True}), ("b", good("b"), {})])["index.html"]
+        self.assertNotIn('<a class="lead ', idx)
+        self.assertIn('<a class="row tile-blue" href="a-1.html">', idx)
+
+    def test_a_dek_that_mentions_a_read_time_keeps_its_content(self):
+        d = good("a")
+        d["tile"] = {"fact": "Two long pieces", "detail": "Five families sued; 16 min read"}
         idx = self.front([("a", d, {"lead": True})])["index.html"]
-        self.assertIn('<span class="lead-tag">A \u00b7 16 min</span>', idx)
-        self.assertNotIn("lead-detail", idx)
-        self.assertNotIn("16 min read", idx)
+        self.assertIn('<span class="lead-detail">Five families sued; 16 min read</span>', idx)
 
     def test_row_fact_loses_the_channels_own_name(self):
         for title, fact, want in (("Desk", "Desk not prepared", "Not prepared"),
@@ -1871,6 +1878,8 @@ class TestFrontPage(EditionCase):
                                   ("Desk", "Deskwork piles up", "Deskwork piles up"),   # not a whole word
                                   ("Desk", "Desk", "Desk"),                              # never empty
                                   ("Desk", "Desk:", "Desk:"),
+                                  ("Desk", "Desk - not ready", "Desk - not ready"),     # no leading punctuation
+                                  ("Desk", "Desk & more", "Desk & more"),
                                   ("News", "Arapahoe upzones", "Arapahoe upzones")):
             self.assertEqual(site._row_fact(title, fact), want, (title, fact))
         d = good("a")
