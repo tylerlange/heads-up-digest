@@ -1412,15 +1412,24 @@ list.
   one bordered block in its accent colour: a small uppercase tag "Channel" (plus
   " · N min" from 3 minutes; with the attention stamp when its tile has attention), the tile fact as a 26px
   bold headline (up to three lines), the tile detail as one 17px line. The whole block is one
-  link to the channel's first page. The first lead wins if several are flagged; the
-  rest are ordinary rows.
+  link to the channel's first page. A lead needs a tile detail (the block is a
+  headline plus a dek): a `lead: true` channel whose tile has none is an ordinary row
+  in its edition position, and no other channel is promoted in its place. If several
+  channels are flagged, the first one with a card and a detail takes the block and
+  the rest are ordinary rows. A dek that only states the read time ("16 min read")
+  is dropped from the block, since the tag carries the minutes.
 - **Index.** Every other channel on the edition, in edition order, is one row: an
   8px accent bar, the channel name (16px uppercase, attention stamp when it has
-  attention) over the tile fact (17px semibold, two lines, one line from nine
-  channels), and "N m" right-aligned only from 3 minutes; under that the cell is absent and the fact takes the full width (a column of "1 m" carries nothing). A row is 56px or more, one anchor, with a 1px
-  black rule between rows. The tile detail is not shown on a row.
-- **No lead.** A lead that sat out (D63) or is unavailable draws no block; the index
-  lists everything, an unavailable lead as its dashed "Unavailable" row. With no
+  attention) over the tile fact (17px semibold, up to two lines; a fact that
+  begins with the channel's own name, case-insensitive and followed by a space or a
+  colon, loses it and is capitalised: "Desk not prepared" under DESK reads "Not
+  prepared"; never stripped to nothing), and "N m" right-aligned only from 3 minutes; under that the cell is absent and the fact takes the full width (a column of "1 m" carries nothing). A row is 56px or more, one anchor, with a 1px
+  black rule between rows, closed by one under the last. The tile detail is not shown
+  on a row.
+- **No lead.** A lead that sat out (D63) is absent like any sat-out channel, and one
+  that is unavailable or has no detail is an ordinary row; either way there is no block
+  and no other channel is promoted. The index lists everything, an unavailable lead as
+  its dashed "Unavailable" row. With no
   `lead: true` channel the page is the index alone. A stale lead keeps its block and
   carries the "Not updated since" line; a stale row carries the same note (D56).
 - **Attention is a stamp and nothing else.** The 3px black border of D62 is gone
@@ -1434,9 +1443,9 @@ list.
   Same card, same minutes on every render.
 - **Fit.** One layout at all widths. Nothing is under 16px, no label wraps letter by
   letter (names, minutes and the tag are single lines; a long name is cut with an
-  ellipsis), nothing is wider than 360px. Nine channels (a lead and eight rows) fit
-  412 x 714 without scrolling; rows are not shrunk below 56px for more, so ten or
-  eleven channels scroll. The tests measure 360, 412 and 480 px in headless Chrome.
+  ellipsis), nothing is wider than the screen. A fact may take two lines (17px), so
+  a lead and eight rows of one-line facts fit 412 x 714 without scrolling; rows are
+  never shrunk below 56px, so longer facts or ten or eleven channels scroll. The tests measure 360, 412 and 480 px in headless Chrome.
 
 Supersedes the tile grid wherever D52, D53, D56 and D62 describe it: `tile`,
 `tile-title`, `tile-fact`, `tile-detail`, `tile-note`, `tile-lead`,

@@ -1179,7 +1179,7 @@ class TestSite(EditionCase):
                     self.assertNotIn("background", m.group(2))
                     self.assertNotIn("border", m.group(2))
         stamp = re.search(r"\.tone-good \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
-        for want in ("background: var(--paper)", "color: var(--ink)", "padding: 0 5px", "font-weight: 900"):
+        for want in ("background: var(--paper)", "color: var(--ink)", "padding: 1px 4px", "line-height: 1", "font-weight: 900"):
             self.assertIn(want, stamp)
         self.assertNotIn("--attention-border", css)
 
@@ -1567,12 +1567,12 @@ class TestHomeFit(EditionCase):
                            answers_base="/m/a", end_feedback=True,
                            token_for=lambda day, cid, ask: ("open", "a" * 32))
 
-    def test_eleven_channels_get_one_line_index_facts(self):
-        files = self.build_eleven()
-        self.assertIn('class="tiles tiles-n-11"', files["index.html"])
-        css = files["theme.css"]
-        self.assertIn(".tiles-n-11 .row-fact", css)
-        self.assertIn("white-space: nowrap; text-overflow: ellipsis", css)
+    def test_index_facts_may_wrap_to_two_lines(self):
+        css = self.build_eleven()["theme.css"]
+        rule = re.search(r"\.row-body \.row-fact \{([^}]*)\}", css).group(1)
+        self.assertIn("-webkit-line-clamp: 2", rule)
+        self.assertNotIn("nowrap", rule)
+        self.assertNotIn("tiles-n-", css)
 
     def test_freshness_style_rules(self):
         css = self.build_eleven()["theme.css"]
@@ -1816,21 +1816,86 @@ class TestFrontPage(EditionCase):
         self.assertNotIn("<script>", idx)
         self.assertEqual(idx.count("&lt;script&gt;"), 3)
 
+    def test_channel_title_and_stale_since_are_escaped(self):
+        self.edition(["a", "b"])
+        pa = self.file_channel("a", lead=True)
+        pb = self.file_channel("b")
+        build.build("2026-01-01")
+        pa.unlink()
+        pb.unlink()
+        build.build("2026-01-02")
+        cfg, _ = channels.load()
+        mp = build.editions_root(cfg) / "2026-01-02" / "edition.json"
+        m = json.loads(mp.read_text())
+        for ch in m["channels"]:
+            ch["title"], ch["stale_since"] = EVIL, EVIL
+        mp.write_text(json.dumps(m))
+        idx = self.site_files("2026-01-02")["index.html"]
+        self.assertNotIn("<script>", idx)
+        # lead tag, lead note, row name, row note
+        self.assertEqual(idx.count("&lt;script&gt;"), 4)
+
+    def test_lead_without_a_detail_is_an_ordinary_row_and_nobody_is_promoted(self):
+        bare = good("a")
+        bare["tile"] = {"fact": "Headline with no dek"}
+        idx = self.front([("b", good("b"), {}), ("a", bare, {"lead": True}), ("c", good("c"), {})])["index.html"]
+        self.assertNotIn('class="lead', idx)
+        rows = re.findall(r'<a class="row [^"]*" href="([^"]+)"', idx)
+        self.assertEqual(rows, ["b-1.html", "a-1.html", "c-1.html"])      # edition order kept
+
+    def test_sat_out_lead_promotes_nobody(self):
+        idx = self.front([("a", fresh_sit("a", now=BUILD_AT), {"lead": True}),
+                          ("b", good("b"), {}), ("c", good("c"), {})], now=BUILD_AT)["index.html"]
+        self.assertNotIn('class="lead', idx)
+        self.assertNotIn("a-1.html", idx)
+        self.assertEqual(re.findall(r'<a class="row [^"]*" href="([^"]+)"', idx), ["b-1.html", "c-1.html"])
+
+    def test_first_lead_with_a_detail_wins_and_a_second_flagged_channel_is_a_row(self):
+        idx = self.front([("a", good("a"), {"lead": True}), ("b", good("b"), {"lead": True})])["index.html"]
+        self.assertEqual(idx.count('<a class="lead '), 1)
+        self.assertIn('<a class="lead tile-blue" href="a-1.html">', idx)
+        self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
+
+    def test_lead_dek_is_dropped_when_it_only_states_the_read_time(self):
+        d = good("a")
+        d["tile"] = {"fact": "Two long pieces", "detail": "16 min read"}
+        idx = self.front([("a", d, {"lead": True})])["index.html"]
+        self.assertIn('<span class="lead-tag">A \u00b7 16 min</span>', idx)
+        self.assertNotIn("lead-detail", idx)
+        self.assertNotIn("16 min read", idx)
+
+    def test_row_fact_loses_the_channels_own_name(self):
+        for title, fact, want in (("Desk", "Desk not prepared", "Not prepared"),
+                                  ("Desk", "DESK: 1 call to make", "1 call to make"),
+                                  ("House & gear", "house & gear: filter due", "Filter due"),
+                                  ("Desk", "Deskwork piles up", "Deskwork piles up"),   # not a whole word
+                                  ("Desk", "Desk", "Desk"),                              # never empty
+                                  ("Desk", "Desk:", "Desk:"),
+                                  ("News", "Arapahoe upzones", "Arapahoe upzones")):
+            self.assertEqual(site._row_fact(title, fact), want, (title, fact))
+        d = good("a")
+        d["tile"] = {"fact": "A is not prepared"}
+        idx = self.front([("a", d, {}), ("b", good("b"), {})])["index.html"]
+        self.assertIn('<span class="row-fact">Is not prepared</span>', idx)
+
     def test_css_rules_for_the_front_page(self):
         css = re.sub(r"/\*.*?\*/", "", self.front([("a", good("a"), {"lead": True})])["theme.css"], flags=re.S)
         rule = lambda sel: re.search(r"(?m)^%s \{([^}]*)\}" % re.escape(sel), css).group(1)
         self.assertIn("border: 3px solid var(--accent)", rule(".lead"))
-        self.assertIn("font-size: 26px", rule(".lead-fact"))
-        self.assertIn("font-weight: 700", rule(".lead-fact"))
+        self.assertIn("font-size: 26px", rule(".lead .lead-fact"))
+        self.assertIn("font-weight: 700", rule(".lead .lead-fact"))
         self.assertIn("font-size: 17px", rule(".lead-detail"))
         row = rule(".row")
         self.assertIn("grid-template-columns: 8px minmax(0, 1fr) auto", row)
         self.assertIn("min-height: var(--target)", row)
         self.assertIn("border-top: var(--rule)", rule(".row + .row"))
         self.assertIn("background: var(--accent)", rule(".row-bar"))
-        self.assertIn("font-weight: 600", rule(".row-fact"))
+        self.assertIn("font-weight: 600", rule(".row-body .row-fact"))
         self.assertIn("white-space: nowrap", rule(".row-min"))
+        self.assertIn("border-bottom: var(--rule)", rule(".index"))     # closes the last row
         self.assertIn("--target: 56px", css)
+        stamp = re.search(r"(?s)\.tone-good \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
+        self.assertIn("line-height: 1", stamp)
         self.assertNotIn(".tile {", css)
 
 
@@ -1867,12 +1932,16 @@ class TestFrontFit(EditionCase):
              "House and gear", "Long reads", "Night", "Radar"]
     WIDTHS = ((360, 740), (412, 714), (480, 800))
 
-    def build(self, count):
+    SHORT = "All quiet here today"
+    LONG = ("A long fact that needs two lines at phone width and then runs on past them "
+            "so the clamp has something to cut, in full sentences")
+
+    def build(self, count, lead=True, fact=None):
         names = self.NAMES[:count]
         ids = [n.lower().replace(" and ", "-").replace(" ", "-") for n in names]
         self.edition(ids)
         for cid, name in zip(ids, names):
-            tile = {"fact": f"{name} fact line goes here for the day, a long one"}
+            tile = {"fact": fact or self.SHORT}
             if name == "Briefing":
                 tile = {"fact": "Judge pauses Prop 134 over a long question", "detail": "Five families sued the state",
                         "tone": "warn"}
@@ -1883,7 +1952,7 @@ class TestFrontFit(EditionCase):
             card_ = good(cid, tile=tile, screens=1)
             if name == "Long reads":
                 card_["tile"]["detail"] = "16 min read"
-            self.file_channel(cid, card_, title=name, **({"lead": True} if name == "Briefing" else {}))
+            self.file_channel(cid, card_, title=name, **({"lead": True} if lead and name == "Briefing" else {}))
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
         cfg, _ = channels.load()
         return site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
@@ -1911,7 +1980,7 @@ class TestFrontFit(EditionCase):
         self.assertIsNotNone(m, "the page did not report its measurements")
         return json.loads(html.unescape(m.group(1)))
 
-    def check_layout(self, files, size, rows):
+    def check_layout(self, files, size, rows, lead=True):
         r = self.measure(files, size)
         self.assertEqual(r["iw"], size[0])
         self.assertLessEqual(r["sw"], size[0], "horizontal overflow")
@@ -1924,8 +1993,11 @@ class TestFrontFit(EditionCase):
                 self.assertGreaterEqual(row["minw"], 24)
             self.assertLessEqual(row["name"], 24, "channel name wrapped")
             self.assertLessEqual(row["fact"], 45, "fact over two lines")   # 2 x 17px x 1.2
-        self.assertLessEqual(r["tag"], 24, "lead tag wrapped")
-        self.assertLessEqual(r["leadfact"], 3 * 26 * 1.12 + 2, "lead headline over three lines")
+        if lead:
+            self.assertLessEqual(r["tag"], 24, "lead tag wrapped")
+            self.assertLessEqual(r["leadfact"], 3 * 26 * 1.12 + 2, "lead headline over three lines")
+        else:
+            self.assertIsNone(r["lead"])
         return r
 
     def test_nine_channels_fit_every_width_without_scrolling(self):
@@ -1941,7 +2013,22 @@ class TestFrontFit(EditionCase):
             with self.subTest(size=size):
                 self.check_layout(files, size, 10)
 
-    def test_a_lone_channel_without_a_lead_fits(self):
+    def test_two_line_facts_keep_rows_inside_the_screen_width(self):
+        files = self.build(9, fact=self.LONG)
+        self.assertIn(self.LONG[:20], files["index.html"])
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                r = self.check_layout(files, size, 8)    # rows 56px or more, facts at most two lines
+                self.assertTrue(any(row["fact"] > 30 for row in r["rows"]), "a long fact should take two lines")
+
+    def test_index_only_page_without_a_lead_fits(self):
+        files = self.build(2, lead=False)
+        self.assertNotIn('class="lead', files["index.html"])
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                self.check_layout(files, size, 2, lead=False)
+
+    def test_one_lead_and_one_row_fit(self):
         files = self.build(2)
         for size in self.WIDTHS:
             with self.subTest(size=size):

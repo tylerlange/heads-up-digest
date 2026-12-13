@@ -670,12 +670,24 @@ def read_minutes(card) -> int:
 
 def _lead(chans, cards):
     """D64: the lead channel is the first `lead: true` entry that has a card
-    (not unavailable). A lead that is unavailable has no block; it stays in the
-    index as the unavailable row it is."""
+    and a tile detail (the block is a headline plus a dek). One that is
+    unavailable or has no detail stays in the index as an ordinary row; no other
+    channel is promoted in its place. A sat-out lead (D63) is not in `chans`."""
     for e in chans:
-        if e.get("lead") is True and e["id"] in cards:
+        if e.get("lead") is True and e["id"] in cards and cards[e["id"]].tile.detail:
             return e
     return None
+
+
+def _row_fact(title, fact) -> str:
+    """D64: the row's name already sits above the fact, so a fact that begins
+    with it ("Desk not prepared" under DESK) loses it: "Not prepared". Case is
+    ignored; a name must be followed by a space or a colon; never stripped to nothing."""
+    m = re.match(r"\s*" + re.escape(title.strip()) + r"(?:\s*:\s*|\s+)(\S.*)", fact, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return fact
+    rest = m.group(1).strip()
+    return rest[:1].upper() + rest[1:]
 
 
 def _lead_block(e, cards) -> str:
@@ -687,7 +699,8 @@ def _lead_block(e, cards) -> str:
     tag = _e(e["title"]) + (f" \u00b7 {mins} min" if mins >= SHOW_MINUTES_FROM else "")
     inner = (f'<span class="lead-tag">{tag}</span>'
              f'<span class="lead-fact">{_e(c.tile.fact)}</span>')
-    if c.tile.detail:
+    # The dek is dropped when it only states the read time the tag already carries.
+    if c.tile.detail and not DECLARED_READ_RE.search(c.tile.detail):
         inner += f'<span class="lead-detail">{_e(c.tile.detail)}</span>'
     if e["status"] == "stale":
         inner += f'<span class="lead-note">Not updated since {_e(e["stale_since"])}</span>'
@@ -707,7 +720,7 @@ def _index_row(e, cards) -> str:
     c = cards[e["id"]]
     if c.tile.tone in STAMPS:
         cls += _tone(c.tile.tone)
-    body = name + f'<span class="row-fact">{_e(c.tile.fact)}</span>'
+    body = name + f'<span class="row-fact">{_e(_row_fact(e["title"], c.tile.fact))}</span>'
     if e["status"] == "stale":
         body += f'<span class="row-note">Not updated since {_e(e["stale_since"])}</span>'
     mins = read_minutes(c)
