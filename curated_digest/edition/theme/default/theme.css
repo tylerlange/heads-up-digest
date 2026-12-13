@@ -167,8 +167,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .row-body:last-child { grid-column: 2 / -1; }   /* no minutes cell: the text takes the width */
 .row-body span { display: block; min-width: 0; overflow-wrap: anywhere; }
 .row-name {
-  font-size: var(--size-small); line-height: 1.2; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: var(--size-small); line-height: 1.2; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  white-space: nowrap;   /* lighter than the fact so the fact leads the row (design gate) */ overflow: hidden; text-overflow: ellipsis;
 }
 .row-body .row-fact {   /* beats `.row-body span` so the clamp holds */
   font-size: 17px; line-height: 1.2; font-weight: 600;
