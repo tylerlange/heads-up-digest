@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS reported (
   source_id    TEXT NOT NULL,
   item_id      TEXT NOT NULL,
   reported_at  INTEGER NOT NULL,
-  reason       TEXT NOT NULL DEFAULT 'delivered',   -- delivered | watermark | judged | withheld
+  reason       TEXT NOT NULL DEFAULT 'delivered',   -- delivered | watermark | judged | withheld | withheld_declared
   PRIMARY KEY (task_id, source_id, item_id)
 );
 
