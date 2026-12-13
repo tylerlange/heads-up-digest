@@ -245,6 +245,22 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .screen-page { flex: none; }
 .screen-title { padding: 10px 0 8px; font-size: var(--size-title); }
 
+/* In brief page (D67): one block per fyi channel, each a link to that channel: an accent
+   bar, the name (small caps like an index row), the fact on one line, the detail in two
+   lines at most. Tight on purpose: ten items with a one-line detail fit 412 x 714. The
+   h1 is kept for readers and hidden, the header band already names the page. */
+.brief-title { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.screen-head + .brief-title + .blocks { padding-top: 2px; }
+.blocks > .brief { margin-bottom: 0; }
+.brief-item { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 10px; min-height: 48px; padding: 1px 0; color: var(--ink); background: var(--paper); }
+.brief-item + .brief-item { border-top: var(--rule); }
+.brief-bar { align-self: stretch; margin: 1px 0; background: var(--accent); }
+.brief-body { display: block; min-width: 0; }
+.brief-body span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.brief-body .brief-name { font-size: var(--size-small); line-height: 1.1; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-body .brief-fact { font-size: 17px; line-height: 1.15; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-body .brief-detail { font-size: var(--size-small); line-height: 1.15; font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
 .blocks { flex: 1 0 auto; }
 .blocks > * { margin: 0 0 var(--gap-block); }
 .b-heading { font-size: var(--size-heading); line-height: 1.2; font-weight: 800; margin-top: 4px; }

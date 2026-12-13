@@ -988,21 +988,68 @@ def _index_row(e, cards, compact=False) -> str:
 
 # D65: the most index rows the roomy two-line layout holds under a lead block at
 # 412 x 714 without scrolling (measured: eight fit, nine overflow by 19px). One
-# more row and the index switches to single-line rows.
+# more row and the index switches to single-line rows. D67: the "In brief" row
+# counts like any other.
 COMPACT_INDEX_ABOVE = 8
+
+BRIEF_FILE = "brief.html"
+BRIEF_TITLE = "In brief"
+BRIEF_ACCENT = "grey"
+
+
+def _fyi(e, cards) -> bool:
+    """D67: a channel the reader need not look at today: its card says `fyi` and it is
+    healthy. A stale, unavailable or placeholder entry is never fyi, whatever its card
+    says (R36: a fault is never "doesn't need you"); it stays on the front page."""
+    return (e["id"] in cards and cards[e["id"]].tile.fyi is True and not _not_ok(e))
+
+
+def _brief_row(briefed) -> str:
+    """D67: the last index row, a link to the In brief page. The fact is the titles
+    of the fyi channels; CSS clamps it like any fact. Neutral accent, no stamp."""
+    titles = ", ".join(e["title"] for e in briefed)
+    return (f'<a class="row tile-{BRIEF_ACCENT} row-brief" href="{BRIEF_FILE}">'
+            '<span class="row-bar" aria-hidden="true"></span><span class="row-body">'
+            f'<span class="row-name">{BRIEF_TITLE}</span>'
+            f'<span class="row-fact">{_e(titles)}</span></span></a>')
 
 
 def _front(chans, cards) -> str:
     """D64: the front page: the lead block (when there is one), then an index
     of every other channel, in edition order. D65: above COMPACT_INDEX_ABOVE rows
-    the index gets `index--compact` (one line per row, set here, no script)."""
-    lead = _lead(chans, cards)
+    the index gets `index--compact` (one line per row, set here, no script).
+    D67: fyi channels are not listed; one last row, "In brief", links to them, and
+    counts toward the compact threshold. The lead is chosen among listed entries."""
+    briefed = [e for e in chans if _fyi(e, cards)]
+    listed = [e for e in chans if not _fyi(e, cards)]
+    lead = _lead(listed, cards)
     out = _lead_block(lead, cards) if lead else ""
-    others = [e for e in chans if e is not lead]
-    compact = len(others) > COMPACT_INDEX_ABOVE
+    others = [e for e in listed if e is not lead]
+    compact = len(others) + bool(briefed) > COMPACT_INDEX_ABOVE
     rows = [_index_row(e, cards, compact) for e in others]
+    if briefed:
+        rows.append(_brief_row(briefed))
     cls = "index" + (" index--compact" if compact else "")
     return out + (f'<div class="{cls}">{"".join(rows)}</div>' if rows else "")
+
+
+def _brief_item(e, cards) -> str:
+    """D67: one fyi channel on the In brief page, one link to its first screen:
+    accent bar, the channel title, the tile fact on one line, the tile detail (two
+    lines at most) when there is one. The fact loses a leading channel name as on a row."""
+    c = cards[e["id"]]
+    body = (f'<span class="brief-name">{_e(e["title"])}</span>'
+            f'<span class="brief-fact">{_e(_row_fact(e["title"], c.tile.fact))}</span>')
+    detail = (c.tile.detail or "").strip()
+    if detail:
+        body += f'<span class="brief-detail">{_e(detail)}</span>'
+    return (f'<a class="brief-item tile-{_e(_accent(e))}" href="{_e(_screen_file(e["id"], 1))}">'
+            f'<span class="brief-bar" aria-hidden="true"></span>'
+            f'<span class="brief-body">{body}</span></a>')
+
+
+def _brief(briefed, cards) -> str:
+    return '<div class="brief">' + "".join(_brief_item(e, cards) for e in briefed) + "</div>"
 
 
 GENERIC_TITLE_WORDS = ("today",)
@@ -1080,11 +1127,19 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         tiles=_front(chans, cards),
         tiles_class=f"tiles-n-{len(chans)}", css=css_href)
 
+    # D67: the page chain is the listed channels, then the In brief page (when any
+    # channel is fyi), then the end. A fyi channel's screens hang off the In brief page.
     live = [e for e in chans if e["id"] in cards]
-    for ci, e in enumerate(live):
+    briefed = [e for e in live if _fyi(e, cards)]
+    listed = [e for e in live if not _fyi(e, cards)]
+    for e in live:
         card = cards[e["id"]]
         total = len(card.screens)
-        nxt_chan = live[ci + 1] if ci + 1 < len(live) else None
+        is_fyi = _fyi(e, cards)
+        nxt_chan = None
+        if not is_fyi:
+            li = listed.index(e)
+            nxt_chan = listed[li + 1] if li + 1 < len(listed) else None
         notice = ""
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
@@ -1115,12 +1170,14 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             return "".join(out) + strip
 
         for n, screen in enumerate(card.screens, 1):
-            back = _screen_file(e["id"], n - 1) if n > 1 else None
+            back = _screen_file(e["id"], n - 1) if n > 1 else (BRIEF_FILE if is_fyi else None)
             if n < total:
                 nxt, label = _screen_file(e["id"], n + 1), "Next"
             elif nxt_chan:
                 nxt = _screen_file(nxt_chan["id"], 1)
                 label = f'{nxt_chan["title"]} \u203a'
+            elif is_fyi or briefed:
+                nxt, label = BRIEF_FILE, BRIEF_TITLE
             else:
                 nxt, label = "end.html", "End"
             h1, blocks = _screen_parts(e["title"], screen)
@@ -1133,6 +1190,17 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 blocks=body(blocks),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css=css_href)
+
+    if briefed:   # D67: after the last listed channel, before the end
+        back = _screen_file(listed[-1]["id"], len(cards[listed[-1]["id"]].screens)) if listed else "index.html"
+        count = f"{len(briefed)} item" + ("" if len(briefed) == 1 else "s")
+        files[BRIEF_FILE] = _fill(
+            skel["screen.html"], "screen.html", title=title, date=day, head=head,
+            channel=_e(BRIEF_TITLE), screen=_e(BRIEF_TITLE),
+            heading=f'<h1 class="screen-title brief-title">{_e(BRIEF_TITLE)}</h1>',
+            doc_title=_e(_doc_title(BRIEF_TITLE, manifest["title"])),
+            accent=_e("accent-" + BRIEF_ACCENT), notice="", blocks=_brief(briefed, cards),
+            nav=_nav(back, count, "end.html", "End"), position=count, css=css_href)
 
     feedback = ""
     if end_feedback and answers_base:

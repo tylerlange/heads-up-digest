@@ -2694,6 +2694,330 @@ class TestFrontFit(EditionCase):
                 self.check_layout(files, size, 1)
 
 
+_BRIEF_JS = """<script>
+(function(){
+var d=document, de=d.documentElement, W=de.clientWidth, over=[], items=[];
+d.querySelectorAll("body *").forEach(function(el){
+  var b=el.getBoundingClientRect();
+  if(b.width>0 && (b.right>W+0.5 || b.left<-0.5)) over.push(el.className||el.tagName);
+});
+d.querySelectorAll(".brief-item").forEach(function(el){
+  var q=function(s){var x=el.querySelector(s);return x?x.getBoundingClientRect():null};
+  var f=q(".brief-fact"), t=q(".brief-detail");
+  items.push({h:el.getBoundingClientRect().height, fact:f&&f.height, detail:t&&t.height});
+});
+var nav=d.querySelector(".nav").getBoundingClientRect(), last=d.querySelector(".brief").getBoundingClientRect();
+parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, sh:de.scrollHeight, over:over, items:items,
+  briefBottom:last.bottom, navTop:nav.top, navBottom:nav.bottom}),"*");
+})();
+</script>"""
+
+
+class TestInBrief(EditionCase):
+    """D67: channels with nothing for the reader leave the front page, which gets one
+    "In brief" row; brief.html holds a block per such channel, and the page chain runs
+    listed channels, In brief, End."""
+
+    def front(self, specs, now=None):
+        """specs: (id, card dict, extra channel keys; a `title` there wins). Returns the site files."""
+        self.edition([cid for cid, _, _ in specs])
+        for cid, card_, extra in specs:
+            self.file_channel(cid, card_, **{"title": cid.title(), **extra})
+        build.build("2026-01-02", now=now or datetime(2026, 1, 2, 5, 30))
+        return self.site_files("2026-01-02")
+
+    def fyi(self, cid, fact="Quiet", detail=None, screens=1, **tile):
+        d = good(cid, screens=screens)
+        d["tile"] = {"fact": fact, "fyi": True, **tile}
+        if detail:
+            d["tile"]["detail"] = detail
+        return d
+
+    def plain(self, cid, fact="Needs you", screens=1):
+        d = good(cid, screens=screens)
+        d["tile"] = {"fact": fact}
+        return d
+
+    def test_fyi_channels_leave_the_index_and_one_row_lists_their_titles(self):
+        files = self.front([("a", self.plain("a"), {}), ("b", self.fyi("b"), {"title": "Tide table"}),
+                            ("c", self.plain("c", "Also you"), {}), ("d", self.fyi("d"), {"title": "Moss <&>"})])
+        idx = files["index.html"]
+        self.assertIn('href="a-1.html"', idx)
+        self.assertIn('href="c-1.html"', idx)
+        self.assertNotIn("b-1.html", idx)
+        self.assertNotIn("d-1.html", idx)
+        self.assertEqual(idx.count('class="row '), 3)
+        index = idx[idx.index('class="index'):]
+        self.assertLess(index.index("c-1.html"), index.index("brief.html"))   # the last row
+        self.assertIn(
+            '<a class="row tile-grey row-brief" href="brief.html"><span class="row-bar" aria-hidden="true"></span>'
+            '<span class="row-body"><span class="row-name">In brief</span>'
+            '<span class="row-fact">Tide table, Moss &lt;&amp;&gt;</span></span></a></div>', index)
+        self.assertNotIn("row-min", index[index.index("brief.html"):])            # no minutes
+        self.assertNotIn("tone-", index[index.index("brief.html"):])              # no stamp
+        self.assertNotIn("<&>", idx)
+
+    def test_no_fyi_means_no_brief_row_page_or_link(self):
+        files = self.front([("a", self.plain("a"), {}), ("b", self.plain("b"), {})])
+        self.assertNotIn("brief", files["index.html"])
+        self.assertNotIn("brief.html", files)
+        self.assertNotIn("brief.html", files["b-1.html"])
+        self.assertIn('href="end.html"', files["b-1.html"])
+
+    def test_a_fyi_false_card_is_listed(self):
+        d = self.plain("a")
+        d["tile"]["fyi"] = False
+        files = self.front([("a", d, {})])
+        self.assertIn("a-1.html", files["index.html"])
+        self.assertNotIn("brief.html", files)
+
+    def test_an_unavailable_or_stale_fyi_channel_is_still_listed(self):
+        self.edition(["a", "b", "c"])
+        pa = self.file_channel("a", self.fyi("a"))
+        self.file_channel("b", self.fyi("b"))
+        self.channel("c", {"type": "file", "path": "missing.json"})
+        build.build("2026-01-01", now=datetime(2026, 1, 1, 5, 30))
+        pa.unlink()   # a goes stale; b still builds and is fyi; c is unavailable
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        m = json.loads((self.state / "edition/editions/2026-01-02/edition.json").read_text())
+        self.assertEqual([c["status"] for c in m["channels"]], ["stale", "ok", "unavailable"])
+        files = self.site_files("2026-01-02")
+        idx = files["index.html"]
+        self.assertIn('href="a-1.html"', idx)                                   # stale fyi: a normal row
+        self.assertIn('<span class="row-note">Not updated since 2026-01-01</span>', idx)
+        self.assertIn("row-unavailable", idx)                                   # unavailable: its dashed row
+        self.assertIn('<span class="row-fact">B</span>', idx[idx.index("row-brief"):])
+        self.assertNotIn("A,", idx[idx.index("row-brief"):])
+        self.assertNotIn('class="brief-item tile-blue"', files["brief.html"])   # a is not in the page
+        self.assertIn('class="brief-item tile-teal" href="b-1.html"', files["brief.html"])
+        # a placeholder is not OK, so a fyi card in one is listed too
+        self.edition(["p"])
+        self.file_channel("p", self.fyi("p"), placeholder=True)
+        build.build("2026-01-03", now=datetime(2026, 1, 3, 5, 30))
+        files = self.site_files("2026-01-03")
+        self.assertIn("p-1.html", files["index.html"])
+        self.assertNotIn("brief.html", files)
+
+    def test_the_lead_is_never_fyi(self):
+        lead = self.fyi("a", "Headline", detail="Dek")
+        files = self.front([("a", lead, {"lead": True}), ("b", self.plain("b"), {})])
+        idx = files["index.html"]
+        self.assertNotIn('class="lead', idx)
+        self.assertNotIn("Headline", idx)
+        self.assertIn("b-1.html", idx)
+        # the next flagged channel that is listed takes it
+        b = self.plain("b")
+        b["tile"]["detail"] = "More"
+        files = self.front([("a", lead, {"lead": True}), ("b", b, {"lead": True})])
+        self.assertIn('<a class="lead tile-teal" href="b-1.html">', files["index.html"])
+        self.assertNotIn("Headline", files["index.html"])
+        # a stale fyi lead is a fault and keeps its block
+        self.edition(["a"])
+        pa = self.file_channel("a", self.fyi("a", "Headline", detail="Dek"), lead=True)
+        build.build("2026-01-03", now=datetime(2026, 1, 3, 5, 30))
+        pa.unlink()
+        build.build("2026-01-04", now=datetime(2026, 1, 4, 5, 30))
+        self.assertIn('<a class="lead tile-blue" href="a-1.html">', self.site_files("2026-01-04")["index.html"])
+
+    def test_every_entry_fyi_leaves_no_lead_and_only_the_brief_row(self):
+        files = self.front([("a", self.fyi("a", detail="Dek"), {"lead": True}), ("b", self.fyi("b"), {})])
+        idx = files["index.html"]
+        self.assertNotIn('class="lead', idx)
+        self.assertEqual(idx.count('class="row '), 1)
+        self.assertIn('<span class="row-fact">A, B</span>', idx)
+
+    def test_brief_row_counts_toward_the_compact_threshold(self):
+        n = site.COMPACT_INDEX_ABOVE
+        listed = [(f"l{i}", self.plain(f"l{i}"), {}) for i in range(n - 1)]
+        files = self.front(listed + [("f", self.fyi("f"), {})])               # n rows including In brief
+        self.assertNotIn("index--compact", files["index.html"])
+        files = self.front(listed + [("g", self.plain("g"), {}), ("f", self.fyi("f"), {})])   # n + 1
+        self.assertIn("index--compact", files["index.html"])
+        # without the row, the same listed channels stay roomy
+        files = self.front(listed + [("g", self.plain("g"), {})])
+        self.assertNotIn("index--compact", files["index.html"])
+        # the lead is not a row
+        withdetail = self.plain("lead")
+        withdetail["tile"]["detail"] = "Dek"
+        files = self.front([("lead", withdetail, {"lead": True})] + listed + [("f", self.fyi("f"), {})])
+        self.assertIn('class="lead ', files["index.html"])
+        self.assertNotIn("index--compact", files["index.html"])
+
+    def test_brief_page_content_order_and_escaping(self):
+        files = self.front([
+            ("a", self.plain("a"), {}),
+            ("b", self.fyi("b", "Sunrise 7:21", detail="Day length +1 min"), {"title": "Almanac", "accent": "orange"}),
+            ("c", self.fyi("c", EVIL, detail=EVIL), {"title": EVIL}),
+            ("d", self.fyi("d", "Only a fact"), {"title": "Desk", "accent": "purple"}),
+            ("e", self.fyi("e", "Desk ready: all clear"), {"title": "Desk"})])
+        page = files["brief.html"]
+        self.assertNotIn("<script", page.lower())
+        self.assertIn("&lt;script&gt;", page)
+        self.assertEqual(page.count('class="brief-item '), 4)
+        self.assertLess(page.index("b-1.html"), page.index("c-1.html"))
+        self.assertLess(page.index("c-1.html"), page.index("d-1.html"))
+        self.assertEqual(re.findall(r'class="brief-item [^"]*" href="([^"]*)"', page),   # a listed channel is not here
+                         ["b-1.html", "c-1.html", "d-1.html", "e-1.html"])
+        self.assertIn('<a class="brief-item tile-orange" href="b-1.html"><span class="brief-bar" aria-hidden="true">'
+                      '</span><span class="brief-body"><span class="brief-name">Almanac</span>'
+                      '<span class="brief-fact">Sunrise 7:21</span>'
+                      '<span class="brief-detail">Day length +1 min</span></span></a>', page)
+        d_item = re.search(r'<a class="brief-item tile-purple".*?</a>', page, re.S).group(0)
+        self.assertNotIn("brief-detail", d_item)                                # no detail, no line
+        self.assertIn('<span class="brief-fact">Ready: all clear</span>', page)  # a repeated name is dropped, as on a row
+        self.assertIn("<title>In brief - Test Edition</title>", page)
+        self.assertIn('<h1 class="screen-title brief-title">In brief</h1>', page)
+        self.assertEqual(page.count("<h1"), 1)
+        self.assertIn("accent-grey", page)
+        self.assertIn('<p class="screen-channel">In brief</p>', page)
+        self.assertIn('<p class="screen-page">4 items</p>', page)
+
+    def test_brief_page_with_one_item_counts_it_singular(self):
+        files = self.front([("a", self.fyi("a"), {})])
+        self.assertIn('<p class="screen-page">1 item</p>', files["brief.html"])
+
+    def test_page_chain_listed_then_brief_then_end(self):
+        files = self.front([("a", self.plain("a", screens=2), {}), ("f", self.fyi("f", screens=3), {"title": "Fyi"}),
+                            ("b", self.plain("b", screens=1), {"title": "Bee"}), ("g", self.fyi("g"), {"title": "Gee"})])
+
+        def nav(name):
+            m = re.search(r'<nav class="[^"]*">(.*?)</nav>', files[name], re.S).group(1)
+            found = {k: re.search(rf'class="nav-{k}" href="([^"]*)">([^<]*)<', m) for k in ("back", "home", "next")}
+            return {k: list(v.groups()) if v else [None, None] for k, v in found.items()}
+        # listed channels skip the fyi one in between, and the last one goes to In brief
+        self.assertEqual(nav("a-1.html")["back"], [None, None])
+        self.assertEqual(nav("a-2.html")["next"], ["b-1.html", "Bee ›"])
+        self.assertEqual(nav("b-1.html")["next"], ["brief.html", "In brief"])
+        self.assertEqual(nav("b-1.html")["back"], [None, None])
+        # In brief: back to the last listed channel's last screen, home, next is the end
+        self.assertEqual(nav("brief.html"), {"back": ["b-1.html", "Back"], "home": ["index.html", "Home"],
+                                             "next": ["end.html", "End"]})
+        # a fyi channel's screens: back to In brief on its first screen, In brief after its last
+        self.assertEqual(nav("f-1.html")["back"], ["brief.html", "Back"])
+        self.assertEqual(nav("f-1.html")["next"], ["f-2.html", "Next"])
+        self.assertEqual(nav("f-2.html")["back"], ["f-1.html", "Back"])
+        self.assertEqual(nav("f-2.html")["next"], ["f-3.html", "Next"])
+        self.assertEqual(nav("f-3.html")["back"], ["f-2.html", "Back"])
+        self.assertEqual(nav("f-3.html")["next"], ["brief.html", "In brief"])
+        self.assertEqual(nav("g-1.html")["back"], ["brief.html", "Back"])
+        self.assertEqual(nav("g-1.html")["next"], ["brief.html", "In brief"])
+        for n in ("a-1.html", "f-2.html", "brief.html"):
+            self.assertEqual(nav(n)["home"], ["index.html", "Home"])
+
+    def test_brief_back_is_the_index_when_nothing_is_listed(self):
+        files = self.front([("a", self.fyi("a"), {})])
+        self.assertIn('class="nav-back" href="index.html">Back<', files["brief.html"])
+
+    def test_a_listed_unavailable_channel_does_not_break_the_chain(self):
+        self.edition(["a", "n", "f"])
+        self.file_channel("a", self.plain("a"))
+        self.channel("n", {"type": "file", "path": "missing.json"})
+        self.file_channel("f", self.fyi("f"))
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        files = self.site_files("2026-01-02")
+        self.assertIn('href="brief.html">In brief<', files["a-1.html"])
+        self.assertIn('class="nav-back" href="a-1.html">Back<', files["brief.html"])
+
+    def test_the_end_follows_the_last_listed_channel_when_nothing_is_fyi(self):
+        files = self.front([("a", self.plain("a"), {})])
+        self.assertIn('href="end.html">End<', files["a-1.html"])
+
+    def test_stylesheet_has_the_brief_rules(self):
+        css = self.front([("a", self.fyi("a"), {})])["theme.css"]
+        for sel in (".brief-item", ".brief-bar", ".brief-fact", ".brief-detail", ".brief-name", ".brief-title"):
+            self.assertIn(sel, css)
+        self.assertRegex(css, r"\.brief-body \.brief-detail \{[^}]*-webkit-line-clamp: 2")
+        self.assertRegex(css, r"\.brief-body \.brief-fact \{[^}]*white-space: nowrap")
+
+    def test_the_sample_edition_shows_the_page(self):
+        for cid in ("almanac", "numbers"):
+            self.assertTrue(sample.CARDS[cid]["tile"]["fyi"])
+        self.assertNotIn("fyi", sample.CARDS["reading"]["tile"])
+
+
+class TestBriefFit(EditionCase):
+    """D67: ten items fit 412 x 714 without scrolling, at 360 and 480 wide nothing
+    runs past the edge. Skipped when no Chrome is installed."""
+    WIDTHS = ((360, 740), (412, 714), (480, 800))
+    TITLES = ["Almanac", "Reading list", "Numbers", "Moss notes", "Harbor", "Tide table", "Lantern",
+              "Weather", "House and gear", "Fernlight", "Orchard", "Kiln"]
+    FACT = "Sunrise 7:21, sunset 16:48"
+    DETAIL = "Day length plus one minute"
+    LONG_DETAIL = ("A long detail that needs two lines at phone width and then runs on past them "
+                   "so the clamp has something to cut off at the end of the second line")
+    CAP_TWO = 7   # items that fit at 412 x 714 when every detail takes two lines
+
+    def build(self, count, fact=None, detail=None):
+        ids = [f"c{i}" for i in range(count)]
+        self.edition(ids)
+        for i, cid in enumerate(ids):
+            d = good(cid, screens=1)
+            d["tile"] = {"fact": fact or self.FACT, "fyi": True}
+            if detail:
+                d["tile"]["detail"] = detail
+            self.file_channel(cid, d, title=self.TITLES[i])
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        return site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+
+    def measure(self, files, size):
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        d = Path(self.tmp.name) / f"brief-{size[0]}"
+        d.mkdir(exist_ok=True)
+        for n, text in files.items():
+            (d / n).write_text(text)
+        (d / "probe.html").write_text(files["brief.html"].replace("</body>", _BRIEF_JS + "</body>"))
+        (d / "harness.html").write_text(
+            f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
+            'style="border:0"></iframe><script>addEventListener("message",function(e){'
+            'document.body.setAttribute("data-m",e.data)})</script></body></html>')
+        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+                              "--window-size=600,900", "--virtual-time-budget=3000",
+                              (d / "harness.html").as_uri()],
+                             capture_output=True, text=True, timeout=90).stdout
+        m = re.search(r'data-m="([^"]*)"', out)
+        self.assertIsNotNone(m, "the page did not report its measurements")
+        return json.loads(html.unescape(m.group(1)))
+
+    def test_ten_items_with_a_one_line_detail_fit_without_scrolling(self):
+        files = self.build(10, detail=self.DETAIL)
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                r = self.measure(files, size)
+                self.assertLessEqual(r["sw"], size[0], "horizontal overflow")
+                self.assertEqual(r["over"], [])
+                self.assertEqual(len(r["items"]), 10)
+                self.assertLessEqual(r["sh"], size[1], "the page scrolls")
+                self.assertLessEqual(r["briefBottom"], r["navTop"])
+                for it in r["items"]:
+                    self.assertLessEqual(it["fact"], 21, "fact over one line")
+                    self.assertLessEqual(it["detail"], 20, "detail over one line")
+
+    def test_ten_items_with_no_detail_fit(self):
+        r = self.measure(self.build(10), (412, 714))
+        self.assertLessEqual(r["sh"], 714)
+
+    def test_a_long_fact_stays_on_one_line_and_a_long_detail_on_two(self):
+        files = self.build(3, fact="A very long fact that cannot fit one line at phone width " * 2,
+                           detail=self.LONG_DETAIL)
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                r = self.measure(files, size)
+                self.assertEqual(r["over"], [])
+                for it in r["items"]:
+                    self.assertLessEqual(it["fact"], 21)
+                    self.assertLessEqual(it["detail"], 40)   # 16px x 1.2 x 2 lines
+
+    def test_two_line_details_cap_the_capacity_at_412(self):
+        """The documented capacity (D67): with every detail two lines, seven fit and an eighth scrolls."""
+        for count, fits in ((self.CAP_TWO, True), (self.CAP_TWO + 1, False)):
+            r = self.measure(self.build(count, detail=self.LONG_DETAIL), (412, 714))
+            self.assertEqual(r["sh"] <= 714, fits, (count, r["sh"]))
+
+
 class TestPublish(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
