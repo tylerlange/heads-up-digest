@@ -1575,3 +1575,53 @@ a tick label is dropped slightly earlier than strictly needed.
 contrast of the line), or a lead with a three-line headline and a stale note overflows
 twelve rows.
 *2026-12-13*
+
+### D67. "In brief": what needs nothing from the reader goes on one last page
+After D64 to D66 the owner said of the front page: "The homepage mixes in things that
+don't need me with things I might want to look at. Anything that doesn't need me
+should be consolidated into a last page that gives me a brief summary per item."
+
+- **A tile flag.** `tile.fyi`, a JSON `true` or `false` and nothing else (`0`, `1`,
+  `"true"` and `null` reject the card), `Tile.fyi: bool = False`, stored only when
+  true so earlier cards round-trip unchanged. It says: nothing in this card needs
+  the reader today.
+- **Front page.** The lead and the index list only entries that are not `fyi`. A
+  stale, unavailable or placeholder entry is always listed, whatever its card
+  says, and the lead is chosen only among listed entries (so a `fyi` card with
+  `lead: true` is never the lead; the next flagged listed channel is). With at least
+  one `fyi` channel the index ends with one row, "In brief" (`brief.html`), whose fact
+  is the `fyi` titles joined with ", ", cut by the same CSS as any fact. It is a row
+  for `COMPACT_INDEX_ABOVE` (D65). Neutral grey accent, no stamp, no minutes. With
+  every entry `fyi` there is no lead and the index is that row alone.
+- **`brief.html`.** Built from the theme's `screen.html` (no new theme file): a header
+  band "In brief", grey accent, "N items" in place of the page count; one block per
+  `fyi` channel in edition order, each a link to the channel's first screen: an accent
+  bar, the channel title, the tile fact on one line (bold, ellipsis), the tile detail
+  under it (regular, two lines at most) when there is one. A fact that starts with the
+  channel name loses it, as on a row (D64). Nav: Back to the last listed channel's last
+  screen (the index when none is listed), Home, Next to `end.html`.
+- **Chain.** Listed channels, then In brief (when any), then the end. A `fyi` channel's
+  screens are reached from In brief: Back on its first screen and "In brief" as Next
+  after its last go to `brief.html`; between its own screens Back and Next are as before.
+  Home is always the index.
+- **Fit.** Measured in headless Chrome at 412 x 714: ten items with a one-line detail (or
+  none) fit without scrolling (about 6px spare with details), and seven when every
+  detail takes two lines; the eighth scrolls. Items are 57 to 77px with
+  1px rules between, line heights 1.1 to 1.15 and 1px padding: denser than the index,
+  the price of fitting ten. The h1 is kept for readers and
+  hidden: the band names the page and a visible title costs 47px, about one item.
+
+**Why faults are always listed:** a failed or out-of-date writer is not "nothing for you";
+it is the one thing the reader must know (R36). Moving it to a last page of
+summaries would make a broken channel look like a quiet one.
+
+**Why a model cannot set `fyi`:** it decides what the reader may skip. A model reading
+untrusted items (R29, R30) could be talked into filing a real warning under "nothing
+here", which is a way to hide a finding. A reply that carries it is rejected, like
+`trend` (D66) and the chart blocks (D53); the instance sets it from its own,
+deterministic rule after the model has written.
+
+**Revisit if:** the 57px rows read as too tight on the device, a day regularly has more
+than ten `fyi` channels, or the instance needs a per-day rule for setting `fyi` (that
+rule belongs to the instance, not the engine).
+*2026-12-13*
