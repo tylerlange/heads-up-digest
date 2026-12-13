@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS items (
   body         TEXT,
   published_at INTEGER,            -- may be NULL: feeds lie about dates
   fetched_at   INTEGER NOT NULL,
+  tier         TEXT NOT NULL DEFAULT 'act',   -- D57: act | fyi, as the producer declared
   PRIMARY KEY (source_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS items_seen ON items(source_id, fetched_at);
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS reported (
   source_id    TEXT NOT NULL,
   item_id      TEXT NOT NULL,
   reported_at  INTEGER NOT NULL,
-  reason       TEXT NOT NULL DEFAULT 'delivered',   -- delivered | watermark | judged | withheld
+  reason       TEXT NOT NULL DEFAULT 'delivered',   -- delivered | watermark | judged | withheld | withheld_declared
   PRIMARY KEY (task_id, source_id, item_id)
 );
 
@@ -140,6 +141,10 @@ FIRST_RUN_CAP = 10          # R15
 # rather than an oversight: it is far longer than any renderer we have plans
 # for looks back, and short enough that the ledger stays a file you can copy.
 RETENTION_DAYS = 180
+# D57: the `reported` reason for a note its producer declared `fyi` and a
+# `show: act` bundle withheld. Distinct from `withheld` (a model's fyi, D51) so
+# that an escalation to `act` re-offers only the former.
+WITHHELD_DECLARED = "withheld_declared"
 
 
 def ensure_schema(conn):
@@ -153,6 +158,10 @@ def _migrate(conn):
     have = {r["name"] for r in conn.execute("PRAGMA table_info(task_state)")}
     if "last_run_at" not in have:
         conn.execute("ALTER TABLE task_state ADD COLUMN last_run_at INTEGER")
+
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(items)")}
+    if "tier" not in have:
+        conn.execute("ALTER TABLE items ADD COLUMN tier TEXT NOT NULL DEFAULT 'act'")
 
     have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
     if "last_change_at" not in have:
@@ -187,17 +196,33 @@ def now() -> int:
 def ingest(conn, items) -> int:
     """R13: items are retained, not consumed. Re-ingesting an item we already
     have is a no-op — the first `fetched_at` we saw is the true one, and
-    overwriting it would let an edited feed resurrect old items."""
+    overwriting it would let an edited feed resurrect old items. The one field
+    that may change is `tier` (D57)."""
     new = 0
     for it in items:
+        tier = getattr(it, "tier", "act")     # duck-typed items predate D57
+        if tier == "act":
+            # D57: a producer-declared fyi note settled as `withheld_declared`
+            # must come back when the producer says `act`. Unconditional and
+            # first, on both paths: the items row may be gone (swept, R13) while
+            # the tombstone is kept, and a crash after this statement leaves
+            # at worst a stale items.tier that the next ingest corrects. Only the
+            # declared reason: a model's fyi judgment (D51) stays settled.
+            conn.execute(
+                "DELETE FROM reported WHERE source_id=? AND item_id=? "
+                "AND reason=?", (it.source_id, it.id, WITHHELD_DECLARED))
         cur = conn.execute(
             """INSERT INTO items(source_id, item_id, url, title, body,
-                                 published_at, fetched_at)
-               VALUES (?,?,?,?,?,?,?)
+                                 published_at, fetched_at, tier)
+               VALUES (?,?,?,?,?,?,?,?)
                ON CONFLICT(source_id, item_id) DO NOTHING""",
             (it.source_id, it.id, it.url, it.title, it.body,
-             it.published_at, it.fetched_at))
+             it.published_at, it.fetched_at, tier))
         new += cur.rowcount
+        if not cur.rowcount:
+            conn.execute(
+                "UPDATE items SET tier=? WHERE source_id=? AND item_id=? AND tier<>?",
+                (tier, it.source_id, it.id, tier))
     return new
 
 
@@ -230,7 +255,8 @@ def forget_resolved(conn, source_id, current_ids) -> int:
     return len(gone)
 
 
-def candidates(conn, task_id, source_ids, limit=None) -> list[sqlite3.Row]:
+def candidates(conn, task_id, source_ids, limit=None,
+               by_fetch=()) -> list[sqlite3.Row]:
     """Items this task has not reported yet, newest first.
 
     R15/R17 both land here. On a task's very first run — which is also what a
@@ -239,10 +265,15 @@ def candidates(conn, task_id, source_ids, limit=None) -> list[sqlite3.Row]:
     channel, so the first run takes the newest few and writes off the rest as
     `watermark`. That is what makes losing the store survivable rather than
     catastrophic.
+
+    `by_fetch` names sources whose findings are states (D37, D58): their
+    `published_at` is an onset date, not a recency, so they order by
+    `fetched_at` and a long-running fault is not written off first.
     """
     if not source_ids:
         return []
     marks = ",".join("?" * len(source_ids))
+    fetch_marks = ",".join("?" * len(by_fetch)) or "NULL"
     first_run = conn.execute(
         "SELECT 1 FROM task_state WHERE task_id=?", (task_id,)).fetchone() is None
 
@@ -252,8 +283,10 @@ def candidates(conn, task_id, source_ids, limit=None) -> list[sqlite3.Row]:
               AND NOT EXISTS (SELECT 1 FROM reported r
                               WHERE r.task_id=? AND r.source_id=i.source_id
                                 AND r.item_id=i.item_id)
-            ORDER BY COALESCE(i.published_at, i.fetched_at) DESC, i.rowid DESC""",
-        (*source_ids, task_id)).fetchall()
+            ORDER BY CASE WHEN i.source_id IN ({fetch_marks}) THEN i.fetched_at
+                          ELSE COALESCE(i.published_at, i.fetched_at) END DESC,
+                     i.rowid DESC""",
+        (*source_ids, task_id, *by_fetch)).fetchall()
 
     if first_run:
         conn.execute(
@@ -322,8 +355,19 @@ def mark_withheld(conn, task_id, rows) -> int:
     Settled like a rejection (R22, no re-judging, no pile-up) and never sent
     later. Not a delivery, so it is kept apart from `delivered`, and the caller
     records it only once the run is complete (the shown part confirmed, or
-    nothing to send)."""
-    return _record(conn, task_id, rows, "withheld")
+    nothing to send). A note whose producer declared it `fyi` (its stored tier)
+    is recorded as `withheld_declared` instead (D57)."""
+    declared = [r for r in rows if _declared_fyi(r)]
+    n = _record(conn, task_id, declared, WITHHELD_DECLARED)
+    return n + _record(conn, task_id,
+                       [r for r in rows if not _declared_fyi(r)], "withheld")
+
+
+def _declared_fyi(row) -> bool:
+    try:
+        return row["tier"] == "fyi"
+    except (KeyError, IndexError, TypeError):
+        return False
 
 
 def _record(conn, task_id, rows, reason) -> int:

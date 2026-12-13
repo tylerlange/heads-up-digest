@@ -101,6 +101,22 @@ class Notify(Base):
         self.assertTrue(same_dir)
         self.assertEqual([p.name for p in (self.inbox / "alerts").iterdir()], ["k.json"])
 
+    def test_tier_fyi_is_written_and_act_is_left_out(self):
+        self.run_cli("alerts", "a", "--title", "T", "--tier", "fyi")
+        self.run_cli("alerts", "b", "--title", "T", "--tier", "act")
+        self.run_cli("alerts", "c", "--title", "T")
+        docs = {k: json.loads((self.inbox / "alerts" / f"{k}.json").read_text())
+                for k in "abc"}
+        self.assertEqual(docs["a"]["tier"], "fyi")
+        self.assertNotIn("tier", docs["b"])
+        self.assertNotIn("tier", docs["c"])
+
+    def test_a_bad_tier_is_refused(self):
+        with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
+            self.run_cli("alerts", "a", "--title", "T", "--tier", "urgent")
+        with self.assertRaises(inbox.NotifyError):
+            inbox.write_entry("alerts", "a", title="T", tier="urgent")
+
     def test_the_same_key_updates_in_place(self):
         self.run_cli("alerts", "k", "--title", "one")
         self.run_cli("alerts", "k", "--title", "two")
@@ -161,6 +177,19 @@ class Reading(Base):
         (it,) = self.read()
         self.assertEqual((it.title, it.body, it.url, it.source_id),
                          ("Disk is full", "92%", "https://example.com/x", "t/alerts"))
+
+    def test_tier_defaults_to_act_and_only_exact_fyi_lowers_it(self):
+        self.put("alerts", "plain", {"title": "Plain"})
+        self.put("alerts", "low", {"title": "Low", "tier": "fyi"})
+        self.put("alerts", "odd", {"title": "Odd", "tier": "Fyi"})
+        self.put("alerts", "num", {"title": "Num", "tier": 1})
+        self.assertEqual({i.title: i.tier for i in self.read()},
+                         {"Plain": "act", "Low": "fyi", "Odd": "act", "Num": "act"})
+
+    def test_an_unreadable_entry_is_act_whatever_it_claimed(self):
+        self.put("alerts", "bad", '{"tier": "fyi", "title": ')
+        (it,) = self.read()
+        self.assertEqual(it.tier, "act")
 
     def test_dotfiles_tmp_and_non_json_are_ignored(self):
         d = self.inbox / "alerts"

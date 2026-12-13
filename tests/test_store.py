@@ -27,6 +27,7 @@ class FakeItem:
     body: str = "b"
     published_at: int | None = None
     fetched_at: int = 0
+    tier: str = "act"
 
 
 class StoreTests(unittest.TestCase):
@@ -320,6 +321,90 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             [s["source_id"] for s in
              self.store.unchanged_sources(self.c, {"feed": 3600})], ["feed"])
+
+    def test_the_tier_column_lands_on_a_pre_existing_items_table(self):
+        """D57: an items table from before the column gets it, every old row
+        reading `act`, so an upgrade changes nothing already stored."""
+        self.c.execute("DROP TABLE items")
+        self.c.execute("""CREATE TABLE items (
+            source_id TEXT NOT NULL, item_id TEXT NOT NULL, url TEXT, title TEXT,
+            body TEXT, published_at INTEGER, fetched_at INTEGER NOT NULL,
+            PRIMARY KEY (source_id, item_id))""")
+        self.c.execute("INSERT INTO items(source_id, item_id, fetched_at) "
+                       "VALUES ('feed','old',1)")
+        self.store.ensure_schema(self.c)
+        self.assertEqual(self.c.execute(
+            "SELECT tier FROM items WHERE item_id='old'").fetchone()["tier"], "act")
+
+    def test_ensure_schema_twice_changes_nothing(self):
+        self.store.ingest(self.c, self.items(1))
+        self.store.ensure_schema(self.c)
+        self.store.ensure_schema(self.c)
+        self.assertEqual(self.c.execute("SELECT COUNT(*) n FROM items").fetchone()["n"], 1)
+        cols = [r["name"] for r in self.c.execute("PRAGMA table_info(items)")]
+        self.assertEqual(cols.count("tier"), 1)
+
+    # -- D57: a declared fyi note comes back when the producer says act
+    def declared(self, tier):
+        return FakeItem(id="n1", source_id="inbox", title="note", tier=tier)
+
+    def settle_declared(self):
+        self.store.ingest(self.c, [self.declared("fyi")])
+        self.store.candidates(self.c, "task", ["inbox"])      # past the first run
+        rows = self.store.candidates(self.c, "task", ["inbox"])
+        self.store.mark_withheld(self.c, "task", rows)
+        self.assertEqual(self.store.candidates(self.c, "task", ["inbox"]), [])
+
+    def ids(self):
+        return [r["item_id"] for r in self.store.candidates(self.c, "task", ["inbox"])]
+
+    def test_an_escalated_note_is_offered_again(self):
+        self.settle_declared()
+        self.store.ingest(self.c, [self.declared("act")])
+        self.assertEqual(self.ids(), ["n1"])
+
+    def test_an_escalated_note_is_offered_again_after_its_items_row_was_swept(self):
+        self.settle_declared()
+        self.c.execute("DELETE FROM items")           # R13 sweep keeps the tombstone
+        self.assertEqual(self.c.execute("SELECT COUNT(*) n FROM reported").fetchone()["n"], 1)
+        self.store.ingest(self.c, [self.declared("act")])
+        self.assertEqual(self.ids(), ["n1"])
+
+    def test_a_still_fyi_note_stays_settled(self):
+        self.settle_declared()
+        self.store.ingest(self.c, [self.declared("fyi")])
+        self.assertEqual(self.ids(), [])
+
+    def test_a_model_withheld_item_is_not_offered_again(self):
+        self.store.ingest(self.c, self.items(1, source="inbox"))
+        self.store.candidates(self.c, "task", ["inbox"])
+        rows = self.store.candidates(self.c, "task", ["inbox"])
+        self.store.mark_withheld(self.c, "task", rows)    # tier column is act
+        self.store.ingest(self.c, self.items(1, source="inbox"))
+        self.assertEqual(self.ids(), [])
+
+    def test_a_crash_between_the_steps_of_ingest_loses_nothing(self):
+        """The tombstone goes first; the tier update that follows may not run.
+        The next ingest finishes the job and the note is shown."""
+        self.settle_declared()
+
+        class Crash(Exception):
+            pass
+
+        class Conn:
+            def __init__(self, c):
+                self.c = c
+
+            def execute(self, sql, *a):
+                if sql.lstrip().startswith("UPDATE items"):
+                    raise Crash()
+                return self.c.execute(sql, *a)
+        with self.assertRaises(Crash):
+            self.store.ingest(Conn(self.c), [self.declared("act")])
+        self.store.ingest(self.c, [self.declared("act")])       # the next run
+        self.assertEqual(self.ids(), ["n1"])
+        self.assertEqual(self.c.execute(
+            "SELECT tier FROM items").fetchone()["tier"], "act")
 
     # -- R37: silence and death look identical from outside
     def test_a_task_silent_for_three_intervals_is_flagged(self):
