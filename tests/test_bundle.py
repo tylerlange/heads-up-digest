@@ -80,8 +80,14 @@ def fake_curate(items, criteria, model):
         raise ProviderError("provider said <script>no</script>")
     if criteria == "wall":
         raise RateLimited("quota", "provider_quota", 4_000_000_000)
-    tier = "fyi" if criteria == "fyi" else "act"
-    js = [Judgment(i.id, True, tier, "", line=i.title) for i in items]
+    if criteria == "notier":      # the model omitted `tier`; parse_judgments' guess
+        js = [Judgment(i.id, True, "fyi", "", line=i.title, tier_defaulted=True)
+              for i in items]
+        return js, js, 0.0
+    js = [Judgment(i.id, True,
+                   "fyi" if criteria == "fyi" or (criteria == "mixed"
+                                                  and not i.title.startswith("ACT"))
+                   else "act", "", line=i.title) for i in items]
     return js, js, 0.0
 
 
@@ -383,6 +389,158 @@ class State(Fixture):
         self.assertEqual(self.sent, [])
         self.assertEqual(self.reported("health"), set())
         self.assertEqual(self.c.execute("SELECT COUNT(*) n FROM items").fetchone()["n"], 0)
+
+
+class ShowAct(Fixture):
+    """D51: `show: act` drops FYI findings and settles them as withheld."""
+
+    def setUp(self):
+        super().setUp()
+        self.member("health", source=items_cmd(("h1", "Disk at 91%")))
+        self.member("news", source=items_cmd(("n1", "News one")), criteria="fyi")
+
+    def reasons(self, tid):
+        return {r["item_id"]: r["reason"] for r in self.c.execute(
+            "SELECT item_id, reason FROM reported WHERE task_id=?", (tid,))}
+
+    def test_default_is_all_and_a_bad_value_is_a_config_error(self):
+        self.bundle(["health", "news"])
+        tasks, errors = self.load()
+        self.assertEqual(next(t for t in tasks if t.id == "morning").show, "all")
+        self.bundle(["health", "news"], extra="show: act")
+        tasks, errors = self.load()
+        self.assertEqual(next(t for t in tasks if t.id == "morning").show, "act")
+        for bad in ("fyi", "ACT", "true", "[act]"):
+            self.bundle(["health", "news"], extra=f"show: {bad}")
+            tasks, errors = self.load()
+            self.assertTrue(any("show" in e.reason for e in errors), bad)
+
+    def test_check_command_reports_it(self):
+        self.bundle(["health", "news"], extra="show: nope")
+        _, errors = self.load()
+        (err,) = [e for e in errors if "show" in e.reason]
+        self.assertIn("must be one of: all, act", err.reason)
+
+    def test_only_act_findings_render_and_the_verdict_never_says_fyi(self):
+        self.member("jobs", source=items_cmd(("a", "ACT Globex"), ("b", "Initech")),
+                    criteria="mixed")
+        self.bundle(["health", "news", "jobs"], extra="show: act")
+        res = self.run_bundle()
+        (art,) = self.sent
+        self.assertTrue(art.body.startswith("<b>2 need you</b> · Morning"))
+        self.assertIn("Disk at 91%", art.body)
+        self.assertIn("ACT Globex", art.body)
+        for text in ("News one", "Initech", "FYI", "<b>News</b>"):
+            self.assertNotIn(text, art.body)
+        self.assertEqual(self.reported("health"), {"h1"})
+        self.assertEqual(self.reported("jobs"), {"a"})
+        self.assertEqual(self.reasons("news"), {"n1": "withheld"})
+        self.assertEqual(self.reasons("jobs"), {"a": "delivered", "b": "withheld"})
+        self.assertEqual(res["withheld"], 2)
+
+    def test_all_fyi_sends_nothing_and_records_the_withheld_items(self):
+        self.bundle(["news"], extra="show: act")
+        res = self.run_bundle()
+        self.assertEqual(res["outcome"], "silent")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.reasons("news"), {"n1": "withheld"})
+        # No pile-up: the next run has nothing, and show: all does not revive it.
+        self.assertEqual(self.run_bundle()["outcome"], "silent")
+        self.bundle(["news"])
+        self.assertEqual(self.run_bundle()["outcome"], "silent")
+        self.assertEqual(self.sent, [])
+
+    def test_a_failed_send_records_nothing(self):
+        self.bundle(["health", "news"], extra="show: act")
+        self.assertEqual(self.run_bundle(send=False)["outcome"], "delivery_failed")
+        self.assertEqual(self.reasons("news") | self.reasons("health"), {})
+        with self.assertRaises(channel.DeliveryError):
+            self.run_bundle(send=channel.DeliveryError("telegram 502"))
+        self.assertEqual(self.reasons("news") | self.reasons("health"), {})
+        self.sent.clear()
+        self.run_bundle()                    # the retry settles both
+        self.assertEqual(self.reasons("news"), {"n1": "withheld"})
+        self.assertEqual(self.reported("health"), {"h1"})
+
+    def test_a_dry_run_writes_nothing_even_when_silent(self):
+        self.bundle(["news"], extra="show: act")
+        self.assertEqual(self.run_bundle(dry_run=True)["outcome"], "silent")
+        self.assertEqual(self.reasons("news"), {})
+        self.bundle(["health", "news"], extra="show: act")
+        self.assertEqual(self.run_bundle(dry_run=True)["outcome"], "dry_run")
+        self.assertEqual(self.reasons("news") | self.reasons("health"), {})
+
+    def test_a_broken_member_line_is_still_shown(self):
+        self.member("disk", source=BROKEN)
+        self.bundle(["disk", "news"], extra="show: act")
+        self.run_bundle()
+        (art,) = self.sent
+        self.assertTrue(art.body.startswith("<b>1 not working</b>"))
+        self.assertIn("⚠ source not working", art.body)
+        self.assertNotIn("News one", art.body)
+        self.assertEqual(self.reasons("news"), {"n1": "withheld"})
+
+    def test_buttons_number_only_what_is_shown(self):
+        act = '[{id: up, label: "+"}]'
+        self.member("news", source=items_cmd(("n1", "News one")), criteria="fyi",
+                    extra=f"actions: {act}")
+        self.member("health", source=items_cmd(("h1", "Disk at 91%")),
+                    extra=f"actions: {act}")
+        self.bundle(["news", "health"], extra="show: act")
+        self.run_bundle()
+        (art,) = self.sent
+        self.assertIn("1. ", art.body)
+        self.assertEqual(len(art.buttons), 1)
+        self.assertEqual(art.buttons[0][0][0], "1 +")
+
+
+class ShowActFailOpen(ShowAct):
+    """A notification is never withheld on a guess (D51)."""
+    def inbox(self, tid, criteria):
+        d = self.root / "state" / "inbox" / "alerts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "door.json").write_text(json.dumps({"title": "Door left open"}))
+        self.member(tid, source="{type: inbox, id: alerts}", criteria=criteria)
+        self.bundle([tid, "news"], extra="show: act")
+
+    def test_an_inbox_item_is_shown_even_when_the_model_says_fyi(self):
+        self.inbox("alerts", "fyi")
+        self.run_bundle()
+        self.assertIn("Door left open", self.sent[0].body)
+        self.assertEqual(self.reasons("alerts"), {k: "delivered"
+                         for k in self.reasons("alerts")})
+        self.assertEqual(len(self.reasons("alerts")), 1)
+
+    def test_a_missing_tier_is_treated_as_act_not_withheld(self):
+        self.member("jobs", source=items_cmd(("j", "Globex opening")), criteria="notier")
+        self.bundle(["jobs", "news"], extra="show: act")
+        self.run_bundle()
+        self.assertIn("Globex opening", self.sent[0].body)
+        self.assertEqual(self.reasons("jobs"), {"j": "delivered"})
+
+    def test_parse_judgments_flags_a_defaulted_tier(self):
+        from curated_digest.curate import parse_judgments
+        js = parse_judgments('{"id": "a", "keep": true, "line": "x"}\n'
+                             '{"id": "b", "keep": true, "tier": "fyi", "line": "y"}',
+                             {"a", "b"})
+        self.assertEqual([(j.tier, j.tier_defaulted) for j in js],
+                         [("fyi", True), ("fyi", False)])
+
+    def test_an_act_item_held_back_by_the_cap_is_not_recorded_and_returns(self):
+        pairs = [(f"x{n}", f"Item {n}") for n in range(renderer.MAX_ACT + 1)]
+        self.member("many", source=items_cmd(*pairs))
+        self.bundle(["many"], extra="show: act")
+        res = self.run_bundle()
+        self.assertEqual(len(self.reasons("many")), renderer.MAX_ACT)
+        self.assertEqual(res["withheld"], 0)
+        self.sent.clear()
+        self.run_bundle()
+        self.assertEqual(len(self.reasons("many")), renderer.MAX_ACT + 1)
+        self.assertEqual(set(self.reasons("many").values()), {"delivered"})
+
+    def test_show_all_result_has_no_withheld_key(self):
+        self.bundle(["health", "news"])
+        self.assertNotIn("withheld", self.run_bundle())
 
 
 class BrokenMembers(Fixture):

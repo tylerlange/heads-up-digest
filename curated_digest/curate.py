@@ -104,6 +104,7 @@ class Judgment:
     why: str           # short rationale, for the log and for debugging criteria
     injection: bool = False
     line: str = ""     # what the reader actually sees, written in the voice
+    tier_defaulted: bool = False   # the model gave no valid tier; `fyi` is a guess (D51)
 
 
 def prefilter(items, *, max_age_days=None, include=None, exclude=None,
@@ -191,7 +192,8 @@ def parse_judgments(text: str, known_ids: set) -> list[Judgment]:
         iid = str(d.get("id", ""))
         if iid not in known_ids:
             continue
-        tier = d.get("tier") if d.get("tier") in ("act", "fyi") else "fyi"
+        defaulted = d.get("tier") not in ("act", "fyi")
+        tier = "fyi" if defaulted else d.get("tier")
         line = str(d.get("line") or "")[:140]
         if (iid, line) in seen or per_item.get(iid, 0) >= MAX_FINDINGS_PER_ITEM:
             continue
@@ -199,7 +201,7 @@ def parse_judgments(text: str, known_ids: set) -> list[Judgment]:
         per_item[iid] = per_item.get(iid, 0) + 1
         out.append(Judgment(iid, bool(d.get("keep")), tier,
                             str(d.get("why") or line)[:80],
-                            bool(d.get("injection")), line))
+                            bool(d.get("injection")), line, defaulted))
     return out
 
 
@@ -263,7 +265,7 @@ def curate(items, criteria: str, model_spec: str, *, timeout=180):
     flagged = {it.id for it in items if looks_like_injection(it)}
     judgments = [
         Judgment(j.item_id, j.keep, j.tier, j.why,
-                 j.injection or j.item_id in flagged, j.line)
+                 j.injection or j.item_id in flagged, j.line, j.tier_defaulted)
         for j in judgments
     ]
     return [j for j in judgments if j.keep], judgments, completion.cost_usd

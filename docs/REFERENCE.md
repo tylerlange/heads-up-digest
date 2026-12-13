@@ -51,7 +51,7 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | File | Holds | Format |
 |---|---|---|
 | `tasks/*.yaml` | Your tasks | YAML: `id`, `source` (one `{type, url}` or a list of `{type, url, id}`), `criteria`, `schedule`, `model` (`provider:model`, or `verbatim:title` to deliver item titles with no model call, D39), `renderer`, `channel`, `urgency`, `heading`. Optional `link`, `window` (`HH:MM-HH:MM`, D33), `bullet` (`line` or `title+line`), `prefilter` (`max_age_days`, `include`, `exclude`), `actions` (up to 4 `{id, label}` buttons per delivered item, D43) |
-| `tasks/<bundle>.yaml` | One message for several tasks (D45) | YAML: `id`, `kind: bundle`, `members` (task ids, display order), `schedule`, `renderer`, `channel`, `urgency` (`digest` only), `heading`; optional `window`. Each member says `schedule: bundled` and keeps its own sources, criteria, model and actions |
+| `tasks/<bundle>.yaml` | One message for several tasks (D45) | YAML: `id`, `kind: bundle`, `members` (task ids, display order), `schedule`, `renderer`, `channel`, `urgency` (`digest` only), `heading`; optional `window`, `show` (`all` default, or `act`: only findings that need action, plus broken lines; FYI is settled as withheld and never sent later, D51). Each member says `schedule: bundled` and keeps its own sources, criteria, model and actions |
 | `telegram.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, optional `TELEGRAM_ALLOWED_USER_ID` (the only user whose button taps count, D43) | `KEY=value`, mode 0600 |
 | `gemini.env` | `GEMINI_API_KEY` (for `gemini:` models) | `KEY=value`, mode 0600 |
 | `anthropic.env` | `ANTHROPIC_API_KEY` (for `anthropic:` models; read from this file only, never from the environment, D42) | `KEY=value`, mode 0600 |
