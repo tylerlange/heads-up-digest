@@ -969,6 +969,17 @@ class TestSite(EditionCase):
         self.assertNotIn('content: "i"', css)
         self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
 
+    def test_stylesheet_url_carries_content_hash(self):
+        """D62: every page links theme.css?v=<hash of the css>, so a cached older
+        stylesheet is never paired with new pages."""
+        import hashlib
+        files = self.make()
+        v = hashlib.sha256(files["theme.css"].encode()).hexdigest()[:10]
+        for name, page in files.items():
+            if name.endswith(".html"):
+                self.assertIn(f'href="theme.css?v={v}"', page, name)
+                self.assertNotIn('href="theme.css"', page, name)
+
     def test_attention_is_a_border_not_a_fill(self):
         """D62: no tile fill for attention; a 3px black border on the white body,
         and the title keeps its accent strip."""

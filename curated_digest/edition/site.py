@@ -18,6 +18,7 @@ url is re-checked here even though card.validate already rejected a bad one,
 because the stored file is read back from disk. Nothing from a card is ever
 emitted as markup.
 """
+import hashlib
 import html
 import json
 import re
@@ -648,6 +649,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         css = (theme_dir / "theme.css").read_text("utf-8")
     except OSError as e:
         raise ThemeError(f"theme {theme_dir}: {e}") from e
+    # D62: the stylesheet URL carries its content hash, so a reader that cached an
+    # older theme.css never pairs new pages with old styles (seen on a phone).
+    css_href = "theme.css?v=" + hashlib.sha256(css.encode("utf-8")).hexdigest()[:10]
     manifest, cards = _load(edition_dir)
     chans = manifest["channels"]
     stored_channels = manifest.pop("_stored_channels")
@@ -670,7 +674,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         built=_e(_built(manifest.get("built_at"))), status=status,
         freshness=fresh_html,
         tiles="".join(_tile(e, cards) for e in chans),
-        tiles_class=f"tiles-n-{len(chans)}", css="theme.css")
+        tiles_class=f"tiles-n-{len(chans)}", css=css_href)
 
     live = [e for e in chans if e["id"] in cards]
     for ci, e in enumerate(live):
@@ -724,7 +728,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 accent=_e("accent-" + _accent(e)), notice=notice,
                 blocks=body(blocks),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
-                position=f"{n} / {total}", css="theme.css")
+                position=f"{n} / {total}", css=css_href)
 
     feedback = ""
     if end_feedback and answers_base:
@@ -738,5 +742,5 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                               feedback=feedback,
                               end_class=" end-feedback" if feedback else "",
                               home='<a class="home" href="index.html">Home</a>',
-                              css="theme.css")
+                              css=css_href)
     return files
