@@ -24,7 +24,7 @@ CHANNELS = {
     "almanac": """\
 id: almanac
 title: Almanac
-accent: accent-3
+accent: orange
 max_screens: 3
 writer:
   type: file
@@ -33,7 +33,7 @@ writer:
     "reading": """\
 id: reading
 title: Reading list
-accent: accent-5
+accent: teal
 max_screens: 2
 writer:
   type: file
@@ -48,7 +48,7 @@ MODEL_CHANNEL = {
     "channels/moss-notes.yaml": """\
 id: moss-notes
 title: Moss notes
-accent: accent-2
+accent: green
 max_screens: 1
 writer:
   type: model

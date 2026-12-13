@@ -4,8 +4,10 @@
    gradients or shadows, no web fonts, no external requests.
 
    Device rules this file keeps (each came from a photo of the real device):
-   - colour means attention: only warn, bad and good carry a fill; info and
-     untoned things are white with black text
+   - colour carries two things, kept apart. Identity: each channel has a named
+     accent (blue ... grey, D52) shown as bars and strips, never as a whole-tile
+     fill. Attention: only warn, bad and good tiles are filled, with a thick
+     border and a marker; info and untoned things are white with black text
    - tone survives greyscale: warn and bad also carry a bold marker and a thick
      left border
    - a list is a stack of full-width row blocks; a linked row is one tap target
@@ -39,7 +41,30 @@
   --tone-warn: #f3cf6e;
   --tone-bad: #eba08f;
   --tone-bar: 8px;
+  /* Tone bars and number colours inside cards (strong), tile fills above (light). */
+  --bar-good: #2e7d32;
+  --bar-warn: #e0a000;
+  --bar-bad: #c62828;
+  --num-good: #1b5e20;
+  --num-warn: #8a5300;
+  --num-bad: #a31515;
+  --accent: #1a4fa3;
+  --on-accent: #fff;
 }
+
+/* Identity palette (D52), tuned for Kaleido 3: strong hues at mixed lightness so
+   they stay apart after the display desaturates. Dark fills take white text
+   (4.5:1 or better), light ones black. Amber, red and light green are not here:
+   those belong to attention. */
+.tile-blue, .accent-blue { --accent: #1a4fa3; --on-accent: #fff; }
+.tile-teal, .accent-teal { --accent: #3bb3a6; --on-accent: #000; }
+.tile-green, .accent-green { --accent: #2e7d32; --on-accent: #fff; }
+.tile-olive, .accent-olive { --accent: #b5bd2c; --on-accent: #000; }
+.tile-orange, .accent-orange { --accent: #f08a24; --on-accent: #000; }
+.tile-brown, .accent-brown { --accent: #9c3b2b; --on-accent: #fff; }
+.tile-purple, .accent-purple { --accent: #6a3fa0; --on-accent: #fff; }
+.tile-magenta, .accent-magenta { --accent: #e86aae; --on-accent: #000; }
+.tile-grey, .accent-grey { --accent: #8c8c8c; --on-accent: #000; }
 
 * { box-sizing: border-box; }
 html { background: var(--paper); }
@@ -76,28 +101,41 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 /* Home tiles: a stack of blocks. Channel name, then the fact, then detail. */
 .page-home .tiles { flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .tile {
+  position: relative;
   display: block;
-  padding: 7px 14px 8px;
+  padding: 7px 14px 8px 28px;
   min-height: var(--target);
   border: var(--rule);
-  border-left: var(--bar) solid var(--ink);
   color: var(--ink);
   background: var(--paper);
 }
+.tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px; background: var(--accent); }
 .tile span { display: block; min-width: 0; overflow-wrap: anywhere; }
-.tile-title { font-size: 22px; line-height: 1.2; font-weight: 800; }
+/* Plain tile: the name sits on a strip of the channel accent. */
+.tile-title {
+  margin: -7px -14px 5px -14px;
+  padding: 5px 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 22px; line-height: 1.2; font-weight: 800;
+}
 .tile-fact { font-size: var(--size-base); line-height: 1.25; font-weight: 500; }
 .tile-detail { margin-top: 1px; font-size: 17px; line-height: 1.25; }
 .tile-note { margin-top: 1px; font-size: 17px; font-weight: 700; }
-.tile-unavailable { border-style: dashed; border-left-style: dashed; }
+.tile-unavailable { border-style: dashed; }
+.tile-unavailable .tile-title, .tile.tone-good .tile-title, .tile.tone-warn .tile-title, .tile.tone-bad .tile-title {
+  margin: 0; padding: 0; background: none; color: var(--ink);
+}
+/* Attention wins over identity: whole-tile fill, thick border, marker. The
+   accent stays as the left bar. */
 .tile.tone-good { background: var(--tone-good); }
-.tile.tone-warn { background: var(--tone-warn); border: var(--rule-thick); border-left: var(--tone-bar) solid var(--ink); }
-.tile.tone-bad { background: var(--tone-bad); border: var(--rule-thick); border-left: var(--tone-bar) solid var(--ink); }
-.tile.tone-good { border: var(--rule-thick); border-left: var(--tone-bar) solid var(--ink); }
+.tile.tone-warn { background: var(--tone-warn); }
+.tile.tone-bad { background: var(--tone-bad); }
+.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: var(--rule-thick); }
 .tile.tone-warn .tile-title::before { content: "! "; }
 .tile.tone-bad .tile-title::before { content: "\00d7  "; }
 
-/* Screen header: one slim band (channel left, page count right), then one title. */
+/* Screen header: one slim band filled with the channel accent. */
 .screen-head {
   display: flex;
   align-items: center;
@@ -107,18 +145,20 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
   padding: 0 var(--side);
   margin: 0 calc(var(--side) * -1);
   border-bottom: var(--rule-thick);
-  background: var(--paper);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .screen-channel, .screen-page { margin: 0; font-size: var(--size-small); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen-page { flex: none; }
-.screen-title { padding: 18px 0 12px; font-size: var(--size-title); }
+.screen-title { padding: 14px 0 8px; font-size: var(--size-title); }
 
 .blocks { flex: 1 0 auto; }
-.blocks > * { margin: 0 0 var(--gap); }
+.blocks > * { margin: 0 0 12px; }
 .b-heading { font-size: var(--size-heading); line-height: 1.2; font-weight: 800; margin-top: 4px; }
 .b-text { margin: 0 0 var(--gap); }
 
-/* Lists: full-bleed stack of rows, 1px rules between. */
+/* Lists: full-bleed stack of rows, 1px rules between. A toned row gets a thick
+   left bar in the tone colour (no fill); warn and bad add a marker. */
 .b-list { list-style: none; margin-left: calc(var(--side) * -1); margin-right: calc(var(--side) * -1); padding: 0; border-top: var(--rule); }
 .b-list li { margin: 0; border-bottom: var(--rule); }
 .b-list .row {
@@ -131,33 +171,37 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
   overflow-wrap: anywhere;
 }
 .b-list a.row { font-weight: 600; }
-.b-list li.tone-good { background: var(--tone-good); }
-.b-list li.tone-warn { background: var(--tone-warn); }
-.b-list li.tone-bad { background: var(--tone-bad); }
-.b-list li.tone-good, .b-list li.tone-warn, .b-list li.tone-bad { border-left: var(--tone-bar) solid var(--ink); }
-.b-list li.tone-good .row, .b-list li.tone-warn .row, .b-list li.tone-bad .row { padding-left: calc(var(--side) - var(--tone-bar)); }
+.b-list li.tone-good { border-left: 10px solid var(--bar-good); }
+.b-list li.tone-warn { border-left: 10px solid var(--bar-warn); }
+.b-list li.tone-bad { border-left: 10px solid var(--bar-bad); }
+.b-list li.tone-good .row, .b-list li.tone-warn .row, .b-list li.tone-bad .row { padding-left: calc(var(--side) - 10px); }
 .b-list li.tone-warn .row::before { content: "! "; font-weight: 800; }
 .b-list li.tone-bad .row::before { content: "\00d7  "; font-weight: 800; }
 
-/* Figures: big number, small label, two columns. */
+/* Figures: big number, small sentence-case label, two columns. A tone gives a
+   thick left bar and a coloured number, no fill. */
 .b-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .b-figures .fig:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .b-figures .fig { border: var(--rule); padding: 8px 12px 10px; min-width: 0; }
-.b-figures dt { font-size: var(--size-small); font-weight: 700; text-transform: uppercase; }
+.b-figures dt { font-size: var(--size-small); font-weight: 600; line-height: 1.25; }
 .b-figures dd { margin: 0; overflow-wrap: anywhere; }
 .fig-value { font-size: var(--size-figure); line-height: 1.1; font-weight: 700; }
 .fig-context { font-size: var(--size-small); }
-.fig.tone-good { background: var(--tone-good); }
-.fig.tone-warn { background: var(--tone-warn); }
-.fig.tone-bad { background: var(--tone-bad); }
-.fig.tone-good, .fig.tone-warn, .fig.tone-bad { border: var(--rule-thick); border-left: var(--tone-bar) solid var(--ink); }
+.fig.tone-good { border-left: 10px solid var(--bar-good); }
+.fig.tone-warn { border-left: 10px solid var(--bar-warn); }
+.fig.tone-bad { border-left: 10px solid var(--bar-bad); }
+.fig.tone-good .fig-value { color: var(--num-good); }
+.fig.tone-warn .fig-value { color: var(--num-warn); }
+.fig.tone-bad .fig-value { color: var(--num-bad); }
 .fig.tone-warn .fig-label::before { content: "! "; }
 .fig.tone-bad .fig-label::before { content: "\00d7  "; }
 
-.b-table { width: 100%; border-collapse: collapse; font-size: var(--size-row); }
-.b-table th, .b-table td { border-bottom: var(--rule); padding: 10px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.b-table th { font-size: var(--size-small); text-transform: uppercase; border-bottom: var(--rule-thick); }
+.b-table { width: 100%; border-collapse: collapse; font-size: 18px; font-variant-numeric: tabular-nums; }
+.b-table th, .b-table td { border-bottom: var(--rule); padding: 10px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.b-table th { font-size: var(--size-small); font-weight: 700; border-bottom: var(--rule-thick); }
+.b-table .num { text-align: right; white-space: nowrap; overflow-wrap: normal; }
 .b-table th:first-child, .b-table td:first-child { padding-left: 0; }
+.b-table th:last-child, .b-table td:last-child { padding-right: 0; }
 .b-quote { margin-left: 0; padding-left: 14px; border-left: 6px solid var(--ink); }
 .b-quote p { margin: 0; }
 .b-quote-source { font-size: var(--size-small); margin-top: 4px; }
@@ -177,16 +221,18 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
   border: var(--rule-thick);
   font-size: var(--size-row);
 }
+/* The primary action (Read, Next) is filled with the channel accent. */
+.page-screen .b-link .btn, .page-screen .nav-next { background: var(--accent); color: var(--on-accent); }
 
 /* Pager: in flow at the foot, 24px clear of the bottom edge (body padding). */
 .nav {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
   margin-top: var(--gap);
   border: var(--rule-thick);
   background: var(--paper);
 }
-.nav-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.nav-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .nav a {
   display: block;
   min-width: 0;
@@ -209,8 +255,8 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 /* Asks (D48): a question and its one to four fixed answers in a single row of
    equal widths. Each answer is a plain link, 56px or more tall; long labels wrap
    inside the button. */
-.b-ask { border-top: var(--rule); border-bottom: var(--rule); padding: var(--gap) 0; }
-.ask-text { margin: 0 0 var(--gap); font-size: var(--size-heading); line-height: 1.2; }
+.b-ask { padding: 4px 0 var(--gap); }
+.ask-text { margin: 0 0 10px; font-size: 22px; line-height: 1.25; }
 .ask-answers { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .ask-answers > li { min-width: 0; }
 .ask-answer {
@@ -231,7 +277,10 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
-.ask-answer.tone-good { background: var(--tone-good); }
-.ask-answer.tone-warn { background: var(--tone-warn); }
-.ask-answer.tone-bad { background: var(--tone-bad); }
+/* A toned answer is marked without colour: a heavier border, bold and a prefix
+   (check for good, "!" for warn, a cross for bad). */
+.ask-answer.tone-good, .ask-answer.tone-warn, .ask-answer.tone-bad { border-width: 4px; font-weight: 800; }
+.ask-answer.tone-good::before { content: "\2713\00a0"; }
+.ask-answer.tone-warn::before { content: "!\00a0"; }
+.ask-answer.tone-bad::before { content: "\00d7  "; }
 .ask-note { margin: var(--gap) 0 0; font-size: var(--size-small); font-weight: 700; }

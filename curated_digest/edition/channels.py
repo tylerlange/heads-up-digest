@@ -27,8 +27,12 @@ from .model_writer import ModelWriter
 DEFAULT_THEME = Path(__file__).resolve().parent / "theme" / "default"
 DEFAULT_MAX_SCREENS = 3
 MAX_SCREENS_CEILING = 6
-ACCENT_COUNT = 8
-ACCENT_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+# D52: channel identity colours, a fixed named palette (hex values live in the
+# theme). The first eight are assigned by channel order when a channel declares
+# none; `grey` is only ever declared.
+ACCENTS = ("blue", "teal", "green", "olive", "orange", "brown", "purple",
+           "magenta", "grey")
+ACCENT_CYCLE = 8
 # D48 answers keys. A base is a path on the site's own host or an absolute
 # http(s) url; neither may carry a query, fragment, quote or space.
 ANSWERS_PATH_RE = re.compile(r"/[A-Za-z0-9._~/-]+")
@@ -131,7 +135,7 @@ class Channel:
     title: str
     writer: dict
     max_screens: int = DEFAULT_MAX_SCREENS
-    accent: str = "accent-1"
+    accent: str = "blue"
 
 
 @dataclass(frozen=True)
@@ -246,9 +250,10 @@ def load_channel(path, position=0) -> Channel:
         raise EditionConfigError(path, f"max_screens must be 1..{MAX_SCREENS_CEILING}")
     if w["type"] == "model" and w.get("max_screens", 1) > n:
         raise EditionConfigError(path, "writer.max_screens exceeds the channel's max_screens")
-    accent = d.get("accent", f"accent-{position % ACCENT_COUNT + 1}")
-    if not isinstance(accent, str) or not ACCENT_RE.fullmatch(accent):
-        raise EditionConfigError(path, "accent must be a token like accent-1")
+    accent = d.get("accent", ACCENTS[position % ACCENT_CYCLE])
+    if accent not in ACCENTS:
+        raise EditionConfigError(
+            path, f"accent must be one of {', '.join(ACCENTS)} (got {accent!r})")
     return Channel(cid, _text(d, "title", path), dict(w), n, accent)
 
 

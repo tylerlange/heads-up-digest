@@ -26,9 +26,11 @@ from pathlib import Path
 from string import Template
 
 from . import card as cardmod
+from .channels import ACCENTS
 
 SKELETONS = ("home.html", "screen.html", "end.html")
-ACCENT_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+NUM_RE = re.compile(r"[+\-\u2212]?[$\u20ac\u00a3]?\d[\d,]*(\.\d+)?\s?(%|pt|bp|x|[kKmMbB])?")
+LEGACY_ACCENT_RE = re.compile(r"accent-([1-8])")
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
 # Stored cards were validated against the channel's own limits at build time;
 # the renderer only needs to bound what it will read back.
@@ -113,8 +115,14 @@ def render_block(b, *, answers_base=None, state=None) -> str:
             + "</div>" for i in b.items)
         return f'<dl class="b-figures">{rows}</dl>'
     if isinstance(b, cardmod.Table):
-        head = "".join(f"<th>{_e(c)}</th>" for c in b.columns)
-        body = "".join("<tr>" + "".join(f"<td>{_e(c)}</td>" for c in r) + "</tr>"
+        # A column whose every cell looks like a number is right-aligned and
+        # never wraps. Layout only; nothing is inferred about meaning.
+        num = [bool(b.rows) and all(NUM_RE.fullmatch(r[i].strip()) for r in b.rows)
+               for i in range(len(b.columns))]
+        cls = lambda i: ' class="num"' if num[i] else ""
+        head = "".join(f"<th{cls(i)}>{_e(c)}</th>" for i, c in enumerate(b.columns))
+        body = "".join("<tr>" + "".join(f"<td{cls(i)}>{_e(c)}</td>"
+                                        for i, c in enumerate(r)) + "</tr>"
                        for r in b.rows)
         return (f'<table class="b-table"><thead><tr>{head}</tr></thead>'
                 f"<tbody>{body}</tbody></table>")
@@ -222,8 +230,13 @@ def _load(edition_dir: Path):
 
 
 def _accent(e) -> str:
+    """A palette name from the closed set. Stored editions from before D52 hold
+    `accent-N`; those map to the Nth palette colour."""
     a = e.get("accent")
-    return a if isinstance(a, str) and ACCENT_RE.fullmatch(a) else "accent-1"
+    if a in ACCENTS:
+        return a
+    m = LEGACY_ACCENT_RE.fullmatch(a) if isinstance(a, str) else None
+    return ACCENTS[int(m.group(1)) - 1] if m else ACCENTS[0]
 
 
 def _tile(e, cards) -> str:
@@ -305,18 +318,19 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 nxt, label = _screen_file(e["id"], n + 1), "Next"
             elif nxt_chan:
                 nxt = _screen_file(nxt_chan["id"], 1)
-                label = f'Next: {nxt_chan["title"]}'
+                label = f'{nxt_chan["title"]} \u203a'
             else:
                 nxt, label = "end.html", "End"
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
                 channel=_e(e["title"]), screen=_e(screen.title),
-                accent=_e(_accent(e)), notice=notice,
+                accent=_e("accent-" + _accent(e)), notice=notice,
                 blocks="".join(block(b) for b in _blocks_of(screen)),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 
-    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day, head=head,
+    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
+                              date_long=_e(_long_date(manifest["date"])), head=head,
                               home='<a class="home" href="index.html">Home</a>',
                               css="theme.css")
     return files

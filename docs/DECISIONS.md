@@ -999,6 +999,18 @@ warn and bad keep a bold marker so tone survives greyscale; the home header
 shows "Saturday 12 December" (renderer-derived, ISO kept in `<time datetime>`);
 a link block is a bordered button row like the pager. `render` gains the
 `$date_long` placeholder; existing themes keep working.
+
+**Colour.** Two jobs, kept apart. Identity: `accent` in a channel YAML is now a
+name from a fixed palette (blue, teal, green, olive, orange, brown, purple,
+magenta, grey; unknown name is a config error; default by channel position,
+first eight in order). It shows as a tile name strip and left bar, the screen
+header band and the Next and Read buttons, never as a whole-tile fill.
+Attention: warn, bad and good keep whole-tile fills with a thick border and a
+marker. Inside cards a tone is a thick left bar (list rows), a coloured number
+(figures) or a heavier border and check mark (answers), with no fills; tone is
+only ever read from the card's `tone` field, never guessed from text. Tables get
+right-aligned, non-wrapping numeric columns (layout only). The pager is
+Back | Home | Next with the next channel's name as the label.
 **Revisit if:** a second display needs a different density, or tone needs more
 than three fills.
 *2026-12-12*
