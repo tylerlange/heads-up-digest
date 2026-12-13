@@ -880,6 +880,19 @@ class TestSite(EditionCase):
         self.assertNotIn('content: "i"', css)
         self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
 
+    def test_attention_is_a_border_not_a_fill(self):
+        """D62: no tile fill for attention; a 3px black border on the white body,
+        and the title keeps its accent strip."""
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        for tone in ("good", "warn", "bad"):
+            self.assertNotIn(f"--tone-{tone}", css)
+            for m in re.finditer(r"[^}]*\.tile\.tone-%s[^{}]*\{([^}]*)\}" % tone, css):
+                self.assertNotIn("background", m.group(1))
+        self.assertRegex(css, r"\.tile\.tone-good, \.tile\.tone-warn, \.tile\.tone-bad \{ border: var\(--attention-border\)")
+        self.assertIn("--attention-border: 3px solid var(--ink)", css)
+        # the title strip override is for the dashed unavailable tile only
+        self.assertNotRegex(css, r"\.tile\.tone-(good|warn|bad) \.tile-title \{[^}]*background: none")
+
     def fresh(self, day="2026-01-02"):
         """The freshness line of the stored edition, as the page shows it."""
         idx = self.site_files(day)["index.html"]
