@@ -1114,3 +1114,58 @@ than the screen under the nowrap chips of D54.
 (raise `--size-prose` to 19px, which costs about 10 percent of the gain), or a
 second reader with a different viewport is added.
 *2026-12-13*
+
+### D56. Edition trust: a freshness line, and a one-tap "not worth it" on the end page
+Two gaps on the real device. The page gave no way to tell a quiet night from a
+half-failed build (the old "N channels not up to date" box was hidden behind a
+tile list, and the "Built HH:MM" line was `display: none`), and the reader had no
+cheap way to say which channel wasted his time.
+
+**Freshness line (home).** One line under the masthead, `Built Sat 05:16 · 9 of
+9 cards OK` (fixed English day name from `built_at`, never the host locale). It
+replaces the status box. A card is not OK when its manifest status is `stale` or
+`unavailable` (D47: the writer or the card failed) or its entry carries
+`placeholder: true`. The build already recorded status and `built_at`, so the only
+addition is that flag, set from a new channel key `placeholder`: a writer may store
+a stand-in (an instance writes the front page last, so its channel holds a stand-in
+until a second pass replaces it), and that step deletes the flag. Without it a
+stand-in card counted as OK. With a failure the line reads `8 of 9 cards OK ·
+Fitness failed` in the warn attention style (D52: fill, thick border, `!`), so it
+survives greyscale. It drops the build stamp in that state to keep to one line at
+412px (the spec's wording; the stamp is still on the OK line). Failed cards are
+named while the whole line is 38 characters or fewer, otherwise counted. The size
+is `--size-small`, inside the D55 scale.
+
+**End-page feedback.** With `end: {feedback: true}` the end page carries one ask,
+"Anything not worth reading today?", one answer per channel in edition order plus
+"All good", as a 2-column grid of 48px targets (the last answer spans the row). It
+reuses D48 whole: a token minted at build, a one-use link, the confirm page, the
+append-only log, the operator's handler.
+- **Keying.** The ask is not on any card (a card allows at most four answers and
+  a channel must not write the ask about itself), so it is synthesised from the
+  manifest and keyed `(edition date, "_end", "not-worth-it")`. `_end` cannot be a
+  channel id (ids start with a letter or digit), so it never collides. The answer
+  id is the channel id, or `all-good`. A recorded answer therefore carries the
+  date and channel id, and `answers list --json` already returns them (`date`,
+  `channel`, `ask_id`, `answer`). The handler is called as
+  `edition:_end <answer> not-worth-it`, which an operator allow-lists like any
+  ask. No new table, no schema change, no new request shape: the URL still names
+  only a token and an answer id.
+- **One answer per edition.** D48's one-use rule applies to the ask, so after one
+  tap the rest are spent and the page says `Answered: <label>`. That is a limit:
+  two bad channels in one day yield one signal. The alternative, one ask per
+  channel, needs ten tokens and ten confirmations a night for a question usually
+  answered "all good"; revisit if the weekly review wants more than one.
+- **Same function mints and renders.** `answers.feedback_ask(manifest channels)`
+  builds the ask for both, so the page finds the token the build minted, including
+  on a re-render after a second pass. A channel with no card gets no button.
+- **Config.** `end.feedback` needs `answers_url`, and every channel id must be a
+  valid answer id (D43 grammar, 16 characters, not `all-good`); a bad id is a config
+  error against that channel file, not a missing button. Labels are channel titles
+  cut to 16 characters.
+
+New theme placeholders (`$freshness`, `$feedback`, `$end_class`) are additive: a
+custom theme that ignores them still renders. `$built` now carries the day name.
+**Revisit if:** the device photos show the 16px warn line is hard to read, the review
+loop needs per-channel answers on one day, or a channel title cannot fit 16 characters.
+*2026-12-12*

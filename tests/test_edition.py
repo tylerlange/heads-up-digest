@@ -632,7 +632,7 @@ class TestSite(EditionCase):
     def test_index(self):
         files = self.make()
         idx = files["index.html"]
-        self.assertIn("Built 05:30", idx)
+        self.assertIn("Built Fri 05:30 \u00b7 2 of 2 cards OK", idx)
         self.assertIn("2026-01-02", idx)
         self.assertLess(idx.index("a-1.html"), idx.index("b-1.html"))
         self.assertRegex(idx, r'<a class="tile tile-blue" href="a-1.html">')
@@ -879,6 +879,92 @@ class TestSite(EditionCase):
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         self.assertNotIn('content: "i"', css)
         self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
+
+    def fresh(self, day="2026-01-02"):
+        """The freshness line of the stored edition, as the page shows it."""
+        idx = self.site_files(day)["index.html"]
+        m = re.search(r'<p class="(freshness[^"]*)">([^<]*)</p>', idx)
+        return m.group(1), m.group(2)
+
+    def test_freshness_line_all_ok(self):
+        self.make()
+        cls, text = self.fresh()
+        self.assertEqual((cls, text), ("freshness", "Built Fri 05:30 \u00b7 2 of 2 cards OK"))
+
+    def test_freshness_names_a_failed_card_in_the_warn_style(self):
+        self.edition(["a", "b"])
+        path = self.file_channel("a")
+        self.file_channel("b")
+        build.build("2026-01-01", now=datetime(2026, 1, 1, 5, 30))
+        path.write_text("{broken")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        self.assertEqual(self.fresh(), ("freshness tone-warn", "1 of 2 cards OK \u00b7 A failed"))
+
+    def test_freshness_counts_an_unavailable_card(self):
+        self.edition(["a", "b"])
+        self.file_channel("a", good("a"))
+        self.channel("b", {"type": "file", "path": "missing.json"})
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        self.assertEqual(self.fresh(), ("freshness tone-warn", "1 of 2 cards OK \u00b7 B failed"))
+
+    def test_freshness_counts_a_placeholder_until_it_is_cleared(self):
+        """D56: a channel flagged `placeholder` is not OK until a later step
+        clears the flag in edition.json."""
+        self.edition(["a", "b"])
+        self.file_channel("a")
+        self.file_channel("b", placeholder=True)
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
+        self.assertEqual(self.fresh()[1], "1 of 2 cards OK \u00b7 B failed")
+        mf = self.state / "edition/editions/2026-01-02/edition.json"
+        m = json.loads(mf.read_text())
+        self.assertTrue(m["channels"][1]["placeholder"])
+        self.assertNotIn("placeholder", m["channels"][0])
+        del m["channels"][1]["placeholder"]
+        mf.write_text(json.dumps(m))
+        self.assertEqual(self.fresh(), ("freshness", "Built Fri 05:30 \u00b7 2 of 2 cards OK"))
+
+    def test_placeholder_must_be_a_boolean(self):
+        self.edition(["a"])
+        self.file_channel("a", placeholder="yes")
+        self.assertEqual(self.run_cli("check")[0], 1)
+
+    def test_freshness_line_stays_short_and_is_escaped(self):
+        def m(*bad, built="2026-01-03T05:16:00+00:00"):
+            chans = [{"id": f"c{i}", "title": t, "status": "stale" if t in bad else "ok"}
+                     for i, t in enumerate(["Briefing", "Desk", "House & gear", "Long reads",
+                                            "Markets", "Fitness"])]
+            return {"channels": chans, "built_at": built}
+        self.assertEqual(site.freshness(m("Desk", "Fitness")),
+                         ("4 of 6 cards OK \u00b7 Desk, Fitness failed", False))
+        long_line, ok = site.freshness(m("House & gear", "Long reads", "Markets"))
+        self.assertEqual(long_line, "3 of 6 cards OK \u00b7 3 failed")
+        self.assertFalse(ok)
+        for bad in (["Briefing"], ["House & gear", "Long reads"], ["Desk", "Fitness"],
+                    ["Briefing", "Desk", "House & gear", "Long reads", "Markets", "Fitness"]):
+            self.assertLessEqual(len(site.freshness(m(*bad))[0]), site.FRESH_MAX_CHARS)
+        # No build stamp: just the count. Day names are fixed English.
+        self.assertEqual(site.freshness(m(built=None)), ("6 of 6 cards OK", True))
+        self.assertEqual(site.freshness(m())[0], "Built Sat 05:16 \u00b7 6 of 6 cards OK")
+        evil = {"channels": [{"id": "x", "title": "<b>&", "status": "stale"}]}
+        self.assertNotIn("<b>", self.page_home(evil))
+
+    def page_home(self, manifest):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            manifest = {"title": "T", "date": "2026-01-01", "built_at": "2026-01-01T06:00:00",
+                        **manifest}
+            manifest["channels"] = [{"accent": "blue", "error": None, "stale_since": "2026-01-01",
+                                     **c} for c in manifest["channels"]]
+            (d / "edition.json").write_text(json.dumps(manifest))
+            for c in manifest["channels"]:
+                (d / f"{c['id']}.json").write_text(json.dumps(good(c["id"])))
+            return site.render(d, channels.DEFAULT_THEME)["index.html"]
+
+    def test_freshness_replaces_the_old_status_box_on_the_default_home(self):
+        idx = self.page_home({"channels": [{"id": "a", "title": "A", "status": "stale"}]})
+        self.assertIn("0 of 1 cards OK \u00b7 A failed", idx)
+        self.assertNotIn("not up to date", idx)
 
     def test_home_shows_long_date_and_keeps_iso_datetime(self):
         idx = self.make()["index.html"]

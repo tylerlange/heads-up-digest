@@ -14,9 +14,9 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 
 | File | Placeholders |
 |---|---|
-| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 12 December"), `$built` ("Built HH:MM", may be empty), `$status` (a notice paragraph when any channel is stale or unavailable, else empty), `$tiles` (the tile grid contents), `$tiles_class` (`tiles-n-<count>`, for count-aware density), `$css` |
+| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 12 December"), `$built` ("Built Sat 05:16", fixed English day name, may be empty), `$freshness` (D56: the whole trust line as `<p class="freshness">`, or `<p class="freshness tone-warn">` when a card is not OK; the default skeleton uses it), `$status` (the older "N of M channels not up to date" paragraph, empty when all are current; the default skeleton no longer uses it), `$tiles` (the tile grid contents), `$tiles_class` (`tiles-n-<count>`, for count-aware density), `$css` |
 | `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$heading` (the page's one `<h1>`, or empty: the renderer drops a screen title that only repeats the channel name and promotes a leading heading block), `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
-| `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$home` (a Home link), `$css` |
+| `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$home` (a Home link), `$feedback` (D56: the end-page ask section, or empty), `$end_class` (` end-feedback` when `$feedback` is set, else empty; put it in the `class` of the end `<main>`), `$css` |
 
 Besides the pages the renderer writes `theme.css`, `manifest.webmanifest`
 (`display: standalone`, name from the edition title, relative `start_url`) and
@@ -46,7 +46,7 @@ is a paper-like display's browser.
   `dir-*`. Keep strokes at 2px or more and avoid light greys. All SVG is inline;
   a theme styles it by class only.
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
-- Messages: `status`, `notice`. Body classes in the default skeletons:
+- Messages: `status`, `notice`, `freshness` (D56, with `tone-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen`, `page-end`.
 
 ## Accents (channel identity, D52)
@@ -97,6 +97,28 @@ An answer's `tone` adds `tone-<name>` to `ask-answer`, with the same rule as
 other tones: meaning, never the only carrier of it. The theme receives no new
 placeholder; the renderer produces the whole block, escaped, and no script or
 event handler is needed.
+
+## Freshness line (D56)
+
+`$freshness` is one line under the home masthead: `Built Sat 05:16 · 9 of 9 cards OK`.
+A card is not OK when its writer failed (stale or unavailable) or its manifest
+entry carries `placeholder: true` (channel key `placeholder`, cleared by whatever
+replaces the card). With any failure the line drops the build stamp, reads
+`8 of 9 cards OK · Fitness failed`, and carries `tone-warn`: the warn fill, a
+thick border and a `!` marker, so it survives greyscale. Failed cards are named
+only while the line is 38 characters or fewer, else counted (`6 of 9 cards OK · 3
+failed`), so it stays one line at 412px; the default CSS also sets `nowrap`. The
+text is 16px (`--size-small`), 700 weight.
+
+## End-page feedback (D56)
+
+With `end: {feedback: true}` in `edition.yaml` the end page carries one ask,
+"Anything not worth reading today?", with one answer per channel that has a card,
+in edition order, then "All good" (tone `good`, always last). It is an ordinary
+`b-ask` section (see Asks) plus the class `ask-grid` on the answer list:
+a 2-column grid of 48px targets, the last answer spanning both columns. A channel
+without a card has no button. Answer labels are channel titles cut to 16
+characters.
 
 ## Device rules of the default theme (v3, D52)
 

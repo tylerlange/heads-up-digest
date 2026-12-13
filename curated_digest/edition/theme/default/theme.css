@@ -103,7 +103,22 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0 8px; border-bottom: var(--rule-thick); margin-bottom: 8px; }
 .masthead h1 { font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; }
 .masthead-title { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
-.built { display: none; }
+/* Freshness line (D56): one line under the masthead, "Built Sat 05:16 - 9 of 9
+   cards OK". All OK is plain black text at the small size; any failure turns it
+   into the warn attention style (fill, thick border, "!" marker) so it survives
+   greyscale. It never wraps: the renderer names failed cards only while the line
+   fits, else it counts them. */
+.freshness {
+  margin: 0 0 6px;
+  font-size: var(--size-small);
+  line-height: 1.25;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.freshness.tone-warn { padding: 5px 10px; background: var(--tone-warn); border: 3px solid var(--ink); }
+.freshness.tone-warn::before { content: "! "; }
 .status, .notice {
   border: var(--rule-thick);
   padding: 8px 12px;
@@ -328,6 +343,9 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav-next { border-left: var(--rule); }
 
 .end { flex: 1 1 auto; padding-top: 20vh; text-align: center; }
+.end.end-feedback { padding-top: 24px; }
+.end-feedback .date { margin-bottom: 14px; }
+.end-feedback .end-home { margin: 10px 0 0; }
 .end-home a { display: block; min-height: var(--target); line-height: calc(var(--target) - 4px); border: var(--rule-thick); font-size: var(--size-row); }
 .date { margin: 0 0 var(--gap); }
 
@@ -355,6 +373,12 @@ a.src::after { content: "\203a"; font-size: 24px; }
   overflow-wrap: anywhere;
 }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
+/* End-page feedback (D56): up to ten answers as a 2-column grid of 48px targets;
+   the last answer ("All good") spans the row. */
+.ask-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-columns: auto; gap: 8px; }
+.ask-grid > li:last-child { grid-column: 1 / -1; }
+.ask-grid .ask-answer { min-height: 48px; font-size: var(--size-row); line-height: 1.15; }
+.end-feedback .ask-text { text-align: left; font-size: 20px; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
 /* A toned answer is marked without colour: a heavier border, bold and a prefix
    (check for good, "!" for warn, a cross for bad). */
