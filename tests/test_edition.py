@@ -234,6 +234,7 @@ class TestCharts(unittest.TestCase):
     def test_bars_render(self):
         h = self.html(self.B)
         self.assertEqual(h.count("<svg"), 3)       # two bars and the closing axis row (D62)
+        self.assertEqual(h.count('preserveAspectRatio="none"'), 2)   # fixed row height, sideways stretch only
         self.assertIn("bar-neg", h)
         self.assertIn("bar-zero", h)
         self.assertIn("bar-base", h)
@@ -273,7 +274,7 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(ticks, ["5", "1"])                      # high at the top, low at the bottom
         self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
         self.assertRegex(h, r'<line class="spark-usual"')
-        self.assertRegex(h, r'<text class="spark-note"[^>]*>usual</text>')
+        self.assertRegex(h, r'<text class="spark-note"[^>]*>usual 2.5</text>')   # the value is printed on the line
         self.assertIn("usual 2.5", h)                            # in the aria-label
         self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks
         plain = self.html(self.S)
@@ -283,7 +284,23 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertEqual(flat.count("spark-tick"), 1)
-        self.assertEqual(re.search(r'viewBox="0 0 316 (\d+)"', plain).group(1), "88")
+        # D62: a fixed rendered height at every width: the plot stretches sideways
+        # only, text is outside it, strokes are non-scaling.
+        self.assertEqual(set(re.findall(r'<svg class="spark-\w+" height="(\d+)"', plain)), {"96"})
+        self.assertIn('preserveAspectRatio="none"', plain)
+        plot = re.search(r'<svg class="spark-plot".*?</svg>', plain, re.S).group(0)
+        self.assertNotIn("<text", plot)
+        self.assertNotIn("spark-x", plain)                      # no x labels unless given
+
+    def test_spark_x_labels_render_only_when_given(self):
+        h = self.html(dict(self.S, x_start="12 wk ago", x_end="this wk"))
+        self.assertRegex(h, r'<text class="spark-x" x="0" y="115">12 wk ago</text>')
+        self.assertRegex(h, r'<text class="spark-x" x="100%" y="115" text-anchor="end">this wk</text>')
+        self.assertEqual(set(re.findall(r'<svg class="spark-\w+" height="(\d+)"', h)), {"118"})
+        self.assertIn("12 wk ago to this wk", h)
+        for bad in ({"x_start": 5}, {"x_end": "x" * 15}, {"x_start": ""}):
+            with self.assertRaises(card.CardError):
+                check(one(dict(self.S, **bad)))
 
     def test_chart_tone_is_separate_from_direction(self):
         """D62: colour is `tone` (good, bad, neutral), default neutral; the arrow
@@ -300,7 +317,7 @@ class TestCharts(unittest.TestCase):
                                                       {"label": "m", "text": "-2%", "dir": "down"}]}]})
         self.assertEqual(re.findall(r'class="chip (ct-\w+) dir-down"', h),
                          ["ct-neutral", "ct-bad", "ct-neutral", "ct-good", "ct-good", "ct-neutral"])
-        self.assertEqual(re.findall(r'<svg class="spark (?:spark-big |q-spark )?(ct-\w+) ', h),
+        self.assertEqual(re.findall(r'<(?:svg|div) class="spark (?:spark-big |q-spark )?(ct-\w+) ', h),
                          ["ct-neutral", "ct-good", "ct-bad"])
         self.assertEqual(h.count("\u25bc"), 6)                       # the arrow still follows dir
         only_dir = self.html({"type": "quotes", "items": [{"name": "n", "value": "1", "spark": [3, 1],
@@ -1309,6 +1326,75 @@ class TestHomeFit(EditionCase):
     def test_end_page_with_ten_answers_fits(self):
         self.assertIn("ask-grid", self.build_eleven()["end.html"])
         self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
+
+
+class TestPhoneFit(EditionCase):
+    """D62: charts have a fixed rendered height, so a chart-heavy screen keeps its
+    footer on the screen at both phone sizes; ten tiles show attention details.
+    Skipped when no Chrome is installed."""
+    SIZES = ((412, 714), (360, 740))
+
+    def render_to(self, name, ids, files):
+        d = Path(self.tmp.name) / name
+        d.mkdir(exist_ok=True)
+        for n, text in files.items():
+            (d / n).write_text(text)
+        return d
+
+    def bottom(self, d, page, size):
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        png = d / f"{page}-{size[0]}.png"
+        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+                        f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
+                        (d / page).as_uri()], capture_output=True, timeout=60)
+        return _content_bottom(png.read_bytes())
+
+    def test_chart_heavy_screen_fits(self):
+        card = good("fit", screens=1)
+        card["screens"] = [{"title": "This week", "blocks": [
+            {"type": "figures", "items": [
+                {"label": "Sessions", "value": "4", "delta": {"text": "+1 vs usual", "dir": "up", "tone": "good"}},
+                {"label": "Volume, kg", "value": "18.2k", "delta": {"text": "-6% vs usual", "dir": "down"}}]},
+            {"type": "bars", "title": "Change vs last week", "unit": "%", "items": [
+                {"label": "Squat", "value": 8, "text": "+8%", "tone": "good"},
+                {"label": "Bench", "value": 2.5, "text": "+2.5%"},
+                {"label": "Row", "value": -4, "text": "-4%"},
+                {"label": "Press", "value": -9.5, "text": "-9.5%", "tone": "bad"}]},
+            {"type": "spark", "label": "Resting heart rate", "text": "-6 bpm", "dir": "down",
+             "tone": "good", "usual": 240, "x_start": "12 wk ago", "x_end": "this wk",
+             "values": [75, 120, 180, 300, 460, 380, 250, 200, 140, 90, 120, 180]}]}]
+        self.edition(["fit", "other"])
+        self.file_channel("fit", card, title="Fitness")
+        self.file_channel("other", good("other"), title="Other")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+        d = self.render_to("chartfit", None, files)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.assertLessEqual(self.bottom(d, "fit-1.html", size), size[1] - 24)
+
+    def test_ten_tiles_with_attention_details_fit(self):
+        names = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
+                 "House and gear", "Radar", "Long reads"]
+        ids = [n.lower().replace(" and ", "-").replace(" ", "-") for n in names]
+        self.edition(ids)
+        for cid, name in zip(ids, names):
+            tile = {"fact": f"{name} fact line goes here"}
+            if name in ("Briefing", "Desk", "Fitness"):
+                tile = {"fact": f"{name} needs a look today", "detail": "2 need you", "tone": "warn"}
+            self.file_channel(cid, good(cid, tile=tile), title=name)
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+        self.assertEqual(files["index.html"].count('class="tile-detail"'), 3)   # D62: shown at 10 tiles
+        d = self.render_to("ten", ids, files)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.assertLessEqual(self.bottom(d, "index.html", size), size[1] - 24)
 
 
 class TestPublish(unittest.TestCase):

@@ -1287,16 +1287,20 @@ optional.
   `x`). The `--tone-*` fill variables are gone. The dashed unavailable and failed
   styles (D56) stay distinct from it. At 9 to 12 tiles an attention tile trims 1px
   of padding top and bottom so 11 tiles with three attention tiles still fit
-  412 x 714 (D56's test).
+  412 x 714 (D56's test). The marker is a stamp (a white chip with black ink,
+  `!` or `x`) so it survives a reader that flattens the accent strip behind it.
+  Ten tiles keep their attention detail line (there is room; a test checks the fit
+  at 412 x 714 and 360 x 740); it is dropped from 11.
 - **Masthead is two rows.** The date is row one, the freshness line row two,
   16px (was 18px, D56), left-aligned, in a grid so they cannot share a line. The
   no-overlap property is structural, checked at 360px.
 - **End-page ask.** Labels in the grid are one line (`nowrap`, ellipsis, 16px
   bold, no `overflow-wrap: anywhere`), in 56px targets; the grid itself is D56's
-  2 columns. When closed, the status ("No longer open", "Answered: X") is a block
-  on its own line under the one question. The grid is "dimmed" as dashed
-  borders and regular weight, not `opacity`: opacity turns black text grey, which a
-  low-contrast reader loses.
+  2 columns. A card's own closed ask shows "No longer open" on its own line under
+  the question. A closed end-page ask is replaced by one line, "Answers closed for
+  this edition.", then Home: dead dashed buttons read as broken, and dimming by
+  `opacity` would turn black text grey. After an answer the grid stays, the chosen
+  button filled and the rest dashed.
 - **Red is only for a true alarm.** `dir` (up, down, flat) now draws the arrow and
   nothing else. A new `tone` (`good`, `bad`, `neutral`; absent means `neutral`,
   drawn black) colours deltas, change chips, quotes sparklines and the spark
@@ -1308,9 +1312,15 @@ optional.
 - **Charts.** `spark`: left axis with the low and high of the scale labelled at
   its two ends (the "Low / High" row is gone), a 2px baseline, the last point
   labelled to the right of its dot, an optional `usual` number drawn as a dashed
-  line labelled "usual" and included in the scale, and 88 units of height against
-  68 (the plot itself is about 40% taller). The viewBox is 316 wide, the content
-  width of a 360px phone, so 16px text stays 16px or more. `bars`: the zero line
+  line labelled "usual <value>" and included in the scale, optional `x_start` and
+  `x_end` labels under the ends, and a fixed 96px of height (a viewBox that scaled
+  with the width made a fitness screen overflow 412 x 714). The chart is three SVGs
+  in a grid: text strips left and right, a plot between them that stretches
+  sideways only with non-scaling strokes, and an overlay with no viewBox for the
+  labels, so text is never stretched and stays 16px. Bars are 30px a row at every
+  width for the same reason. On phones under 380px a quotes row puts name and
+  value beside a smaller sparkline and the change chips under both, so names are
+  shown whole. `bars`: the zero line
   is always drawn and named by a closing row, the unit sits in the title ("Change
   (%)"), every bar is the same height, and the value is a text cell in a third
   column instead of SVG text at the bar end, so a value cannot collide with a bar.

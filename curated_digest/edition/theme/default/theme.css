@@ -276,7 +276,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .bar { display: contents; }
 .bar-label { font-size: var(--size-small); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-value { font-size: var(--size-small); font-weight: 800; line-height: 1.2; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bar-svg { display: block; width: 100%; height: auto; }
+.bar-svg { display: block; width: 100%; height: 30px; }   /* D62: a fixed row height at every width; the viewBox stretches sideways only */
+.bar-axis-svg { display: block; width: 100%; height: 22px; overflow: visible; }
 .bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .bar-rect.tone-good { fill: var(--bar-good); }
 .bar-rect.tone-warn { fill: var(--bar-warn); }
@@ -290,17 +291,27 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .bar-axis-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); }
 
 /* Spark (D62): one trend line with a left axis (low and high labelled at its
-   ends), a baseline, the last point labelled, and an optional dashed "usual"
-   reference line. Labels carry a white halo so a line passing under them stays
-   readable; nothing is a hairline and nothing is grey. */
+   ends), a baseline, the last point labelled, an optional dashed "usual"
+   reference line and optional start and end labels. Its height is fixed (96px,
+   118px with the x labels) at every width: a left strip and a right strip hold the
+   text, the plot between them stretches sideways only, and every stroke is
+   non-scaling so it stays 2px or more. A white halo keeps the overlay labels
+   readable over the line. Nothing is a hairline and nothing is grey. */
 .b-spark { margin: 0 0 var(--gap-block); }
 .spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .spark-label { font-size: var(--size-base); font-weight: 800; }
-.spark-big { width: 100%; height: auto; margin-top: 4px; }
-.spark-axis { stroke: var(--ink); stroke-width: 2; }
-.spark-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 5; }
-.spark-tick, .spark-note, .spark-last { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
-.spark-note { font-weight: 700; }
+.spark-big { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; margin-top: 4px; }
+.spark-big > svg { display: block; grid-row: 1; overflow: visible; }
+.spark-big > .spark-strip:first-child { grid-column: 1; }
+.spark-big > .spark-plot { grid-column: 2; width: 100%; }
+.spark-big > .spark-over { grid-column: 2; width: 100%; pointer-events: none; }
+.spark-big > .spark-strip:last-child { grid-column: 3; }
+.spark-axis { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.spark-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+.spark-big .spark-line { vector-effect: non-scaling-stroke; }
+.spark-big .spark-dot { stroke: var(--ct, var(--ink)); stroke-width: 11; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark-tick, .spark-note, .spark-last, .spark-x { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.spark-note, .spark-x { font-weight: 700; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 
 .b-table { width: 100%; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
 .b-table th, .b-table td { border-bottom: var(--rule); padding: 8px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -513,3 +524,19 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
 /* D56: a failed tile's note is a sentence, not a label: full reading size. */
 .tile-unavailable .tile-note, .tiles-n-9 .tile-unavailable .tile-note, .tiles-n-10 .tile-unavailable .tile-note, .tiles-n-11 .tile-unavailable .tile-note, .tiles-n-12 .tile-unavailable .tile-note { font-size: 18px; font-weight: 400; }
+
+/* Narrow phones (360 CSS px, D62): the name and the value stack in a column of
+   their own, so the name is shown whole, beside a smaller sparkline, and the
+   change chips take the full width underneath. */
+@media (max-width: 380px) {
+  .b-quotes .q, .q-compact .q {
+    grid-template-columns: minmax(0, 1fr) 88px;
+    grid-template-areas: "name spark" "value spark" "chg chg";
+    padding: 4px 12px 5px;
+  }
+  .b-quotes .q-nospark, .q-compact .q-nospark { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "value" "chg"; }
+  .q-compact .q-name { align-self: end; }
+  .q-compact .q-value { justify-self: start; align-self: start; }
+  .q-compact .q-changes { column-gap: 12px; }
+  .b-quotes .q-spark, .q-compact .q-spark { width: 88px; height: 44px; }
+}

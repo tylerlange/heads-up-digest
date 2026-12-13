@@ -54,7 +54,7 @@ BLOCK_KEYS = {
     "ask": ({"id", "text", "answers"}, set()),
     "quotes": ({"items"}, set()),
     "bars": ({"items"}, {"title", "unit", "baseline"}),
-    "spark": ({"label", "values"}, {"text", "dir", "tone", "usual"}),
+    "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end"}),
 }
 # D48, D53: blocks a model writer may not emit (model_writer.check_reply).
 NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
@@ -72,6 +72,7 @@ QUOTES_MAX, BARS_MAX = 8, 8
 SPARK_MIN, SPARK_MAX = 2, 60
 NAME_MAX, VALUE_MAX, CHANGE_TEXT_MAX, CHANGE_LABEL_MAX = 40, 20, 16, 12
 BAR_TEXT_MAX, UNIT_MAX, CHART_TITLE_MAX = 16, 12, 80
+XLABEL_MAX = 14   # D62: a spark's start and end x labels share one row
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -227,6 +228,8 @@ class Spark:
     dir: str | None = None
     tone: str = "neutral"
     usual: float | None = None   # D62: a dashed reference line
+    x_start: str | None = None   # D62: what the first and last points are, e.g. "12 wk ago", "this wk"
+    x_end: str | None = None
     type: str = "spark"
 
 
@@ -378,13 +381,16 @@ def _bars(raw, where):
 
 def _spark(raw, where):
     text, d, usual = raw.get("text"), raw.get("dir"), raw.get("usual")
+    xs, xe = raw.get("x_start"), raw.get("x_end")
     vals = tuple(_num(v, f"{where}.values[{k}]") for k, v in enumerate(
         _count(raw["values"], f"{where}.values", SPARK_MIN, SPARK_MAX)))
     return Spark(_str(raw["label"], f"{where}.label", limit=NAME_MAX), vals,
                  _str(text, f"{where}.text", limit=VALUE_MAX) if text is not None else None,
                  _dir(d, f"{where}.dir") if d is not None else None,
                  _chart_tone(raw.get("tone"), f"{where}.tone"),
-                 _num(usual, f"{where}.usual") if usual is not None else None)
+                 _num(usual, f"{where}.usual") if usual is not None else None,
+                 _str(xs, f"{where}.x_start", limit=XLABEL_MAX) if xs is not None else None,
+                 _str(xe, f"{where}.x_end", limit=XLABEL_MAX) if xe is not None else None)
 
 
 def _url(value, where):
@@ -511,7 +517,8 @@ def _size(block) -> int:
         return (len(block.title or "") + len(block.unit or "")
                 + sum(len(i.label) + len(i.text or "") for i in block.items))
     if isinstance(block, Spark):
-        return len(block.label) + len(block.text or "")
+        return (len(block.label) + len(block.text or "")
+                + len(block.x_start or "") + len(block.x_end or ""))
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
 

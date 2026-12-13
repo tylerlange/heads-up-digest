@@ -42,9 +42,13 @@ is a paper-like display's browser.
   with `bar-rect` plus `tone-*` and `bar-neg`, `bar-gap` stripes, `bar-zero` (always
   drawn), `bar-base`; the value is a `bar-value` span, D62) and a closing
   `li.bar-axis` naming the zero (`bar-axis-text`), `b-spark` (a `figure`: `spark-head`,
-  `spark-label`, svg `spark spark-big` with `spark-axis` lines, `spark-tick` axis end
-  labels, optional `spark-usual` line and `spark-note` label, `spark-line`,
-  `spark-dot`, `spark-last`). Shared: `chip` with `ct-good|bad|neutral` (D62: the
+  `spark-label`, then a `div.spark.spark-big` of three svgs, D62: a left `spark-strip`
+  with `spark-axis` ticks and `spark-tick` axis end labels, the `spark-plot` (stretched
+  sideways, `preserveAspectRatio="none"`; `spark-axis`, optional `spark-usual`,
+  `spark-line`, `spark-dot`), a `spark-over` overlay with no viewBox (`spark-note`
+  "usual N", optional `spark-x` labels) and a right `spark-strip` with `spark-last`).
+  Chart heights are fixed at every width (bars 30px a row, spark 96px, 118px with x
+  labels); text is never inside a stretched svg. Shared: `chip` with `ct-good|bad|neutral` (D62: the
   producer's stated tone, the only thing that colours a chart; sets `--ct`) and
   `dir-up|down|flat` (the arrow's way only), `chip-arrow`, `chip-label`. Keep strokes
   at 2px or more and avoid light greys; text in an svg is 16px or more at 360px
@@ -131,7 +135,10 @@ grid of 56px targets, the last answer spanning both columns with 16px above it a
 no check mark (a tick would read as already chosen). A channel without a card has no
 button. Answer labels are channel titles cut to 16 characters.
 
-Closed state: "Answered: <label>" or "No longer open" is a `<span class="ask-status">`
+Closed state: with no live token and no answer given, the feedback ask is replaced by
+`<p class="ask-closed">Answers closed for this edition.</p>` (D62), and only Home
+remains. An answered ask keeps the grid. "Answered: <label>" (and "No longer open" on
+a card's own ask) is a `<span class="ask-status">`
 inside the question paragraph, drawn as a block of its own under the question
 (18px bold, D62), never run on after it. The answer that was
 given is `<span class="ask-answer ask-answer-chosen">`: filled black with white text.
