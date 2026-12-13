@@ -54,16 +54,19 @@ def _href(url):
     return _e(url) if cardmod.URL_RE.fullmatch(url or "") else None
 
 
-def _anchor(text, url) -> str:
-    href = _href(url)
-    if href is None:
-        return _e(text)
-    return f'<a href="{href}" rel="noopener noreferrer">{_e(text)}</a>'
-
-
 def _tone(tone) -> str:
     """A class for a card's tone, from the closed set only."""
     return f" tone-{tone}" if tone in cardmod.TONES else ""
+
+
+def _row(i) -> str:
+    """D52: a list row is one block. A linked row is a single anchor around the
+    whole text, so the entire row is the tap target."""
+    href = _href(i.url) if i.url else None
+    if href is None:
+        return f'<span class="row">{_e(i.text)}</span>'
+    return (f'<a class="row" href="{href}" rel="noopener noreferrer">'
+            f'{_e(i.text)}</a>')
 
 
 def _ask(b, base, state) -> str:
@@ -99,8 +102,7 @@ def render_block(b, *, answers_base=None, state=None) -> str:
     if isinstance(b, cardmod.ListBlock):
         rows = "".join(
             (f'<li class="{_tone(i.tone).strip()}">' if i.tone else "<li>")
-            + f"{_anchor(i.text, i.url) if i.url else _e(i.text)}</li>"
-            for i in b.items)
+            + _row(i) + "</li>" for i in b.items)
         return f'<ul class="b-list">{rows}</ul>'
     if isinstance(b, cardmod.Figures):
         rows = "".join(
@@ -120,7 +122,11 @@ def render_block(b, *, answers_base=None, state=None) -> str:
         src = f'<footer class="b-quote-source">{_e(b.source)}</footer>' if b.source else ""
         return f'<blockquote class="b-quote"><p>{_lines(b.text)}</p>{src}</blockquote>'
     if isinstance(b, cardmod.Link):
-        return f'<p class="b-link">{_anchor(b.text, b.url)}</p>'
+        href = _href(b.url)
+        if href is None:
+            return f'<p class="b-link"><span class="btn">{_e(b.text)}</span></p>'
+        return (f'<p class="b-link"><a class="btn" href="{href}" '
+                f'rel="noopener noreferrer">{_e(b.text)}</a></p>')
     if isinstance(b, cardmod.Ask):
         return _ask(b, answers_base, state)
     raise TypeError(f"unknown block {type(b).__name__}")
@@ -185,6 +191,15 @@ def _built(stamp) -> str:
         return ""
 
 
+def _long_date(day) -> str:
+    """"Saturday 12 December" from an ISO date; the raw text if it is not one."""
+    try:
+        d = datetime.strptime(str(day), "%Y-%m-%d")
+    except ValueError:
+        return str(day)
+    return f"{d:%A} {d.day} {d:%B}"
+
+
 def _load(edition_dir: Path):
     """(manifest, {channel id: Card}). A stored card that cannot be read
     turns that channel unavailable on the page instead of failing the render
@@ -215,13 +230,23 @@ def _tile(e, cards) -> str:
         return (f'<div class="{cls} tile-unavailable">{head}'
                 '<span class="tile-note">Unavailable</span></div>')
     t = cards[e["id"]].tile
-    cls += _tone(t.tone)
+    if t.tone in ("good", "warn", "bad"):  # D52: info and no tone carry no fill
+        cls += _tone(t.tone)
     inner = head + f'<span class="tile-fact">{_e(t.fact)}</span>'
     if t.detail:
         inner += f'<span class="tile-detail">{_e(t.detail)}</span>'
     if e["status"] == "stale":
         inner += f'<span class="tile-note">Not updated since {_e(e["stale_since"])}</span>'
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
+
+
+def _blocks_of(screen):
+    """D52: one title. A first heading that repeats the screen title is dropped."""
+    blocks = list(screen.blocks)
+    if (blocks and isinstance(blocks[0], cardmod.Heading)
+            and blocks[0].text.strip().casefold() == screen.title.strip().casefold()):
+        blocks = blocks[1:]
+    return blocks
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
@@ -249,7 +274,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         status = (f'<p class="status">{len(broken)} of {len(chans)} '
                   "channels not up to date</p>")
     files["index.html"] = _fill(
-        skel["home.html"], "home.html", title=title, date=day, head=head,
+        skel["home.html"], "home.html", title=title, date=day,
+        date_long=_e(_long_date(manifest["date"])), head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
         tiles="".join(_tile(e, cards) for e in chans), css="theme.css")
 
@@ -282,7 +308,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
                 channel=_e(e["title"]), screen=_e(screen.title),
                 accent=_e(_accent(e)), notice=notice,
-                blocks="".join(block(b) for b in screen.blocks),
+                blocks="".join(block(b) for b in _blocks_of(screen)),
                 nav=_nav(back, "Back", f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 

@@ -984,3 +984,21 @@ re-offers them.
 operator wants withheld items available to the edition or
 a digest later, or wants FYI to be held for a time rather than dropped.
 *2026-12-12*
+
+### D52. Edition theme v3: colour means attention, rows as blocks, one title
+Photos of the D50 theme on the real device showed list rows whose bullet landed
+beside the wrapped second line with a gap between lines, everything underlined,
+mostly empty screens with small text, a header band that repeated the channel
+and screen titles, and blue "info" fills on every home tile so nothing stood
+out. The default theme is redone: a list is a stack of full-width rows (a linked
+row is one `<a class="row">`, 56px or more, no bullet, no underline); body type
+is 20px; one slim band (channel, page count) then one title, and the renderer
+drops a first heading that repeats the screen title; only `warn`, `bad` and
+`good` tiles are filled, info and untoned tiles are white with a left bar, and
+warn and bad keep a bold marker so tone survives greyscale; the home header
+shows "Saturday 12 December" (renderer-derived, ISO kept in `<time datetime>`);
+a link block is a bordered button row like the pager. `render` gains the
+`$date_long` placeholder; existing themes keep working.
+**Revisit if:** a second display needs a different density, or tone needs more
+than three fills.
+*2026-12-12*

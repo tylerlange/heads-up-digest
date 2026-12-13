@@ -89,7 +89,7 @@ class TestCard(unittest.TestCase):
         html = "".join(site.render_block(b) for b in c.screens[0].blocks)
         self.assertIn('class="fig tone-good"', html)
         self.assertIn('<li class="tone-warn">', html)
-        self.assertIn("<li>plain</li>", html)
+        self.assertIn('<li><span class="row">plain</span></li>', html)
         # R31: a tone is never free text that could reach a class attribute.
         for where in ("tile", "figure", "list"):
             bad = one({"type": "figures", "items": [{"label": "l", "value": "v"}]},
@@ -387,7 +387,11 @@ class TestSite(EditionCase):
         self.file_channel("a", bad)
         self.assertEqual(build.build("2026-01-01")["unavailable"], ["a"])
         # A hand-edited stored card is re-checked by the renderer too.
-        self.assertEqual(site._anchor("x", "javascript:alert(1)"), "x")
+        item = unittest.mock.Mock(text="x", url="javascript:alert(1)")
+        self.assertEqual(site._row(item), '<span class="row">x</span>')
+        link = card.Link(text="x", url="javascript:alert(1)")
+        self.assertEqual(site.render_block(link),
+                         '<p class="b-link"><span class="btn">x</span></p>')
 
     def test_render_with_other_theme_runs_no_writer(self):
         self.make()
@@ -472,6 +476,59 @@ class TestSite(EditionCase):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
                 self.assertEqual(out.count('<li><a class="ask-answer'), n)
 
+    # D52: theme v3.
+    def test_linked_list_row_is_one_anchor_around_the_whole_row(self):
+        c = card.validate(one({"type": "list", "items": [
+            {"text": "A long headline that wraps <b>twice</b>", "url": "https://h.example/x"},
+            {"text": "no link"}]}), channel_id="a", max_screens=3)
+        out = site.render_block(c.screens[0].blocks[0])
+        self.assertIn('<li><a class="row" href="https://h.example/x" '
+                      'rel="noopener noreferrer">A long headline that wraps '
+                      '&lt;b&gt;twice&lt;/b&gt;</a></li>', out)
+        self.assertEqual(out.count("<a "), 1)
+        self.assertNotIn("<b>", out)
+
+    def test_duplicate_first_heading_is_dropped(self):
+        for head, shown in (("  s1 ", False), ("Other", True)):
+            d = one({"type": "heading", "text": head}, {"type": "text", "text": "body"},
+                    title="S1")
+            self.edition(["a"])
+            self.file_channel("a", d)
+            build.build("2026-01-02")
+            page = self.site_files("2026-01-02")["a-1.html"]
+            with self.subTest(head=head):
+                self.assertEqual("b-heading" in page, shown)
+                self.assertIn("body", page)
+
+    def test_info_tile_has_no_fill_class_or_glyph_and_warn_keeps_marker(self):
+        self.edition(["a", "b", "c"])
+        for cid, tone in (("a", "info"), ("b", "warn"), ("c", None)):
+            d = good(cid, screens=1)
+            if tone:
+                d["tile"]["tone"] = tone
+            self.file_channel(cid, d)
+        build.build("2026-01-02")
+        files = self.site_files("2026-01-02")
+        idx = files["index.html"]
+        self.assertNotIn("tone-info", idx)
+        self.assertEqual(idx.count("tone-warn"), 1)
+        self.assertRegex(idx, r'<a class="tile tile-accent-1" href="a-1.html">')
+        css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
+        self.assertNotIn('content: "i"', css)
+        self.assertRegex(css, r'\.tile\.tone-warn \.tile-title::before \{ content: "!')
+
+    def test_home_shows_long_date_and_keeps_iso_datetime(self):
+        idx = self.make()["index.html"]
+        self.assertIn('<time class="date" datetime="2026-01-02">Friday 2 January</time>', idx)
+        self.assertEqual(site._long_date("not a date"), "not a date")
+
+    def test_link_block_is_a_button_row(self):
+        c = card.validate(one({"type": "link", "text": "Read", "url": "https://h.example/a"}),
+                          channel_id="a", max_screens=3)
+        out = site.render_block(c.screens[0].blocks[0])
+        self.assertEqual(out, '<p class="b-link"><a class="btn" href="https://h.example/a" '
+                              'rel="noopener noreferrer">Read</a></p>')
+
     def test_theme_css_device_rules(self):
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         for px in re.findall(r"font-size:\s*(\d+)px", css):
@@ -479,7 +536,7 @@ class TestSite(EditionCase):
         for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
             self.assertGreaterEqual(int(px), 16, name)
         self.assertIn("--bottom-safe: 24px", css)
-        self.assertIn("--corner: 64px", css)
+        self.assertIn("--side: 22px", css)
         self.assertRegex(css, r"--target:\s*(5[6-9]|[6-9]\d)px")
         self.assertIn("color: var(--ink)", css)
         self.assertIn("--ink: #000;", css)
