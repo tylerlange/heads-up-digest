@@ -33,7 +33,7 @@ is a paper-like display's browser.
   `tile-fact`, `tile-detail`, `tile-note`.
 - Blocks: `b-heading` (h2), `b-text`, `b-list` (each `<li>` holds one `row`, an `<a>` when linked), `b-figures` with `fig`,
   `fig-label`, `fig-value`, `fig-context`, `b-table`, `b-quote` with
-  `b-quote-source`, `b-link` (holding a `btn`), `b-ask` (see Asks below).
+  `b-quote-source`, `b-link` (holding a `btn`, or `src` when rendered alone), `b-sources` (D54: one strip per screen holding `src-label` and `src-chip` links or spans, with `src-n` numbers when there are two or more; `src-mark` is the small bold `[n]` after a paragraph), `b-ask` (see Asks below).
   Figures also have `fig-delta` (holding a `chip`, D53).
 - Data graphics (D53): `b-quotes` (a `ul`; each `li.q` holds `q-name`, `q-value`,
   `q-changes`, and an svg `spark q-spark`; `q-nospark` when the row has no series),

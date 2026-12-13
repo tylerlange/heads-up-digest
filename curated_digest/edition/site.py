@@ -245,13 +245,77 @@ def _ask(b, base, state) -> str:
             f'{note}</section>')
 
 
+SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)
+
+
+def _is_source(b, last) -> bool:
+    """D54: a link block is a source unless it is the closing short-label button."""
+    return isinstance(b, cardmod.Link) and not (last and len(b.text) <= 12)
+
+
+def _chip_label(text) -> str:
+    """The link label without a leading literal "Source: " (display only)."""
+    out = SOURCE_PREFIX_RE.sub("", text, count=1) if SOURCE_PREFIX_RE.match(text) else text
+    return out if out.strip() else text
+
+
+def group_sources(blocks):
+    """D54: (kept blocks with their paragraph markers, source list).
+
+    `kept` is a list of (index, marks) for non-source blocks; `sources` is a
+    list of (link, number) in first-seen order, deduplicated by href. A source
+    link immediately after a text block attaches to that block: with two or
+    more distinct sources the paragraph gets "[n]" markers."""
+    sources, seen, attach, kept = [], {}, {}, []
+    last_i = len(blocks) - 1
+    for i, b in enumerate(blocks):
+        if not _is_source(b, i == last_i):
+            kept.append(i)
+            continue
+        key = b.url if _href(b.url) else None
+        if key is not None and key in seen:
+            n = seen[key]
+        else:
+            sources.append(b)
+            n = len(sources)
+            if key is not None:
+                seen[key] = n
+        if i > 0 and isinstance(blocks[i - 1], cardmod.Text):
+            attach.setdefault(i - 1, [])
+            if n not in attach[i - 1]:
+                attach[i - 1].append(n)
+        elif i > 1 and (i - 1) not in kept and isinstance(blocks[i - 2], cardmod.Text):
+            # a second link after the same paragraph
+            if n not in attach.setdefault(i - 2, []):
+                attach[i - 2].append(n)
+    return kept, sources, attach
+
+
+def render_sources(sources) -> str:
+    """One strip of chips for every source on the screen (D54). Numbers appear
+    only with two or more sources."""
+    numbered = len(sources) > 1
+    chips = []
+    for n, b in enumerate(sources, 1):
+        num = f'<span class="src-n">{n}</span> ' if numbered else ""
+        label = f"{num}{_e(_chip_label(b.text))}"
+        href = _href(b.url)
+        if href is None:
+            chips.append(f'<span class="src-chip">{label}</span>')
+        else:
+            chips.append(f'<a class="src-chip" href="{href}" '
+                         f'rel="noopener noreferrer">{label}</a>')
+    return f'<div class="b-sources"><span class="src-label">Sources</span>{"".join(chips)}</div>'
+
+
 def render_block(b, *, answers_base=None, state=None, neutral=False,
-                 last=True) -> str:
+                 last=True, marks=()) -> str:
     """`neutral` drops a list's tones (D52: a list next to an ask is not an alert)."""
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
-        return f'<p class="b-text">{_lines(b.text)}</p>'
+        mark = "".join(f'<sup class="src-mark">[{int(n)}]</sup>' for n in marks)
+        return f'<p class="b-text">{_lines(b.text)}{mark}</p>'
     if isinstance(b, cardmod.ListBlock):
         tones = {i.tone for i in b.items}
         # A tone that every row shares carries no information: draw none.
@@ -490,22 +554,30 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
                       f'{_e(e["stale_since"])}</p>')
-        def block(b, e=e, neutral=False, last=True):
+        def block(b, e=e, neutral=False, last=True, marks=()):
             st = None
             if (isinstance(b, cardmod.Ask) and answers_base and token_for
                     and e["status"] == "ok"):
                 st = token_for(manifest["date"], e["id"], b)
             return render_block(b, answers_base=answers_base, state=st,
-                                neutral=neutral, last=last)
+                                neutral=neutral, last=last, marks=marks)
 
         def body(blocks, block=block):
-            out = []
-            for i, b in enumerate(blocks):
+            kept, sources, attach = group_sources(blocks)
+            multi = len(sources) > 1
+            out, strip = [], render_sources(sources) if sources else ""
+            for i in kept:
+                b = blocks[i]
                 near = blocks[max(i - 1, 0):i] + blocks[i + 1:i + 2]
+                is_btn = isinstance(b, cardmod.Link)
+                if is_btn and strip:  # the strip sits above a closing button
+                    out.append(strip)
+                    strip = ""
                 out.append(block(b, neutral=any(isinstance(x, cardmod.Ask)
                                                 for x in near),
-                                last=i == len(blocks) - 1))
-            return "".join(out)
+                                 last=i == len(blocks) - 1,
+                                 marks=attach.get(i, ()) if multi else ()))
+            return "".join(out) + strip
 
         for n, screen in enumerate(card.screens, 1):
             back = _screen_file(e["id"], n - 1) if n > 1 else None

@@ -288,6 +288,81 @@ class TestCharts(unittest.TestCase):
         self.assertTrue({"quotes", "bars", "spark"} <= kinds)
 
 
+class TestSourceChips(unittest.TestCase):
+    """D54: source links collect into one Sources strip."""
+
+    def screen(self, *blocks):
+        c = check(one(*blocks))
+        sc = c.screens[0]
+        # the same call the renderer makes
+        kept, sources, attach = site.group_sources(list(sc.blocks))
+        return kept, sources, attach
+
+    def page(self, *blocks):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "edition.json").write_text(json.dumps({
+                "title": "T", "date": "2026-01-01", "built_at": "2026-01-01T06:00:00",
+                "channels": [{"id": "a", "title": "A", "accent": "blue", "status": "ok",
+                              "error": None, "stale_since": None}]}))
+            (d / "a.json").write_text(json.dumps(one(*blocks)))
+            return site.render(d, Path(site.__file__).parent / "theme" / "default")["a-1.html"]
+
+    T1 = {"type": "text", "text": "First paragraph."}
+    T2 = {"type": "text", "text": "Second paragraph."}
+
+    def L(self, text, n):
+        return {"type": "link", "text": text, "url": f"https://example.com/{n}"}
+
+    def test_grouping_order_numbers_and_strip_position(self):
+        h = self.page(self.T1, self.L("Source: NPR", 1), self.T2,
+                      self.L("source:BBC", 2), {"type": "text", "text": "Tail."})
+        self.assertEqual(h.count('class="b-sources"'), 1)
+        self.assertLess(h.index("Tail."), h.index('class="b-sources"'))
+        self.assertLess(h.index('<span class="src-n">1</span> NPR'),
+                        h.index('<span class="src-n">2</span> BBC'))
+        self.assertIn('First paragraph.<sup class="src-mark">[1]</sup>', h)
+        self.assertIn('Second paragraph.<sup class="src-mark">[2]</sup>', h)
+        self.assertNotIn("Source:", h)
+        self.assertNotIn('class="src"', h)
+
+    def test_single_source_has_no_numbers(self):
+        h = self.page(self.T1, self.L("Source: NPR", 1), self.T2)
+        self.assertIn(">NPR</a>", h)
+        self.assertNotIn("src-n", h)
+        self.assertNotIn("src-mark", h)
+
+    def test_duplicate_hrefs_merge(self):
+        h = self.page(self.T1, self.L("NPR", 1), self.T2, self.L("NPR again", 1),
+                      self.L("Other", 2), {"type": "text", "text": "Tail."})
+        self.assertEqual(h.count('class="src-chip"'), 2)
+        self.assertIn('First paragraph.<sup class="src-mark">[1]</sup>', h)
+        self.assertIn('Second paragraph.<sup class="src-mark">[1]</sup>', h)
+
+    def test_closing_short_button_stays_a_button_above_it_the_strip(self):
+        h = self.page(self.T1, self.L("Source: NPR", 1), self.L("Read", 9))
+        self.assertIn('class="btn"', h)
+        self.assertLess(h.index('class="b-sources"'), h.index('class="btn"'))
+        self.assertEqual(h.count("src-chip"), 1)
+
+    def test_list_row_links_unaffected(self):
+        h = self.page({"type": "list", "items": [{"text": "x", "url": "https://example.com/1"}]})
+        self.assertIn('class="row"', h)
+        self.assertNotIn("b-sources", h)
+
+    def test_hostile_label_is_escaped(self):
+        h = self.page(self.T1, {"type": "link", "text": EVIL[:40], "url": "https://example.com/1"})
+        self.assertNotIn("<script", h.lower())
+        self.assertIn("&lt;script&gt;", h)
+
+    def test_strip_prefix_only_when_leading(self):
+        self.assertEqual(site._chip_label("Source: NPR"), "NPR")
+        self.assertEqual(site._chip_label("SOURCE:  BBC"), "BBC")
+        self.assertEqual(site._chip_label("Open source: docs"), "Open source: docs")
+        self.assertEqual(site._chip_label("Source:"), "Source:")
+
+
 class EditionCase(unittest.TestCase):
     """A scratch config home and state dir; env restored afterwards."""
 

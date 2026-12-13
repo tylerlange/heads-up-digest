@@ -407,3 +407,17 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .blocks:has(.q-compact) > .b-link { margin-bottom: 0; }
 .page-screen:has(.q-compact) .screen-title { font-size: 26px; padding: 8px 0 6px; }
 .page-screen:has(.q-compact) .screen-head + .blocks { padding-top: 0; }
+
+/* Sources strip (D54): every source link on a screen, once, after the content.
+   A label, then bordered chips that wrap. Numbers appear with two or more
+   sources, matching the small bold [n] after the paragraph each supports. */
+.b-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.src-label { font-size: var(--size-small); font-weight: 800; }
+.src-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+  border: var(--rule-thick); font-size: var(--size-small); font-weight: 800;
+  text-decoration: none; color: var(--ink); background: var(--paper); white-space: nowrap;
+}
+.src-n { font-weight: 800; }
+.src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
+.blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
