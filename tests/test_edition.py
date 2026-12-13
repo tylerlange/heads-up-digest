@@ -199,6 +199,23 @@ class TestCharts(unittest.TestCase):
         self.assertIn('role="img"', h)
         self.assertIn("q-nospark", h)
 
+    def test_sparkline_colour_follows_its_own_series(self):
+        # D53: a falling series is dir-down even when the day change is up.
+        def svg_cls(values, d="up"):
+            h = self.html({"type": "quotes", "items": [{"name": "n", "value": "1",
+                "changes": [{"label": "d", "text": "+1%", "dir": d}], "spark": values}]})
+            return re.search(r'<svg class="([^"]+)"', h).group(1)
+        self.assertIn("dir-down", svg_cls([3, 2, 1]))
+        self.assertIn("dir-up", svg_cls([1, 2, 3], "down"))
+        self.assertIn("dir-flat", svg_cls([2, 5, 2]))
+        h = self.html({"type": "spark", "label": "l", "values": [3, 1]})
+        self.assertIn("dir-down", h)
+
+    def test_compact_quotes_from_four_rows(self):
+        row = {"name": "n", "value": "1"}
+        self.assertIn("q-compact", self.html({"type": "quotes", "items": [row] * 4}))
+        self.assertNotIn("q-compact", self.html({"type": "quotes", "items": [row] * 3}))
+
     def test_direction_is_stated_not_parsed(self):
         h = self.html({"type": "quotes", "items": [
             {"name": "n", "value": "1", "changes": [

@@ -97,7 +97,12 @@ def _label_num(v) -> str:
     return "0" if out in ("-0", "") else out
 
 
-def _spark_svg(values, w, h, pad, cls, label) -> str:
+def _trend(values) -> str:
+    """A series' own direction, computed from the numbers (last vs first)."""
+    return "up" if values[-1] > values[0] else "down" if values[-1] < values[0] else "flat"
+
+
+def _spark_svg(values, w, h, pad, cls, label, last_label=False) -> str:
     """D53: one polyline in a fixed viewBox, last point marked, no axes, no
     text. Card text reaches the SVG only through `_e` in aria-label."""
     lo, hi = min(values), max(values)
@@ -110,17 +115,23 @@ def _spark_svg(values, w, h, pad, cls, label) -> str:
         pts.append((x, y))
     line = " ".join(f"{_n(x)},{_n(y)}" for x, y in pts)
     aria = f"{label}: from {_label_num(values[0])} to {_label_num(values[-1])}"
+    tail = ""
+    if last_label:  # the last value at the end dot, below it when near the top
+        lx, ly = pts[-1]
+        ty = ly + 20 if ly < 22 else ly - 9
+        tail = (f'<text class="spark-last" x="{_n(lx + 4)}" y="{_n(ty)}" '
+                f'text-anchor="end">{_e(_label_num(values[-1]))}</text>')
     return (f'<svg class="{cls}" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(aria)}" '
             f'focusable="false"><polyline class="spark-line" points="{line}"/>'
-            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="4.5"/></svg>')
+            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="4.5"/>{tail}</svg>')
 
 
 def _quotes(b) -> str:
     rows = []
     for i in b.items:
-        d = i.changes[0].dir if i.changes else None
         chips = "".join(_chip(c.dir, c.text, c.label) for c in i.changes)
-        spark = (_spark_svg(i.spark, 120, 48, 6, f"spark q-spark {_dir_cls(d)}", i.name)
+        spark = (_spark_svg(i.spark, 120, 48, 6,
+                              f"spark q-spark {_dir_cls(_trend(i.spark))}", i.name)
                  if i.spark else "")
         rows.append(
             f'<li class="q{" q-nospark" if not spark else ""}">'
@@ -128,10 +139,12 @@ def _quotes(b) -> str:
             f'<span class="q-value">{_e(i.value)}</span>'
             + (f'<span class="q-changes">{chips}</span>' if chips else "")
             + spark + "</li>")
-    return f'<ul class="b-quotes">{"".join(rows)}</ul>'
+    # 4 or more rows use the compact band (D53).
+    cls = "b-quotes q-compact" if len(b.items) >= 4 else "b-quotes"
+    return f'<ul class="{cls}">{"".join(rows)}</ul>'
 
 
-BAR_W, BAR_H, BAR_PAD = 360, 26, 3
+BAR_W, BAR_H, BAR_PAD = 264, 36, 3
 
 
 def _bar_row(it, lo, hi, base, unit, reserve_l, reserve_r) -> str:
@@ -152,11 +165,11 @@ def _bar_row(it, lo, hi, base, unit, reserve_l, reserve_r) -> str:
     cls = f"bar-rect {tone}".strip()
     if it.value < 0:
         cls += " bar-neg"
-    parts.append(f'<rect class="{cls}" x="{_n(left)}" y="4" width="{_n(right - left)}" height="{BAR_H - 8}"/>')
+    parts.append(f'<rect class="{cls}" x="{_n(left)}" y="6" width="{_n(right - left)}" height="{BAR_H - 12}"/>')
     if it.value < 0:  # hatching survives greyscale: white stripes inside the bar
         x = left + 4
         while x + 3 < right - 2:
-            parts.append(f'<rect class="bar-gap" x="{_n(x)}" y="6" width="3" height="{BAR_H - 12}"/>')
+            parts.append(f'<rect class="bar-gap" x="{_n(x)}" y="9" width="3" height="{BAR_H - 18}"/>')
             x += 8
     if lo < 0:
         parts.append(f'<line class="bar-zero" x1="{_n(zero)}" y1="0" x2="{_n(zero)}" y2="{BAR_H}"/>')
@@ -166,9 +179,9 @@ def _bar_row(it, lo, hi, base, unit, reserve_l, reserve_r) -> str:
     shown = it.text if it.text is not None else (
         _label_num(it.value) + (f" {unit}" if unit else ""))
     if it.value >= 0:
-        parts.append(f'<text class="bar-text" x="{_n(right + 6)}" y="{BAR_H - 7}">{_e(shown)}</text>')
+        parts.append(f'<text class="bar-text" x="{_n(right + 6)}" y="{BAR_H // 2 + 6}">{_e(shown)}</text>')
     else:
-        parts.append(f'<text class="bar-text" x="{_n(left - 6)}" y="{BAR_H - 7}" text-anchor="end">{_e(shown)}</text>')
+        parts.append(f'<text class="bar-text" x="{_n(left - 6)}" y="{BAR_H // 2 + 6}" text-anchor="end">{_e(shown)}</text>')
     aria = f"{it.label}: {shown}"
     return (f'<li class="bar"><span class="bar-label">{_e(it.label)}</span>'
             f'<svg class="bar-svg" viewBox="0 0 {BAR_W} {BAR_H}" role="img" '
@@ -183,26 +196,24 @@ def _bars(b) -> str:
     def shown(it):
         return it.text if it.text is not None else (
             _label_num(it.value) + (f" {b.unit}" if b.unit else ""))
-    est = lambda it: min(150, 9.5 * len(shown(it)) + 10)
+    est = lambda it: min(110, 9.5 * len(shown(it)) + 10)
     reserve_r = max((est(i) for i in b.items if i.value >= 0), default=0)
     reserve_l = max((est(i) for i in b.items if i.value < 0), default=0)
     head = ""
     if b.title or b.unit:
         unit = f' <span class="chart-unit">{_e(b.unit)}</span>' if b.unit else ""
         head = f'<p class="chart-title">{_e(b.title or "")}{unit}</p>'
-    foot = ""
-    if b.baseline is not None:
-        foot = (f'<p class="chart-note">Dashed line: {_e(_label_num(b.baseline))}</p>')
     rows = "".join(_bar_row(i, lo, hi, b.baseline, b.unit, reserve_l, reserve_r)
                    for i in b.items)
-    return f'<div class="b-bars">{head}<ul class="bar-list">{rows}</ul>{foot}</div>'
+    return f'<div class="b-bars">{head}<ul class="bar-list">{rows}</ul></div>'
 
 
 def _spark_block(b) -> str:
-    d = _dir_cls(b.dir)
+    d = _dir_cls(b.dir or _trend(b.values))
     chip = _chip(b.dir, b.text) if b.dir and b.text else (
         f'<span class="chip">{_e(b.text)}</span>' if b.text else "")
-    svg = _spark_svg(b.values, 360, 68, 8, f"spark spark-big {d}".strip(), b.label)
+    svg = _spark_svg(b.values, 360, 68, 8, f"spark spark-big {d}".strip(), b.label,
+                    last_label=True)
     return (f'<figure class="b-spark"><figcaption class="spark-head">'
             f'<span class="spark-label">{_e(b.label)}</span>{chip}</figcaption>{svg}'
             f'<p class="spark-range"><span>Low {_e(_label_num(min(b.values)))}</span>'

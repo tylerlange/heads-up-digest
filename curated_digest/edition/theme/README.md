@@ -37,7 +37,7 @@ is a paper-like display's browser.
   Figures also have `fig-delta` (holding a `chip`, D53).
 - Data graphics (D53): `b-quotes` (a `ul`; each `li.q` holds `q-name`, `q-value`,
   `q-changes`, and an svg `spark q-spark`; `q-nospark` when the row has no series),
-  `b-bars` with `chart-title`, `chart-unit`, `chart-note`, `bar-list`, `li.bar`
+  `b-bars` with `chart-title`, `chart-unit`, `bar-list`, `li.bar`
   (`bar-label`, svg `bar-svg` with `bar-rect` plus `tone-*` and `bar-neg`,
   `bar-gap` stripes, `bar-zero`, `bar-base`, `bar-text`), `b-spark` (a `figure`:
   `spark-head`, `spark-label`, svg `spark spark-big`, `spark-range`). Shared:
