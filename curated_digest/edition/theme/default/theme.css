@@ -99,11 +99,26 @@ body {
 a { color: var(--ink); text-decoration: none; }
 h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0; overflow-wrap: anywhere; }
 
-/* Home header: small edition title over the long date. */
-.masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0 8px; border-bottom: var(--rule-thick); margin-bottom: 8px; }
+/* Home header: the long date, then one freshness line (D56). The edition title
+   is not shown on the page (it is the <title>), which buys the height for 11 tiles. */
+.masthead { padding: 8px 0 5px; border-bottom: var(--rule-thick); margin-bottom: 5px; }
 .masthead h1 { font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; }
-.masthead-title { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
-.built { display: none; }
+/* Freshness line (D56): "Built Sat 05:16 - 9 of 9 cards OK", 18px regular black.
+   A failure makes it the failed-card style (white, 2px dashed border, "!" marker,
+   as an unavailable tile): "! Fitness failed - built Sat 05:16". It is not the
+   amber attention fill, which means "this needs you". It never wraps: the
+   renderer names one failed card only while the line fits, else counts them. */
+.freshness {
+  margin: 1px 0 0;
+  font-size: var(--size-row);
+  line-height: 1.25;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.freshness-warn { margin-top: 4px; padding: 2px 8px; border: 2px dashed var(--ink); }
+.freshness-warn::before { content: "! "; font-weight: 800; }
 .status, .notice {
   border: var(--rule-thick);
   padding: 8px 12px;
@@ -328,6 +343,9 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav-next { border-left: var(--rule); }
 
 .end { flex: 1 1 auto; padding-top: 20vh; text-align: center; }
+.end.end-feedback { padding-top: 24px; }
+.end-feedback .date { margin-bottom: 14px; }
+.end-feedback .end-home { margin: 10px 0 0; }
 .end-home a { display: block; min-height: var(--target); line-height: calc(var(--target) - 4px); border: var(--rule-thick); font-size: var(--size-row); }
 .date { margin: 0 0 var(--gap); }
 
@@ -355,19 +373,35 @@ a.src::after { content: "\203a"; font-size: 24px; }
   overflow-wrap: anywhere;
 }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
+/* End-page feedback (D56): up to ten answers as a 2-column grid of 56px targets (the reader rubric);
+   the last answer ("All good") spans the row. */
+.ask-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-columns: auto; gap: 8px; }
+.ask-grid > li:last-child { grid-column: 1 / -1; }
+.ask-grid .ask-answer { min-height: var(--target); font-size: var(--size-row); line-height: 1.15; }
+/* "All good" is set apart from the channels, and carries no check mark: a tick
+   would read as already chosen. */
+.ask-grid > li:last-child { margin-top: 16px; }
+.ask-grid .ask-answer.tone-good { border-width: 3px; font-weight: 800; }   /* D56: the default reads as the default */
+.ask-grid .ask-answer.tone-good.ask-answer-off { border-width: 2px; font-weight: 400; }
+.ask-grid .ask-answer.tone-good::before { content: none; }
+.end-feedback .ask-text { text-align: left; font-size: 20px; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
+/* The answer that was given: filled black, white text, so a closed ask is not
+   mistaken for an open one (a dashed outline is every other closed answer). */
+.ask-answer-chosen { background: var(--ink); color: var(--paper); border-style: solid; font-weight: 800; }
 /* A toned answer is marked without colour: a heavier border, bold and a prefix
    (check for good, "!" for warn, a cross for bad). */
 .ask-answer.tone-good, .ask-answer.tone-warn, .ask-answer.tone-bad { border-width: 4px; font-weight: 800; }
 .ask-answer.tone-good::before { content: "\2713\00a0"; }
 .ask-answer.tone-warn::before { content: "!\00a0"; }
 .ask-answer.tone-bad::before { content: "\00d7  "; }
-.ask-note { margin: var(--gap) 0 0; font-size: var(--size-small); font-weight: 700; }
+/* Closed state (D56) is said in the question line, at 18px. */
+.ask-status { font-size: var(--size-row); font-weight: 700; }
+.ask-text .ask-status { font-size: 18px; }
 
 /* Short viewports (412 x 714 with the address bar): compact the home page so
    eight tiles fit without scrolling. Plain tiles stay at 48px or more. */
 @media (max-height: 760px) {
-  .masthead { padding: 8px 0 6px; margin-bottom: 6px; }
   .page-home .tiles { gap: 4px; }
   .tile { padding: 4px 14px 5px 28px; min-height: 48px; }
   .tile-title { margin: -4px -14px 3px -14px; padding: 3px 14px; font-size: 21px; line-height: 1.2; }
@@ -375,26 +409,22 @@ a.src::after { content: "\203a"; font-size: 24px; }
   .tile-detail, .tile-note { margin-top: 0; line-height: 1.2; }
 }
 
-/* Count-aware compaction (D53): the renderer adds tiles-n-<count> to the tile
-   list. Up to 8 tiles use the layout above; 9 and 10 tighten the strip, padding
-   and gaps at every viewport height so the page never scrolls (412 x 714 holds
-   10 tiles with two attention tiles). A one-line fact is clamped; the lead tile
-   (the day's headline, `tile-lead`) may take two lines. Attention tiles keep
-   their fill and marker; the 10-tile mode drops their detail line. */
-.tiles-n-9, .tiles-n-10 { gap: 3px; }
-.tiles-n-9 .tile, .tiles-n-10 .tile { min-height: 0; padding: 3px 14px 4px 24px; }
-.tiles-n-9 .tile::before, .tiles-n-10 .tile::before { width: 10px; }
-.tiles-n-9 .tile-title, .tiles-n-10 .tile-title { margin: -3px -14px 2px -14px; padding: 2px 14px; font-size: 19px; line-height: 1.2; }
-.tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact { font-size: 17px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact {
-  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700;
-}
-.tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.2; }
-.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad,
-.tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad { border-width: 2px; }
-.tiles-n-9 .tile-title, .tiles-n-10 .tile-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tiles-n-10 .tile-detail { display: none; }
-.tiles-n-9 .masthead, .tiles-n-10 .masthead { padding: 6px 0 4px; margin-bottom: 5px; }
+/* Count-aware compaction (D53, D56): the renderer adds tiles-n-<count> to the tile
+   list. Up to 8 tiles use the layout above; 9 to 12 tighten the strip, padding
+   and gaps at every viewport height so the page never scrolls (412 x 714 holds 11
+   tiles with three attention tiles and a two-line lead). A one-line fact is
+   clamped; the lead tile (the day's headline, `tile-lead`) may take two lines.
+   Attention tiles keep their fill and marker; from 10 tiles on their detail line
+   is dropped. Fact text stays at 18px. */
+.page-home .tiles-n-9, .page-home .tiles-n-10, .page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }
+.tiles-n-9 .tile, .tiles-n-10 .tile, .tiles-n-11 .tile, .tiles-n-12 .tile { min-height: 0; padding: 2px 14px 3px 24px; }
+.tiles-n-9 .tile::before, .tiles-n-10 .tile::before, .tiles-n-11 .tile::before, .tiles-n-12 .tile::before { width: 10px; }
+.tiles-n-9 .tile-title, .tiles-n-10 .tile-title, .tiles-n-11 .tile-title, .tiles-n-12 .tile-title { margin: -2px -14px 1px -14px; padding: 1px 14px; font-size: 19px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact, .tiles-n-11 .tile-fact, .tiles-n-12 .tile-fact { font-size: 18px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact, .tiles-n-11 .tile-lead .tile-fact, .tiles-n-12 .tile-lead .tile-fact { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; }
+.tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note, .tiles-n-11 .tile-detail, .tiles-n-11 .tile-note, .tiles-n-12 .tile-detail, .tiles-n-12 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.15; }
+.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { border-width: 2px; }
+.tiles-n-10 .tile-detail, .tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }
 .tile-lead .tile-fact { font-weight: 700; }
 
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under
@@ -439,3 +469,5 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
+/* D56: a failed tile's note is a sentence, not a label: full reading size. */
+.tile-unavailable .tile-note, .tiles-n-9 .tile-unavailable .tile-note, .tiles-n-10 .tile-unavailable .tile-note, .tiles-n-11 .tile-unavailable .tile-note, .tiles-n-12 .tile-unavailable .tile-note { font-size: 18px; font-weight: 400; }

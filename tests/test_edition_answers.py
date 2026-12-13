@@ -276,6 +276,7 @@ class TestMintAndRender(AnswersCase):
         self.assertNotRegex(page, r"[0-9a-f]{32}")
         self.assertIn("Move the meeting to Friday?", page)
         self.assertIn("No longer open", page)
+        self.assertRegex(page, r'class="ask-text">[^<]*<span class="ask-status">No longer open</span>')
         self.assertEqual(self.db().execute(
             "SELECT COUNT(*) FROM answer_tokens WHERE date='2026-01-06'").fetchone()[0], 0)
 
@@ -306,6 +307,161 @@ class TestMintAndRender(AnswersCase):
         page = self.page()
         self.assertNotIn("<script>", page)
         self.assertIn("&lt;script&gt;", page)
+
+
+class TestEndFeedback(AnswersCase):
+    """D56: the end page's "anything not worth reading" ask, keyed
+    (date, "_end", "not-worth-it") with the channel id as the answer id."""
+
+    def setup_feedback(self, ids=("a", "b", "c"), **extra):
+        extra.setdefault("end", {"feedback": True})
+        self.edition(list(ids), answers_url=BASE, **extra)
+        for cid in ids:
+            self.file_channel(cid)
+
+    def end_links(self):
+        return re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"[^>]*>([^<]*)<',
+                          self.page("end.html"))
+
+    def test_end_page_has_one_button_per_channel_in_order_then_all_good(self):
+        self.setup_feedback()
+        self.assertEqual(self.build()[0], 0)
+        links = self.end_links()
+        self.assertEqual([(a, label) for _, a, label in links],
+                         [("a", "A"), ("b", "B"), ("c", "C"), ("all-good", "All good")])
+        self.assertEqual(len({t for t, _, _ in links}), 1)
+        page = self.page("end.html")
+        self.assertIn("Anything not worth reading today?", page)
+        self.assertIn("ask-grid", page)
+        self.assertNotIn("<script", page)
+        css = (self.state / "edition/site/theme.css").read_text()
+        self.assertRegex(css, r"\.ask-grid \.ask-answer \{ min-height: var\(--target\)")
+        self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
+
+    def test_token_row_is_keyed_by_date_pseudo_channel_and_ask(self):
+        self.setup_feedback()
+        self.build()
+        rows = self.db().execute("SELECT * FROM answer_tokens").fetchall()
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual((r["date"], r["channel"], r["ask_id"], r["ask_text"]),
+                         (DAY, "_end", "not-worth-it", "Anything not worth reading today?"))
+        self.assertEqual([a["id"] for a in json.loads(r["answers"])],
+                         ["a", "b", "c", "all-good"])
+
+    def test_off_by_default_and_without_answers_url(self):
+        self.edition(["a"], answers_url=BASE)
+        self.file_channel("a")
+        self.build()
+        self.assertNotIn("not worth", self.page("end.html"))
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 0)
+        self.setup_feedback(ids=("a",), end={"feedback": False})
+        self.build()
+        self.assertNotIn("not worth", self.page("end.html"))
+        self.setup_feedback(ids=("a",))
+        (self.edir / "edition.yaml").write_text(
+            "title: T\nchannels: [a]\nend: {feedback: true}\n")
+        rc, _, err = self.run_cli("build", "--date", DAY)
+        self.assertEqual(rc, 2)
+        self.assertIn("end.feedback needs answers_url", err)
+
+    def test_config_validation(self):
+        for end in ("yes", {"feedback": "yes"}, {"feedbak": True}, ["feedback"]):
+            with self.subTest(end):
+                self.setup_feedback(ids=("a",), end=end)
+                self.assertEqual(self.run_cli("check")[0], 1)
+        for bad in ("all-good", "channel-with-a-long-name", "1st", "a.b"):
+            with self.subTest(bad):
+                self.setup_feedback(ids=(bad,))
+                rc, out, _ = self.run_cli("check")
+                self.assertEqual(rc, 1)
+                self.assertIn("cannot be an end.feedback answer id", out)
+        self.setup_feedback(ids=("a",))
+        self.assertEqual(self.run_cli("check")[0], 0)
+        # Without the feedback ask the same ids are fine.
+        self.setup_feedback(ids=("1st", "a.b"), end={"feedback": False})
+        self.assertEqual(self.run_cli("check")[0], 0)
+
+    def test_unavailable_channel_has_no_button(self):
+        self.setup_feedback()
+        self.channel("b", {"type": "file", "path": "missing.json"})
+        self.build()
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
+
+    def test_stale_channel_keeps_its_button_and_the_ask_is_still_minted(self):
+        self.setup_feedback()
+        path = self.file_channel("b")
+        self.build("2026-01-05")
+        path.write_text("{broken")
+        rc, summary, _ = self.build("2026-01-06")
+        self.assertEqual(summary["stale"], ["b"])
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "b", "c", "all-good"])
+
+    def test_labels_are_cut_to_the_answer_label_limit(self):
+        self.setup_feedback(ids=("a",))
+        self.channel("a", {"type": "file", "path": "a.card.json"}, title="A" * 30)
+        self.build()
+        self.assertEqual(self.end_links()[0][2], "A" * 16)
+
+    def test_rerender_and_rebuild_reuse_the_token(self):
+        self.setup_feedback()
+        self.build()
+        first = self.end_links()
+        self.run_cli("render", "--date", DAY)
+        self.assertEqual(self.end_links(), first)
+        self.build()
+        self.assertEqual(self.end_links(), first)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 1)
+
+    def test_tap_records_date_and_channel_id_and_closes_the_ask(self):
+        self.setup_feedback()
+        self.build()
+        tok = {a: t for t, a, _ in self.end_links()}
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        status, _, body = self.req(srv, "GET", self.url(tok["b"], "b"))
+        self.assertEqual(status, 200)
+        self.assertIn("You chose: B", body)
+        self.assertEqual(run.calls, [])                      # a GET records nothing
+        status, _, body = self.req(srv, "POST", self.url(tok["b"], "b"))
+        self.assertEqual(status, 200)
+        self.assertEqual(run.calls[0][0][1:], ["edition:_end", "b", "not-worth-it"])
+        cfg, _ = channels.load()
+        self.assertEqual(
+            [(r["date"], r["channel"], r["ask_id"], r["answer"], r["outcome"])
+             for r in answers.listing(cfg)],
+            [(DAY, "_end", "not-worth-it", "b", "done")])
+        # Any other button of the same ask is now spent too; the page says so.
+        self.assertEqual(self.req(srv, "POST", self.url(tok["a"], "a"))[0], 410)
+        self.run_cli("render", "--date", DAY)
+        end = self.page("end.html")
+        self.assertIn("Answered: B", end)
+        # The closed state sits in the question line, and the chosen answer is
+        # the one filled button (D56).
+        self.assertRegex(end, r'class="ask-text">[^<]*<span class="ask-status">Answered: B</span>')
+        self.assertEqual(end.count("ask-answer-chosen"), 1)
+        self.assertRegex(end, r'<span class="ask-answer ask-answer-chosen">B</span>')
+        self.assertNotIn("ask-note", end)
+        self.assertNotRegex(end, r"[0-9a-f]{32}")
+        self.build()                                         # a rebuild does not reopen it
+        self.assertIn("Answered: B", self.page("end.html"))
+
+    def test_all_good_is_recorded_as_an_answer(self):
+        self.setup_feedback()
+        self.build()
+        tok = {a: t for t, a, _ in self.end_links()}
+        srv = self.serve(argv=None)
+        self.assertEqual(self.req(srv, "POST", self.url(tok["all-good"], "all-good"))[0], 200)
+        cfg, _ = channels.load()
+        self.assertEqual([r["answer"] for r in answers.listing(cfg, DAY)], ["all-good"])
+
+    def test_another_day_gets_a_fresh_ask(self):
+        self.setup_feedback()
+        self.build("2026-01-05")
+        first = self.end_links()
+        self.build("2026-01-06")
+        self.assertNotEqual(self.end_links()[0][0], first[0][0])
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 2)
 
 
 class TestServe(AnswersCase):

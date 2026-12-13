@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from string import Template
 
+from . import answers as answersmod
 from . import card as cardmod
 from .channels import ACCENTS, LEGACY_ACCENT_RE
 
@@ -220,29 +221,34 @@ def _spark_block(b) -> str:
             f'<span>High {_e(_label_num(max(b.values)))}</span></p></figure>')
 
 
-def _ask(b, base, state) -> str:
+def _ask(b, base, state, grid=False) -> str:
     """D48. `state` is ("open", token), ("answered", label) or None; `base` is
     the configured answers url or None (answers disabled). Only a validated
     token (32 hex) and a validated answer id are ever put in an href, and
     both are escaped."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
+    answered = state[1] if state and state[0] == "answered" else None
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
         if live:
             href = _e(f"{base}/{token}/{a.id}")
             items.append(f'<li><a class="{cls}" href="{href}">{_e(a.label)}</a></li>')
+        elif answered is not None and a.label == answered:
+            answered = None   # the first match is the one that was chosen
+            items.append(f'<li><span class="{cls} ask-answer-chosen">{_e(a.label)}</span></li>')
         else:
             items.append(f'<li><span class="{cls} ask-answer-off">{_e(a.label)}</span></li>')
-    note = ""
+    # D56: the closed state is said in the question line, not in a line of its own.
+    status = ""
     if base and not live:
-        note = (f'<p class="ask-note">Answered: {_e(state[1])}</p>'
-                if state and state[0] == "answered"
-                else '<p class="ask-note">No longer open</p>')
-    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>'
-            f'<ul class="ask-answers ask-n-{len(items)}">{"".join(items)}</ul>'
-            f'{note}</section>')
+        status = (f' <span class="ask-status">Answered: {_e(state[1])}</span>'
+                  if state and state[0] == "answered"
+                  else ' <span class="ask-status">No longer open</span>')
+    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}{status}</p>'
+            f'<ul class="ask-answers ask-n-{len(items)}{" ask-grid" if grid else ""}">'
+            f'{"".join(items)}</ul></section>')
 
 
 SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)
@@ -423,14 +429,48 @@ def _fill(template: Template, name, **values) -> str:
         raise ThemeError(f"{name}: {e}") from e
 
 
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
 def _built(stamp) -> str:
+    """"Built Sat 05:16", in the offset the build recorded; fixed English day
+    names, so the page never depends on the host locale."""
     try:
-        return f"Built {datetime.fromisoformat(stamp):%H:%M}"
+        t = datetime.fromisoformat(stamp)
     except (TypeError, ValueError):
         return ""
+    return f"Built {WEEKDAYS[t.weekday()][:3]} {t:%H:%M}"
 
 
-WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+FRESH_MAX_CHARS = 40   # a warn line longer than this names no card (one line at 412px)
+
+
+def _not_ok(e) -> bool:
+    """D56: a card is not OK when its writer failed (stale or unavailable) or
+    it is a placeholder a later step has not replaced."""
+    return e.get("status") != "ok" or e.get("placeholder") is True
+
+
+def freshness(manifest):
+    """D56: (text, ok) for the home page's one-line trust header. All OK reads
+    "Built Sat 05:16 · 9 of 9 cards OK". With a failure the build time stays and
+    the count is dropped: "Fitness failed · built Sat 05:16", or "2 cards failed
+    · built Sat 05:16" for two or more (a single name that would not fit one
+    line is counted too: "1 card failed")."""
+    chans = manifest["channels"]
+    bad = [e for e in chans if _not_ok(e)]
+    built = _built(manifest.get("built_at"))
+    if not bad:
+        count = f"{len(chans)} of {len(chans)} cards OK"
+        return (f"{built} \u00b7 {count}" if built else count), True
+    tail = f" \u00b7 {built[:1].lower()}{built[1:]}" if built else ""
+    if len(bad) == 1:
+        named = f"{bad[0].get('title', bad[0].get('id'))} failed"
+        if len(named + tail) + 2 <= FRESH_MAX_CHARS:    # +2 for the "! " marker
+            return named + tail, False
+    return f"{len(bad)} card{'s' if len(bad) > 1 else ''} failed{tail}", False
+
+
 MONTHS = ("January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December")
 
@@ -449,6 +489,9 @@ def _load(edition_dir: Path):
     turns that channel unavailable on the page instead of failing the render
     (R36: shown, not hidden)."""
     manifest = json.loads((edition_dir / "edition.json").read_text("utf-8"))
+    # D56: the end-page ask is minted from the stored statuses, so it is
+    # derived from them here too, before an unreadable card changes one.
+    manifest["_stored_channels"] = [dict(e) for e in manifest["channels"]]
     cards = {}
     for e in manifest["channels"]:
         if e["status"] == "unavailable":
@@ -515,7 +558,7 @@ def _screen_parts(channel_title, screen):
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
-           token_for=None) -> dict:
+           token_for=None, end_feedback=False) -> dict:
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
     `token_for(date, channel id, ask)` returns ("open", token),
     ("answered", label) or None (answers.ask_state); it
@@ -528,6 +571,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         raise ThemeError(f"theme {theme_dir}: {e}") from e
     manifest, cards = _load(edition_dir)
     chans = manifest["channels"]
+    stored_channels = manifest.pop("_stored_channels")
     title, day = _e(manifest["title"]), _e(manifest["date"])
     files = {"theme.css": css, MANIFEST: _manifest(manifest["title"]),
              ICON: ICON_SVG}
@@ -538,10 +582,14 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     if broken:
         status = (f'<p class="status">{len(broken)} of {len(chans)} '
                   "channels not up to date</p>")
+    fresh, fresh_ok = freshness(manifest)
+    fresh_html = (f'<p class="freshness{"" if fresh_ok else " freshness-warn"}">'
+                  f"{_e(fresh)}</p>")
     files["index.html"] = _fill(
         skel["home.html"], "home.html", title=title, date=day,
         date_long=_e(_long_date(manifest["date"])), head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
+        freshness=fresh_html,
         tiles="".join(_tile(e, cards) for e in chans),
         tiles_class=f"tiles-n-{len(chans)}", css="theme.css")
 
@@ -598,8 +646,17 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 
+    feedback = ""
+    if end_feedback and answers_base:
+        fb = answersmod.feedback_ask(stored_channels)
+        if fb:
+            st = (token_for(manifest["date"], answersmod.FEEDBACK_CHANNEL, fb)
+                  if token_for else None)
+            feedback = _ask(fb, answers_base, st, grid=True)
     files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
                               date_long=_e(_long_date(manifest["date"])), head=head,
+                              feedback=feedback,
+                              end_class=" end-feedback" if feedback else "",
                               home='<a class="home" href="index.html">Home</a>',
                               css="theme.css")
     return files

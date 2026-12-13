@@ -399,7 +399,8 @@ def cmd_edition_build(a):
             lookup = answers.token_lookup(cfg)
             try:
                 files = site.render(build.editions_root(cfg) / day, cfg.theme,
-                                    answers_base=cfg.answers_url, token_for=lookup)
+                                    answers_base=cfg.answers_url, token_for=lookup,
+                                end_feedback=cfg.end_feedback)
             finally:
                 lookup.close()
             publish.publish(files, cfg.site_dir)
@@ -427,7 +428,8 @@ def cmd_edition_render(a):
         lookup = answers.token_lookup(cfg)        # D48: finds tokens, never mints
         try:
             files = site.render(build.editions_root(cfg) / day, theme,
-                                answers_base=cfg.answers_url, token_for=lookup)
+                                answers_base=cfg.answers_url, token_for=lookup,
+                                end_feedback=cfg.end_feedback)
         finally:
             lookup.close()
         publish.publish(files, out)
@@ -447,6 +449,8 @@ def cmd_edition_check(a):
     if cfg:
         print(f"channels:    {', '.join(c.id for c in cfg.channels) or '-'}")
         print(f"answers:     {cfg.answers_url or 'disabled'}")
+        if cfg.end_feedback:
+            print("end page:    feedback ask on")
     print("OK" if not errors else "FAILED")
     return 0 if not errors else 1
 

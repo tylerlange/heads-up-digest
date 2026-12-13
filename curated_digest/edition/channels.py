@@ -138,6 +138,10 @@ class Channel:
     max_screens: int = DEFAULT_MAX_SCREENS
     accent: str = "blue"
     lead: bool = False  # D53: the tile carries the day's headline (two lines)
+    # D56: the card this writer stores is a stand-in that a later step replaces
+    # (and clears in edition.json). Until then the freshness line counts it as
+    # not OK.
+    placeholder: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,6 +160,9 @@ class EditionConfig:
     allowed_logins: tuple | None = None
     answer_ttl_hours: int = DEFAULT_TTL_HOURS
     allowed_hosts: tuple | None = None
+    # D56: `end: {feedback: true}` puts the "anything not worth reading" ask on
+    # the end page.
+    end_feedback: bool = False
 
     @property
     def root(self) -> Path:
@@ -231,10 +238,30 @@ def _answers_keys(d, path) -> dict:
     return out
 
 
+FEEDBACK_ANSWER_ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,15}")   # actions.ACTION_ID_RE
+FEEDBACK_ALL_GOOD = "all-good"
+
+
+def _end_keys(d, path, has_answers_url) -> dict:
+    """D56: validate `end:` of edition.yaml."""
+    if "end" not in d:
+        return {}
+    e = d["end"]
+    if not isinstance(e, dict):
+        raise EditionConfigError(path, "end must be a mapping")
+    _keys(e, path, (), {"feedback"})
+    fb = e.get("feedback", False)
+    if not isinstance(fb, bool):
+        raise EditionConfigError(path, "end.feedback must be true or false")
+    if fb and not has_answers_url:
+        raise EditionConfigError(path, "end.feedback needs answers_url")
+    return {"end_feedback": fb}
+
+
 def load_channel(path, position=0) -> Channel:
     path = Path(path)
     d = _yaml(path)
-    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent", "lead"})
+    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent", "lead", "placeholder"})
     cid = d["id"]
     if not isinstance(cid, str) or not ID_RE.fullmatch(cid):
         raise EditionConfigError(path, f"id must match {ID_RE.pattern}")
@@ -262,7 +289,10 @@ def load_channel(path, position=0) -> Channel:
     lead = d.get("lead", False)
     if not isinstance(lead, bool):
         raise EditionConfigError(path, "lead must be true or false")
-    return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead)
+    placeholder = d.get("placeholder", False)
+    if not isinstance(placeholder, bool):
+        raise EditionConfigError(path, "placeholder must be true or false")
+    return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead, placeholder)
 
 
 def load(edition_dir=None):
@@ -276,7 +306,7 @@ def load(edition_dir=None):
         d = _yaml(path)
         _keys(d, path, {"title", "channels"},
               {"theme", "site_dir", "limits", "answers_url", "back_url",
-               "allowed_logins", "answer_ttl_hours", "allowed_hosts"})
+               "allowed_logins", "answer_ttl_hours", "allowed_hosts", "end"})
         title = _text(d, "title", path)
         ids = d["channels"]
         if (not isinstance(ids, list) or not ids
@@ -301,6 +331,7 @@ def load(edition_dir=None):
                 p = Path(d[k]).expanduser()
                 paths[k] = p if p.is_absolute() else root / p
         answers_cfg = _answers_keys(d, path)
+        answers_cfg.update(_end_keys(d, path, "answers_url" in answers_cfg))
     except EditionConfigError as e:
         return None, [e]
 
@@ -310,6 +341,14 @@ def load(edition_dir=None):
             channels.append(load_channel(root / "channels" / f"{cid}.yaml", i))
         except EditionConfigError as e:
             errors.append(e)
+    if answers_cfg.get("end_feedback"):
+        # D56: a channel id is also an answer id, so it must fit that grammar.
+        for ch in channels:
+            if not FEEDBACK_ANSWER_ID_RE.fullmatch(ch.id) or ch.id == FEEDBACK_ALL_GOOD:
+                errors.append(EditionConfigError(
+                    root / "channels" / f"{ch.id}.yaml",
+                    f"id {ch.id!r} cannot be an end.feedback answer id "
+                    f"({FEEDBACK_ANSWER_ID_RE.pattern}, not {FEEDBACK_ALL_GOOD!r})"))
     cfg = EditionConfig(title, tuple(channels), root,
                         paths.get("theme", DEFAULT_THEME),
                         paths.get("site_dir", config.state_dir() / "edition" / "site"),

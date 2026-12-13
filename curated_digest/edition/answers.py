@@ -23,6 +23,15 @@ worst reach is this one file, which holds questions and taps and no credentials.
                  retry. A timeout, a crash, a killed service or a failed
                  write leaves `started`: spent, and shown as "may have run".
 
+D56: the end page can carry one more ask that no card declares, "Anything not
+worth reading today?", with one answer per channel plus "All good". It is an
+ask like any other, keyed (edition date, "_end", "not-worth-it"); the answer id
+is the channel id (or "all-good"). "_end" cannot be a channel id (ids start
+with a letter or digit), so it never collides with a card's ask. A recorded
+answer therefore carries the edition date and the channel id, and
+`answers list --json` returns them as `date`, `channel: "_end"`, `ask_id:
+"not-worth-it"` and `answer`. One answer per edition, by the one-use rule.
+
 An ask is identified by (edition date, channel, ask id). Once any token for
 that triple is spent, a build mints nothing for it and the page shows it as
 answered; a changed ask before any answer retires the old token (D48).
@@ -35,13 +44,20 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import build as buildmod
 from . import card as cardmod
+from .. import actions
 
 DEFAULT_TTL_HOURS = 36                     # a token older than this answers "expired"
 TOKEN_KEEP = 30 * 86400                    # rows are pruned well after they stop working
 OUTCOMES = ("started", "done", "failed", "uncertain", "recorded", "duplicate",
             "expired", "refused", "ignored", "invalid")
 DETAIL_MAX = 500
+
+FEEDBACK_CHANNEL = "_end"               # D56: the pseudo-channel the end page's ask lives under
+FEEDBACK_ASK_ID = "not-worth-it"
+FEEDBACK_ALL_GOOD = "all-good"
+FEEDBACK_TEXT = "Anything not worth reading today?"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS answer_tokens (
@@ -99,6 +115,27 @@ def connect(cfg, *, create=True):
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     return conn
+
+
+def feedback_ask(channels):
+    """D56: the end-page ask for these manifest channel entries, in edition
+    order: one answer per channel that has a card (not `unavailable`), then
+    "All good". The same function mints and renders, so the page finds the
+    token the build minted. A channel id that is not a valid answer id is
+    left out (config load refuses such ids when the feedback is on). Returns
+    None when no channel qualifies."""
+    out = []
+    for e in channels:
+        cid, title = e.get("id"), e.get("title")
+        if (e.get("status") == "unavailable" or not isinstance(cid, str)
+                or not isinstance(title, str) or not title.strip()
+                or not actions.ACTION_ID_RE.fullmatch(cid) or cid == FEEDBACK_ALL_GOOD):
+            continue
+        out.append(cardmod.Answer(cid, title.strip()[:actions.LABEL_MAX]))
+    if not out:
+        return None
+    out.append(cardmod.Answer(FEEDBACK_ALL_GOOD, "All good", "good"))
+    return cardmod.Ask(FEEDBACK_ASK_ID, FEEDBACK_TEXT, tuple(out))
 
 
 def _now() -> int:
@@ -169,6 +206,10 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
                           max_screens=ch.max_screens, **cfg.limits)
         wanted += [(ch.id, b) for s in c.screens for b in s.blocks
                    if isinstance(b, cardmod.Ask)]
+    if getattr(cfg, "end_feedback", False):
+        fb = feedback_ask(buildmod.read_manifest(cfg, date).get("channels", []))
+        if fb:
+            wanted.append((FEEDBACK_CHANNEL, fb))
     if not wanted:
         return counts
     conn = connect(cfg)

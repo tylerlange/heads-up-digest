@@ -57,7 +57,7 @@ def latest_date(cfg):
     return d[-1] if d else None
 
 
-def _manifest(cfg, day):
+def read_manifest(cfg, day):
     try:
         return json.loads((editions_root(cfg) / day / "edition.json").read_text("utf-8"))
     except (OSError, ValueError):
@@ -82,7 +82,7 @@ def _last_good(cfg, channel, before, limits):
         except (OSError, cardmod.CardError):
             continue
         # A card carried forward keeps the date it was first written.
-        entry = next((e for e in _manifest(cfg, day).get("channels", [])
+        entry = next((e for e in read_manifest(cfg, day).get("channels", [])
                       if e.get("id") == channel.id), {})
         since = entry.get("stale_since") if entry.get("status") == "stale" else None
         return c, since or day
@@ -106,6 +106,8 @@ def build(date, *, cfg=None, now=None) -> dict:
                  "status": "ok", "stale_since": None, "error": None}
         if ch.lead:
             entry["lead"] = True
+        if ch.placeholder:  # D56: counts as not OK until a later step clears it
+            entry["placeholder"] = True
         try:
             text = chan.WRITERS[ch.writer["type"]].run(ch.writer, cfg.edition_dir,
                                                          channel=ch, limits=limits)
