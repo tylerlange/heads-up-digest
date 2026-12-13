@@ -1743,11 +1743,25 @@ class TestFrontPage(EditionCase):
         self.assertNotIn("a-1.html", index)
         self.assertLess(index.index("b-1.html"), index.index("c-1.html"))
         self.assertIn('<span class="row-name">B</span><span class="row-fact">One call to make</span>', index)
-        self.assertIn('<span class="row-min">1 m</span>', index)
+        self.assertNotIn(">1 m<", index)                              # a 1-minute row shows none
         self.assertIn('<span class="row-min">16 m</span>', index)     # declared
+        self.assertEqual(index.count('class="row-min"'), 1)
         self.assertIn("row tile-teal tone-warn", index)
         self.assertNotIn("Keep the import?", index)                 # detail is the lead's
         self.assertEqual(index.count('class="row-bar"'), 2)
+
+    def test_minutes_show_only_from_three(self):
+        lo, hi = self.words(400, "a"), self.words(500, "b")   # 2 and 3 minutes
+        self.assertEqual(site.read_minutes(check(lo, channel_id="a", max_screens=6)), 2)
+        self.assertEqual(site.read_minutes(check(hi, channel_id="b", max_screens=6)), 3)
+        idx = self.front([("a", lo, {"lead": True}), ("b", hi, {}), ("c", self.words(100, "c"), {})])["index.html"]
+        self.assertIn('<span class="lead-tag">A</span>', idx)          # 2 min: no minutes on the tag
+        self.assertEqual(idx.count('class="row-min"'), 1)
+        self.assertIn('<span class="row-min">3 m</span>', idx)
+        self.assertTrue(idx.rstrip().endswith("</html>"))
+        self.assertNotRegex(idx, r'c-1.html[^>]*>(?:(?!</a>).)*row-min')   # the 1-minute row has no cell
+        idx = self.front([("a", self.words(500, "a"), {"lead": True}), ("b", good("b"), {})])["index.html"]
+        self.assertIn('<span class="lead-tag">A \u00b7 3 min</span>', idx)
 
     def test_no_lead_flag_means_no_lead_block(self):
         idx = self.front([("a", good("a"), {}), ("b", good("b"), {})])["index.html"]
@@ -1905,8 +1919,9 @@ class TestFrontFit(EditionCase):
         self.assertEqual(len(r["rows"]), rows)
         for row in r["rows"]:
             self.assertGreaterEqual(row["h"], 56)
-            self.assertLessEqual(row["min"], 24, "minutes wrapped")        # one 16px line
-            self.assertGreaterEqual(row["minw"], 24)   # "1 m" in full
+            if row["min"] is not None:                                     # long rows only
+                self.assertLessEqual(row["min"], 24, "minutes wrapped")    # one 16px line
+                self.assertGreaterEqual(row["minw"], 24)
             self.assertLessEqual(row["name"], 24, "channel name wrapped")
             self.assertLessEqual(row["fact"], 45, "fact over two lines")   # 2 x 17px x 1.2
         self.assertLessEqual(r["tag"], 24, "lead tag wrapped")

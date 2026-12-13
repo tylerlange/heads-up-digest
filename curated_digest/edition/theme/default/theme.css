@@ -164,6 +164,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .row + .row { border-top: var(--rule); }
 .row-bar { align-self: stretch; margin: 6px 0; background: var(--accent); }
 .row-body { display: block; min-width: 0; }
+.row-body:last-child { grid-column: 2 / -1; }   /* no minutes cell: the text takes the width */
 .row-body span { display: block; min-width: 0; overflow-wrap: anywhere; }
 .row-name {
   font-size: var(--size-small); line-height: 1.2; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;

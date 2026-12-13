@@ -1409,15 +1409,15 @@ newspaper front page from five mock-ups: one story up top, everything else as a
 list.
 
 - **Lead block.** The channel with `lead: true` (D53) whose card exists renders as
-  one bordered block in its accent colour: a small uppercase tag "Channel · N min"
-  (with the attention stamp when its tile has attention), the tile fact as a 26px
+  one bordered block in its accent colour: a small uppercase tag "Channel" (plus
+  " · N min" from 3 minutes; with the attention stamp when its tile has attention), the tile fact as a 26px
   bold headline (up to three lines), the tile detail as one 17px line. The whole block is one
   link to the channel's first page. The first lead wins if several are flagged; the
   rest are ordinary rows.
 - **Index.** Every other channel on the edition, in edition order, is one row: an
   8px accent bar, the channel name (16px uppercase, attention stamp when it has
   attention) over the tile fact (17px semibold, two lines, one line from nine
-  channels), and "N m" right-aligned. A row is 56px or more, one anchor, with a 1px
+  channels), and "N m" right-aligned only from 3 minutes; under that the cell is absent and the fact takes the full width (a column of "1 m" carries nothing). A row is 56px or more, one anchor, with a 1px
   black rule between rows. The tile detail is not shown on a row.
 - **No lead.** A lead that sat out (D63) or is unavailable draws no block; the index
   lists everything, an unavailable lead as its dashed "Unavailable" row. With no
@@ -1452,8 +1452,9 @@ things that are not equal; a numbered list adds a ranking the engine cannot just
 A lead plus an index is the one layout where the card author's own `lead` flag does
 real work.
 
-**Revisit if:** the right-edge minutes sit under the device's overlay button (the
-README warns against anything at the far right of the upper third), a day needs more
+**Revisit if:** the right-edge minutes on long rows sit under the device's overlay
+button (the README warns against anything at the far right of the upper third; check
+on the device), the 3-minute threshold hides too much, a day needs more
 than one lead, or read minutes from word counts disagree with how long a channel
 actually takes (a table-heavy channel reads faster than its words).
 *2026-12-13*

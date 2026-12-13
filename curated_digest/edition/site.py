@@ -641,6 +641,7 @@ def _accent(e) -> str:
 READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
 _NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id"})   # fields that are not read aloud
+SHOW_MINUTES_FROM = 3   # D64: a shorter read shows no minutes (a column of "1 m" says nothing)
 STAMPS = {"warn": "!", "bad": "\u00d7", "good": "+"}          # D64: the attention stamp
 
 
@@ -682,7 +683,9 @@ def _lead_block(e, cards) -> str:
     first page. A tone adds a stamp to the tag, nothing else."""
     c = cards[e["id"]]
     cls = f"lead tile-{_e(_accent(e))}" + (_tone(c.tile.tone) if c.tile.tone in STAMPS else "")
-    inner = (f'<span class="lead-tag">{_e(e["title"])} \u00b7 {read_minutes(c)} min</span>'
+    mins = read_minutes(c)
+    tag = _e(e["title"]) + (f" \u00b7 {mins} min" if mins >= SHOW_MINUTES_FROM else "")
+    inner = (f'<span class="lead-tag">{tag}</span>'
              f'<span class="lead-fact">{_e(c.tile.fact)}</span>')
     if c.tile.detail:
         inner += f'<span class="lead-detail">{_e(c.tile.detail)}</span>'
@@ -707,9 +710,10 @@ def _index_row(e, cards) -> str:
     body = name + f'<span class="row-fact">{_e(c.tile.fact)}</span>'
     if e["status"] == "stale":
         body += f'<span class="row-note">Not updated since {_e(e["stale_since"])}</span>'
+    mins = read_minutes(c)
+    cell = f'<span class="row-min">{mins} m</span>' if mins >= SHOW_MINUTES_FROM else ""
     return (f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{bar}'
-            f'<span class="row-body">{body}</span>'
-            f'<span class="row-min">{read_minutes(c)} m</span></a>')
+            f'<span class="row-body">{body}</span>{cell}</a>')
 
 
 def _front(chans, cards) -> str:
