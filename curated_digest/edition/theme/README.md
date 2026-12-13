@@ -58,8 +58,8 @@ first channel, teal for the second, and so on, wrapping after eight); `grey` is
 only ever declared. The tile carries `tile-<name>` and the screen body
 `accent-<name>`. The default theme shows identity as bars and strips (tile
 name strip and left bar, screen header band, the Next and Read buttons) and
-keeps whole-tile fills for attention (`tone-warn|bad|good`), so the two never
-read as the same thing. Hex values, tuned for Kaleido 3 (white text only on
+marks attention (`tone-warn|bad|good`) with a 3px black border and a marker, never
+a fill (D62), so the two never read as the same thing. Hex values, tuned for Kaleido 3 (white text only on
 fills at 4.5:1 or better, black otherwise): blue `#1a4fa3`, teal `#3bb3a6`,
 green `#1f6a24`, olive `#b5bd2c`, orange `#f08a24`, brown `#9c3b2b`, purple
 `#6a3fa0`, magenta `#e86aae`, grey `#8c8c8c`. Stored editions written before D52
@@ -99,15 +99,16 @@ event handler is needed.
 
 ## Freshness line (D56)
 
-`$freshness` sits in the home masthead under the long date (the default home no
-longer shows the edition title). All OK: `Built Sat 05:16 · 9 of 9 cards OK`, 18px
-(`--size-row`), weight 400, black. A card is not OK when its writer failed (stale or
+`$freshness` sits in the home masthead on its own row under the long date (the
+default home no longer shows the edition title; D62: the date is row one, the
+freshness line row two, left-aligned, so they cannot overlap at 360px). All OK:
+`Built Sat 05:16 · 9 of 9 cards OK`, 16px (`--size-small`), weight 400, black. A card is not OK when its writer failed (stale or
 unavailable) or its manifest entry carries `placeholder: true` (channel key
 `placeholder`, cleared by whatever replaces the card). With any failure the class is
 `freshness freshness-warn`: `! Fitness failed · built Sat 05:16`, or `! 2 cards
 failed · built Sat 05:16` for two or more. The build time always stays. The style is
 white with a 2px dashed black border and a `!`, like an unavailable tile, not the
-amber fill (that means "needs you"). One line at 412px: a single name is shown only
+attention border (that means "needs you"). One line at 412px: a single name is shown only
 while the line is 40 characters or fewer, else it is counted; the default CSS also
 sets `nowrap`.
 
@@ -136,10 +137,12 @@ Written for a 6.13 inch colour paper-like display (CSS viewport 412 x 714 with t
 address bar, 412 x 790 full screen) after photos of the real device; a replacement
 theme should keep them:
 
-- Two colour jobs. Identity (channel accent) is bars and strips; attention is a fill.
-- Colour means attention. Only `warn`, `bad` and `good` carry a fill; info and
-  untoned tiles are white with a black left bar. `warn` and `bad` also carry a
-  bold marker (`!`, `x`) and a thick border, so tone reads in greyscale.
+- Two colour jobs. Identity (channel accent) is bars and strips; attention is a
+  border, not a fill (D62).
+- Only `warn`, `bad` and `good` tiles carry attention: a 3px black border on the
+  normal white body, keeping the accent strip; `warn` and `bad` add a bold marker
+  (`!`, `x`). Info and untoned tiles have the 1px border. A day with many attention
+  tiles must not read as one block of colour.
 - A list is a stack of full-width row blocks, no bullets, no underlines; a linked
   row is one anchor, the whole row is the tap target (56px or more).
 - One slim header band (channel, page count), then one title. A first heading

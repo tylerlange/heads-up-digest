@@ -971,6 +971,17 @@ class TestSite(EditionCase):
         self.assertIn("A failed \u00b7 built Thu 06:00", idx)
         self.assertNotIn("not up to date", idx)
 
+    def test_masthead_is_two_rows_date_then_freshness(self):
+        """D62: the date and the freshness line are separate rows of one grid, so
+        they cannot share a line or overlap on a 360px phone."""
+        idx = self.make()["index.html"]
+        self.assertRegex(idx, r'<header class="masthead">\s*<h1><time class="date"[^>]*>[^<]*</time></h1>'
+                              r'\s*<p class="freshness">[^<]*</p>\s*</header>')
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        self.assertRegex(css, r"\.masthead \{[^}]*display: grid")
+        self.assertRegex(css, r"\.masthead h1 \{[^}]*grid-row: 1")
+        self.assertRegex(css, r"\.freshness \{[^}]*justify-self: start")
+
     def test_home_shows_long_date_and_keeps_iso_datetime(self):
         idx = self.make()["index.html"]
         self.assertIn('<time class="date" datetime="2026-01-02">Friday 2 January</time>', idx)
@@ -1136,11 +1147,12 @@ class TestHomeFit(EditionCase):
     def test_freshness_style_rules(self):
         css = self.build_eleven()["theme.css"]
         rule = re.search(r"\.freshness \{([^}]*)\}", css).group(1)
-        self.assertIn("font-size: var(--size-row)", rule)      # 18px
+        self.assertIn("font-size: var(--size-small)", rule)    # D62: 16px, its own row
+        self.assertIn("grid-row: 2", rule)
         self.assertIn("font-weight: 400", rule)
         warn = re.search(r"\.freshness-warn \{([^}]*)\}", css).group(1)
         self.assertIn("2px dashed var(--ink)", warn)
-        self.assertNotIn("background", warn)                    # white, not the amber needs-you fill
+        self.assertNotIn("background", warn)                    # white, not the attention border
         self.assertNotIn("masthead-title", self.build_eleven()["index.html"])
 
     def shot(self, name, html):

@@ -4,12 +4,13 @@
    gradients or shadows, no web fonts, no external requests.
 
    Device rules this file keeps (each came from a photo of the real device):
-   - colour carries two things, kept apart. Identity: each channel has a named
-     accent (blue ... grey, D52) shown as bars and strips, never as a whole-tile
-     fill. Attention: only warn, bad and good tiles are filled, with a thick
-     border and a marker; info and untoned things are white with black text
-   - tone survives greyscale: warn and bad also carry a bold marker and a thick
-     left border
+   - colour carries identity, not attention. Each channel has a named accent
+     (blue ... grey, D52) shown as bars and strips, never as a whole-tile fill.
+     Attention (D62) is a 3px black border plus a marker on a white tile that
+     keeps its accent strip; nothing is filled amber, so a day with many
+     attention tiles is not one yellow wall
+   - tone survives greyscale: warn and bad carry a bold marker and the thick
+     border
    - a list is a stack of full-width row blocks; a linked row is one tap target
      (56px or more), never underlined, never bulleted
    - one slim header band, then one title
@@ -49,11 +50,7 @@
   --pager-height: 48px;
   --chip-height: 44px;
   --bar: 6px;
-  /* Fills: attention only. Light enough for black text in greyscale. */
-  --tone-good: #a9d9ac;
-  --tone-warn: #f3cf6e;
-  --tone-bad: #eba08f;
-  --tone-bar: 8px;
+  --attention-border: 3px solid var(--ink);   /* D62: attention is a border and a marker, not a fill */
   /* Tone bars and number colours inside cards (strong), tile fills above (light). */
   --bar-good: #2e7d32;
   --bar-warn: #e0a000;
@@ -62,6 +59,7 @@
   --num-good: #1b5e20;
   --num-warn: #8a5300;
   --num-bad: #a31515;
+  --num-neutral: var(--ink);   /* D62: a chart's neutral tone is plain black */
   --accent: #1a4fa3;
   --on-accent: #fff;
 }
@@ -101,23 +99,28 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 
 /* Home header: the long date, then one freshness line (D56). The edition title
    is not shown on the page (it is the <title>), which buys the height for 11 tiles. */
-.masthead { padding: 8px 0 5px; border-bottom: var(--rule-thick); margin-bottom: 5px; }
-.masthead h1 { font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; }
-/* Freshness line (D56): "Built Sat 05:16 - 9 of 9 cards OK", 18px regular black.
+.masthead { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: 8px 0 5px; border-bottom: var(--rule-thick); margin-bottom: 5px; }
+/* D62: two rows, never one. The date is row one; the freshness line is row two,
+   smaller and left-aligned, so the two can never overlap at 360px. */
+.masthead h1 { grid-row: 1; font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Freshness line (D56, size D62): "Built Sat 05:16 - 9 of 9 cards OK", 16px regular black.
    A failure makes it the failed-card style (white, 2px dashed border, "!" marker,
    as an unavailable tile): "! Fitness failed - built Sat 05:16". It is not the
    amber attention fill, which means "this needs you". It never wraps: the
    renderer names one failed card only while the line fits, else counts them. */
 .freshness {
-  margin: 1px 0 0;
-  font-size: var(--size-row);
+  grid-row: 2;
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+  font-size: var(--size-small);
   line-height: 1.25;
   font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.freshness-warn { margin-top: 4px; padding: 2px 8px; border: 2px dashed var(--ink); }
+.freshness-warn { margin-top: 2px; padding: 2px 8px; border: 2px dashed var(--ink); }
 .freshness-warn::before { content: "! "; font-weight: 800; }
 .status, .notice {
   border: var(--rule-thick);
@@ -152,15 +155,13 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .tile-detail { margin-top: 1px; font-size: 17px; line-height: 1.25; }
 .tile-note { margin-top: 1px; font-size: 17px; font-weight: 700; }
 .tile-unavailable { border-style: dashed; }
-.tile-unavailable .tile-title, .tile.tone-good .tile-title, .tile.tone-warn .tile-title, .tile.tone-bad .tile-title {
+.tile-unavailable .tile-title {
   margin: 0; padding: 0; background: none; color: var(--ink);
 }
-/* Attention wins over identity: whole-tile fill, thick border, marker. The
-   accent stays as the left bar. */
-.tile.tone-good { background: var(--tone-good); }
-.tile.tone-warn { background: var(--tone-warn); }
-.tile.tone-bad { background: var(--tone-bad); }
-.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: 3px solid var(--ink); }
+/* Attention (D62): a thick black border and a marker. The body stays white and
+   the title keeps the channel accent strip. The dashed unavailable tile stays
+   distinct from it. */
+.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: var(--attention-border); }
 .tile.tone-warn .tile-title::before { content: "! "; }
 .tile.tone-bad .tile-title::before { content: "\00d7  "; }
 
@@ -414,7 +415,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
    and gaps at every viewport height so the page never scrolls (412 x 714 holds 11
    tiles with three attention tiles and a two-line lead). A one-line fact is
    clamped; the lead tile (the day's headline, `tile-lead`) may take two lines.
-   Attention tiles keep their fill and marker; from 10 tiles on their detail line
+   Attention tiles keep their 3px border and marker; from 10 tiles on their detail line
    is dropped. Fact text stays at 18px. */
 .page-home .tiles-n-9, .page-home .tiles-n-10, .page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }
 .tiles-n-9 .tile, .tiles-n-10 .tile, .tiles-n-11 .tile, .tiles-n-12 .tile { min-height: 0; padding: 2px 14px 3px 24px; }
@@ -423,8 +424,9 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact, .tiles-n-11 .tile-fact, .tiles-n-12 .tile-fact { font-size: 18px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact, .tiles-n-11 .tile-lead .tile-fact, .tiles-n-12 .tile-lead .tile-fact { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; }
 .tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note, .tiles-n-11 .tile-detail, .tiles-n-11 .tile-note, .tiles-n-12 .tile-detail, .tiles-n-12 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.15; }
-.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { border-width: 2px; }
 .tiles-n-10 .tile-detail, .tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }
+.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { padding-top: 0; padding-bottom: 1px; }
+.tiles-n-9 .tile.tone-good .tile-title, .tiles-n-9 .tile.tone-warn .tile-title, .tiles-n-9 .tile.tone-bad .tile-title, .tiles-n-10 .tile.tone-good .tile-title, .tiles-n-10 .tile.tone-warn .tile-title, .tiles-n-10 .tile.tone-bad .tile-title, .tiles-n-11 .tile.tone-good .tile-title, .tiles-n-11 .tile.tone-warn .tile-title, .tiles-n-11 .tile.tone-bad .tile-title, .tiles-n-12 .tile.tone-good .tile-title, .tiles-n-12 .tile.tone-warn .tile-title, .tiles-n-12 .tile.tone-bad .tile-title { margin-top: 0; }
 .tile-lead .tile-fact { font-weight: 700; }
 
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under
