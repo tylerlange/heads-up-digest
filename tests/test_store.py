@@ -321,6 +321,20 @@ class StoreTests(unittest.TestCase):
             [s["source_id"] for s in
              self.store.unchanged_sources(self.c, {"feed": 3600})], ["feed"])
 
+    def test_the_tier_column_lands_on_a_pre_existing_items_table(self):
+        """D57: an items table from before the column gets it, every old row
+        reading `act`, so an upgrade changes nothing already stored."""
+        self.c.execute("DROP TABLE items")
+        self.c.execute("""CREATE TABLE items (
+            source_id TEXT NOT NULL, item_id TEXT NOT NULL, url TEXT, title TEXT,
+            body TEXT, published_at INTEGER, fetched_at INTEGER NOT NULL,
+            PRIMARY KEY (source_id, item_id))""")
+        self.c.execute("INSERT INTO items(source_id, item_id, fetched_at) "
+                       "VALUES ('feed','old',1)")
+        self.store.ensure_schema(self.c)
+        self.assertEqual(self.c.execute(
+            "SELECT tier FROM items WHERE item_id='old'").fetchone()["tier"], "act")
+
     # -- R37: silence and death look identical from outside
     def test_a_task_silent_for_three_intervals_is_flagged(self):
         self.store.ingest(self.c, self.items(1))

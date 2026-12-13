@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS items (
   body         TEXT,
   published_at INTEGER,            -- may be NULL: feeds lie about dates
   fetched_at   INTEGER NOT NULL,
+  tier         TEXT NOT NULL DEFAULT 'act',   -- D57: act | fyi, as the producer declared
   PRIMARY KEY (source_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS items_seen ON items(source_id, fetched_at);
@@ -154,6 +155,10 @@ def _migrate(conn):
     if "last_run_at" not in have:
         conn.execute("ALTER TABLE task_state ADD COLUMN last_run_at INTEGER")
 
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(items)")}
+    if "tier" not in have:
+        conn.execute("ALTER TABLE items ADD COLUMN tier TEXT NOT NULL DEFAULT 'act'")
+
     have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
     if "last_change_at" not in have:
         conn.execute("ALTER TABLE source_state ADD COLUMN last_change_at INTEGER")
@@ -190,15 +195,33 @@ def ingest(conn, items) -> int:
     overwriting it would let an edited feed resurrect old items."""
     new = 0
     for it in items:
+        tier = getattr(it, "tier", "act")     # duck-typed items predate D57
         cur = conn.execute(
             """INSERT INTO items(source_id, item_id, url, title, body,
-                                 published_at, fetched_at)
-               VALUES (?,?,?,?,?,?,?)
+                                 published_at, fetched_at, tier)
+               VALUES (?,?,?,?,?,?,?,?)
                ON CONFLICT(source_id, item_id) DO NOTHING""",
             (it.source_id, it.id, it.url, it.title, it.body,
-             it.published_at, it.fetched_at))
+             it.published_at, it.fetched_at, tier))
         new += cur.rowcount
+        if not cur.rowcount:
+            _retier(conn, it, tier)
     return new
+
+
+def _retier(conn, it, tier):
+    """D57: the producer's tier is the current state of the condition (D46), so
+    a re-ingest may change it, unlike every other field (R13). Only a move
+    from `fyi` to `act` has a consequence for state: a `withheld` row would
+    keep an escalated condition from ever being shown, so it is removed and
+    the item competes again. Rows for any other reason are untouched."""
+    cur = conn.execute(
+        "UPDATE items SET tier=? WHERE source_id=? AND item_id=? AND tier<>?",
+        (tier, it.source_id, it.id, tier))
+    if cur.rowcount and tier == "act":
+        conn.execute(
+            "DELETE FROM reported WHERE source_id=? AND item_id=? AND reason='withheld'",
+            (it.source_id, it.id))
 
 
 def forget_resolved(conn, source_id, current_ids) -> int:

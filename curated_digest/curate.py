@@ -230,10 +230,12 @@ def _verbatim_line(item) -> str:
 
 
 def _curate_verbatim(items):
-    """Every item kept, tier act, line = the title. The injection flag is
-    still computed (R30): deterministic detection never needed the model."""
+    """Every item kept, line = the title, tier as the producer declared it
+    (D57; `act` for every source that cannot declare one). The injection flag
+    is still computed (R30): deterministic detection never needed the model."""
     judgments = [
-        Judgment(it.id, True, "act", "", looks_like_injection(it),
+        Judgment(it.id, True, getattr(it, "tier", "act"), "",
+                 looks_like_injection(it),
                  _verbatim_line(it))
         for it in items
     ]

@@ -357,7 +357,7 @@ def cmd_notify(a):
                 expires = int(time.time()) + a.ttl
             path = inbox.write_entry(a.source, a.key, title=a.title,
                                      body=a.body or "", link=a.link or "",
-                                     expires=expires)
+                                     expires=expires, tier=a.tier)
             res.update(ok=True, action="written", path=path)
     except inbox.NotifyError as e:
         res.update(ok=False, error=str(e))
@@ -634,6 +634,8 @@ def main(argv=None):
     nt.add_argument("--title")
     nt.add_argument("--body")
     nt.add_argument("--link", help="http(s) URL")
+    nt.add_argument("--tier", choices=("act", "fyi"), default="act",
+                    help="fyi: a bundle with show: act withholds it (D57)")
     ex = nt.add_mutually_exclusive_group()
     ex.add_argument("--expires", type=int, metavar="EPOCH")
     ex.add_argument("--ttl", type=int, metavar="SECONDS")

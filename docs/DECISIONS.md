@@ -1114,3 +1114,78 @@ than the screen under the nowrap chips of D54.
 (raise `--size-prose` to 19px, which costs about 10 percent of the gain), or a
 second reader with a different viewport is added.
 *2026-12-13*
+
+### D57. Inbox notes declare a tier; `show: act` withholds the fyi ones
+D51 shows every inbox item (D46) and every verbatim item (D39) whatever its
+tier, so a routine weekly note from a host program reached the morning message
+even when the operator reads it on an edition page. The producer knows which
+of its notes are routine and which are faults, so the note says so: an optional
+`tier` field, `"act"` (default) or `"fyi"`, written by
+`notify --tier fyi`. Only the exact string `fyi` lowers a note; a missing,
+misspelt or non-string value is `act`, so a typo shows a note and never hides
+one. An unreadable entry is always `act`. It rides on `Item.tier` (default
+`act`, so every other source is untouched), is stored in `items.tier`
+(migrated, old rows `act`), and a `verbatim:title` task turns it into the
+judgment's tier instead of a hard-coded `act`.
+
+Effect: in a `show: act` bundle an inbox item is withheld exactly when its
+producer declared it `fyi`, whatever a model said; otherwise D51 is unchanged
+(always shown). In `show: all` and standalone tasks nothing is withheld, and an
+fyi note sorts into the FYI part of the message rather than the needs-you part.
+A producer cannot raise its own urgency (R25); lowering a note is the only
+thing it can say about itself.
+
+**Delivery state.** A withheld note takes D51's path unchanged: a `reported`
+row with reason `withheld`, written only after the send of the shown part is
+confirmed (or at once when nothing is sent), never on a failed send or a dry
+run (R14, R46), and only for the ids the renderer withheld. So it is not lost
+silently and not re-offered: the dedup key (source, key, title) is settled for
+that task. The note is not consumed: the engine never deletes a producer's file
+(D46) and the `reported` table is per task, so an edition card that reads the
+inbox directory still sees it for as long as the file lives. Resolving the
+file forgets the note and its row (D37), so a recurrence is a new note, shown or
+withheld by its tier at that time.
+
+The tier is the current state of the condition like the rest of the file, so
+a re-ingest updates `items.tier` (the one field that may change after first
+sight, against R13). Moving `fyi` to `act` with the title unchanged deletes
+the item's `withheld` rows so an escalated condition is shown; without it D51's
+"never resurfaces" would hide a fault that got worse under the same headline.
+`act` to `fyi` after a delivery changes nothing (it was already shown). Rows
+with any other reason are never touched.
+
+Not covered: a `shell-items` finding cannot declare a tier (a check that wants
+to be withheld routes through a model task or an inbox note). A producer that
+is compromised can mark a fault `fyi`; it could equally not write the file, and
+the edition still shows it.
+
+**Revisit if:** a command source needs the same field, or an operator wants
+fyi notes held and sent as a weekly roll-up rather than only settled.
+*2026-12-13*
+
+### D58. Command-source findings can carry a publish date
+A `shell-items` finding (D44) had `published_at` NULL, so a model writer could
+not say "Tuesday" or judge how fresh something was, which an rss item with a
+date could. A line may now carry an optional `published`: an ISO 8601 date
+(`2026-12-10`) or date-time to the minute or second (`T` or space; optional
+fraction; `Z` or a `+hh:mm` offset; none means UTC), parsed strictly with a
+regex before `fromisoformat` so compact, week and ordinal forms are refused.
+It is stored as epoch seconds in the existing `published_at`, so it reaches
+everything that already reads that field with no new plumbing: the curation
+prompt's `published:` line, the edition model writer's item rendering
+(`YYYY-MM-DD`), `max_age_days` prefiltering and candidate ordering.
+
+A malformed value is dropped, not an error: the field is optional, and a wrong
+date must not turn a real finding into a broken check (R36 is for the check
+failing, not for a bad hint). Also dropped: a non-string, a year before 2000,
+and a time more than a day after the fetch (a clock or format mistake, and a
+future date would otherwise outrank everything in candidate ordering). The
+date is when the thing happened, so it is first-sight like every other field
+(R13): the item identity is still the `id`.
+
+Not covered: the `shell` source (one item from plain text, no fields) has no
+place for it.
+
+**Revisit if:** writers need the weekday or an age spelled out (today they get
+the date and the model reads it), or `shell` grows a structured form.
+*2026-12-13*
