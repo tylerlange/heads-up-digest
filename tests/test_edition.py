@@ -1064,7 +1064,7 @@ def _chrome():
 
 
 def _content_bottom(png: bytes) -> int:
-    """The last pixel row that is not near-white in a PNG screenshot (8-bit,
+    """The last image row that is not near-white in a PNG screenshot (8-bit,
     non-interlaced, as Chrome writes it). Stdlib only."""
     import struct
     import zlib

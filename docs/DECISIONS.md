@@ -1147,7 +1147,7 @@ it and it only took effect on viewports under 761px.
 
 **End-page feedback.** With `end: {feedback: true}` the end page carries one ask,
 "Anything not worth reading today?", one answer per channel in edition order plus
-"All good", as a 2-column grid of 56px targets (the e-ink rubric; the last answer, "All good", spans the row with 16px above it and no check mark, which would read as already chosen). It
+"All good", as a 2-column grid of 56px targets (the reader rubric; the last answer, "All good", spans the row with 16px above it and no check mark, which would read as already chosen). It
 reuses D48 whole: a token minted at build, a one-use link, the confirm page, the
 append-only log, the operator's handler.
 - **Keying.** The ask is not on any card (a card allows at most four answers and
