@@ -1135,8 +1135,8 @@ fyi note sorts into the FYI part of the message rather than the needs-you part.
 A producer cannot raise its own urgency (R25); lowering a note is the only
 thing it can say about itself.
 
-**Delivery state.** A withheld note takes D51's path unchanged: a `reported`
-row with reason `withheld`, written only after the send of the shown part is
+**Delivery state.** A withheld note takes D51's path: a `reported` row, with
+reason `withheld_declared` (D51's model-judged rows stay `withheld`), written only after the send of the shown part is
 confirmed (or at once when nothing is sent), never on a failed send or a dry
 run (R14, R46), and only for the ids the renderer withheld. So it is not lost
 silently and not re-offered: the dedup key (source, key, title) is settled for
@@ -1148,11 +1148,16 @@ withheld by its tier at that time.
 
 The tier is the current state of the condition like the rest of the file, so
 a re-ingest updates `items.tier` (the one field that may change after first
-sight, against R13). Moving `fyi` to `act` with the title unchanged deletes
-the item's `withheld` rows so an escalated condition is shown; without it D51's
-"never resurfaces" would hide a fault that got worse under the same headline.
-`act` to `fyi` after a delivery changes nothing (it was already shown). Rows
-with any other reason are never touched.
+sight, against R13). Every ingest of an `act` item first deletes that item's
+`withheld_declared` rows, whether or not an items row exists: the R13 sweep
+removes items but keeps `reported` tombstones, so keying the delete on a tier
+change would hide an escalated fault whose row had been swept. Without it D51's
+"never resurfaces" would bury a fault that got worse under the same headline.
+The delete runs before the insert and the tier update, so a crash between them
+leaves at worst a stale `items.tier` that the next ingest corrects, never a
+tombstone over an `act` note. `act` to `fyi` after a delivery changes nothing
+(it was already shown). Rows with any other reason are never touched, so a
+model's fyi judgment stays settled.
 
 Not covered: a `shell-items` finding cannot declare a tier (a check that wants
 to be withheld routes through a model task or an inbox note). A producer that
@@ -1182,6 +1187,16 @@ and a time more than a day after the fetch (a clock or format mistake, and a
 future date would otherwise outrank everything in candidate ordering). The
 date is when the thing happened, so it is first-sight like every other field
 (R13): the item identity is still the `id`.
+
+**A state's date is an onset, not a recency.** Findings are states (D37), so a
+standing fault's `published` is when it began, and the two rules that read
+`published_at` as "how new" would punish exactly the long-running ones: a
+`prefilter.max_age_days` would drop a fault that is still true, and
+candidate ordering (and so the first-run cap, FIRST_RUN_CAP, which writes off
+the tail as watermark) would rank it last. Sources with
+`FINDINGS_ARE_CURRENT` are therefore exempt from the age filter and are ordered
+by `fetched_at`; the date still reaches the curation prompt and the edition
+writer, which is what it is for. Feeds are unchanged.
 
 Not covered: the `shell` source (one item from plain text, no fields) has no
 place for it.

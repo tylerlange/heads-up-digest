@@ -131,11 +131,16 @@ def _prepare(conn, task, out, now):
 
     # --- candidates + prefilter ------------------------------------------
     from .curate import prefilter
-    rows = store.candidates(conn, task.id, [s.id for s in task.sources])
+    # D58: a state source's published date is an onset, not a recency: it must
+    # neither age a standing fault out nor order it behind newer ones.
+    states = tuple(s.id for s in task.sources
+                   if getattr(SOURCE_TYPES[s.type], "FINDINGS_ARE_CURRENT", False))
+    rows = store.candidates(conn, task.id, [s.id for s in task.sources],
+                            by_fetch=states)
     candidates = prefilter(
         [_Row(r) for r in rows], max_age_days=task.max_age_days,
         include=list(task.include) or None, exclude=list(task.exclude) or None,
-        now=now)
+        now=now, state_sources=frozenset(states))
 
     # Reported so an empty run explains itself: "nothing new" and "everything
     # was older than max_age_days" look identical otherwise.

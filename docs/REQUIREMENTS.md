@@ -275,9 +275,10 @@ configuration, none tested behaviour, and three failures shipped looking correct
 - **R70.** An inbox note may declare `tier: fyi` (D57; default `act`, anything but the exact
   string `fyi` is `act`). A `show: act` bundle withholds it by the same rules as R69 and
   records it `withheld`; the file stays for readers of the inbox. `fyi` to `act` under an
-  unchanged title removes the `withheld` row so an escalation is shown.
+  unchanged title removes the `withheld_declared` row (on every ingest of an `act` item) so an escalation is shown.
 - **R71.** A `shell-items` line may carry an ISO 8601 `published` (D58), stored as
-  `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept.
+  `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept. A
+  `FINDINGS_ARE_CURRENT` source is exempt from `max_age_days` and ordered by `fetched_at`.
 
 ## 12. Deferred
 

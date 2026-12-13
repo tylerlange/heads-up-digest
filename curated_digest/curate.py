@@ -108,13 +108,15 @@ class Judgment:
 
 
 def prefilter(items, *, max_age_days=None, include=None, exclude=None,
-              limit=200, now=None) -> list:
+              limit=200, now=None, state_sources=frozenset()) -> list:
     """R18: the cheap deterministic pass. Everything expressible as a rule
-    happens here, before anything costs money."""
+    happens here, before anything costs money. `state_sources` (D58) are exempt
+    from the age rule: a finding that is still true is not stale."""
     now = now or time.time()
     out = []
     for it in items:
-        if max_age_days is not None and it.published_at is not None:
+        if (max_age_days is not None and it.published_at is not None
+                and getattr(it, "source_id", None) not in state_sources):
             if now - it.published_at > max_age_days * 86400:
                 continue
         hay = f"{it.title}\n{it.body}".lower()
