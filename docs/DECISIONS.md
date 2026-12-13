@@ -955,9 +955,11 @@ needs more than one theme colour.
 An operator who reads FYI material elsewhere (an edition page) wants the message
 to carry only what needs action. A bundle may set `show: act` (default `all`,
 D45 unchanged; any other value is a task error). Only findings with tier `act`
-are rendered. Must-show lines are unaffected: a member's broken line, the
-injection warning, and verbatim or inbox items (`verbatim:` judges every item
-`act`, D39). The verdict counts only what is shown and has no FYI part. A member
+are rendered. Must-show lines are unaffected: a member's broken line and the
+injection warning. Fail open for notifications: an item from an `inbox`
+source (D46) is always shown whatever its tier, and a finding whose tier the
+model omitted or gave invalidly (parsed as `fyi`, flagged `tier_defaulted`) is
+treated as `act`. Verbatim items are `act` already (D39). The verdict counts only what is shown and has no FYI part. A member
 with only FYI findings adds nothing; with nothing left there is no message (R26).
 
 **State.** An item whose kept findings are all FYI is *withheld*: recorded in
@@ -971,11 +973,14 @@ on the retry), and never on a dry run (R46). An item with an `act` finding that
 the tier cap held back is not withheld; it competes again. An item with both
 tiers is shown and settled whole, its FYI findings dropped with it.
 
-**Switching back to `show: all` does not send withheld items.** Existing
+**Switching back to `show: all` does not send withheld items, and an item
+withheld as FYI never resurfaces if it would later be judged `act`** (the same
+as `judged`; the dedup key is the item, not its tier). Existing
 semantics for rejected items already make a settled item permanent, and
 reviving it would send stale FYI as new. Clearing the `withheld` rows by hand
 re-offers them.
 
-**Revisit if:** an operator wants withheld items available to the edition or
+**Revisit if:** a withheld item turning `act` later should resurface, an
+operator wants withheld items available to the edition or
 a digest later, or wants FYI to be held for a time rather than dropped.
 *2026-12-12*

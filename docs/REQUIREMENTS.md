@@ -266,8 +266,8 @@ configuration, none tested behaviour, and three failures shipped looking correct
   every screen, added by the writer after validation of the model's own blocks; the
   model never writes it. Market analysis in a model channel requires the label
   `Analysis, not advice` and public source items only (D49, N4).
-- **R69.** A bundle may set `show: act` (D51): only `act` findings, broken lines and
-  warnings are rendered, the verdict never counts FYI, and nothing is sent when
+- **R69.** A bundle may set `show: act` (D51): only `act` findings, broken lines, injection warnings,
+  inbox items and findings with no valid tier are rendered, the verdict never counts FYI, and nothing is sent when
   nothing remains (R26). Withheld FYI items are recorded `withheld` only on a real
   run, after the send of the shown part is confirmed or when nothing was to be sent
   (R14), never on a dry run (R46), and are not sent later. Any other value of
