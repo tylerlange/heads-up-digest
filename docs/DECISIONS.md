@@ -1273,3 +1273,58 @@ place for it.
 **Revisit if:** writers need the weekday or an age spelled out (today they get
 the date and the model reads it), or `shell` grows a structured form.
 *2026-12-13*
+
+### D62. Edition on a phone: attention is a border, red is a stated alarm, charts get an axis
+The owner read the live page on an Android phone in Chrome (CSS viewport about
+412 wide, sometimes 360) and found six defects. Each fix is the smallest change
+that removes it; none touches the card contract except `tone` and `usual`, both
+optional.
+
+- **Attention is a border (supersedes D52's fill).** A tile in `good`, `warn` or
+  `bad` was filled amber, green or red, so on a normal day half the home page was
+  one yellow wall and the channel accents vanished. Now it is a white body, the
+  channel accent strip and a 3px black border, plus the existing marker (`!`,
+  `x`). The `--tone-*` fill variables are gone. The dashed unavailable and failed
+  styles (D56) stay distinct from it. At 9 to 12 tiles an attention tile trims 1px
+  of padding top and bottom so 11 tiles with three attention tiles still fit
+  412 x 714 (D56's test).
+- **Masthead is two rows.** The date is row one, the freshness line row two,
+  16px (was 18px, D56), left-aligned, in a grid so they cannot share a line. The
+  no-overlap property is structural, checked at 360px.
+- **End-page ask.** Labels in the grid are one line (`nowrap`, ellipsis, 16px
+  bold, no `overflow-wrap: anywhere`), in 56px targets; the grid itself is D56's
+  2 columns. When closed, the status ("No longer open", "Answered: X") is a block
+  on its own line under the one question. The grid is "dimmed" as dashed
+  borders and regular weight, not `opacity`: opacity turns black text grey, which a
+  low-contrast reader loses.
+- **Red is only for a true alarm.** `dir` (up, down, flat) now draws the arrow and
+  nothing else. A new `tone` (`good`, `bad`, `neutral`; absent means `neutral`,
+  drawn black) colours deltas, change chips, quotes sparklines and the spark
+  block. `good` is green, `bad` is red. A falling resting heart rate is `down` and
+  `good`; the producer says so, the renderer still never infers meaning (D53). A
+  card that sets only `dir` renders black. A bar's existing `tone` (good, warn, bad,
+  info) also accepts `neutral` (a black bar); an untoned bar keeps the channel
+  accent, as before. Like the rest of D53, models cannot emit charts.
+- **Charts.** `spark`: left axis with the low and high of the scale labelled at
+  its two ends (the "Low / High" row is gone), a 2px baseline, the last point
+  labelled to the right of its dot, an optional `usual` number drawn as a dashed
+  line labelled "usual" and included in the scale, and 88 units of height against
+  68 (the plot itself is about 40% taller). The viewBox is 316 wide, the content
+  width of a 360px phone, so 16px text stays 16px or more. `bars`: the zero line
+  is always drawn and named by a closing row, the unit sits in the title ("Change
+  (%)"), every bar is the same height, and the value is a text cell in a third
+  column instead of SVG text at the bar end, so a value cannot collide with a bar.
+  Strokes are 2px or more and black, tone colour or the accent; labels carry a
+  white halo; meaning rests on position, arrows, stripes and text, not colour.
+- **Tab titles.** `$doc_title` is "Screen - Channel - Edition" with a segment
+  dropped when it repeats the one before it (case-insensitive), so a screen named
+  like its channel no longer reads "Desk - Desk - Morning edition". `$screen`,
+  `$channel` and `$title` remain for custom themes.
+
+New theme placeholder: `$doc_title` (additive; a custom theme that ignores it
+renders as before). Quotes sparklines no longer inherit colour from their own
+trend; an instance that relied on that sets `tone` on the row.
+**Revisit if:** a day genuinely needs more than three attention tiles on one page,
+the 16px freshness line is hard to read on the device, or bars with long labels
+want the label column wider than 92px.
+*2026-12-12*
