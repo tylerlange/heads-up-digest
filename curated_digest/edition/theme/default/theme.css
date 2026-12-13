@@ -58,7 +58,7 @@
    those belong to attention. */
 .tile-blue, .accent-blue { --accent: #1a4fa3; --on-accent: #fff; }
 .tile-teal, .accent-teal { --accent: #3bb3a6; --on-accent: #000; }
-.tile-green, .accent-green { --accent: #2e7d32; --on-accent: #fff; }
+.tile-green, .accent-green { --accent: #1f6a24; --on-accent: #fff; }
 .tile-olive, .accent-olive { --accent: #b5bd2c; --on-accent: #000; }
 .tile-orange, .accent-orange { --accent: #f08a24; --on-accent: #000; }
 .tile-brown, .accent-brown { --accent: #9c3b2b; --on-accent: #fff; }
@@ -131,7 +131,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .tile.tone-good { background: var(--tone-good); }
 .tile.tone-warn { background: var(--tone-warn); }
 .tile.tone-bad { background: var(--tone-bad); }
-.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: var(--rule-thick); }
+.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: 3px solid var(--ink); }
 .tile.tone-warn .tile-title::before { content: "! "; }
 .tile.tone-bad .tile-title::before { content: "\00d7  "; }
 
@@ -150,12 +150,15 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 }
 .screen-channel, .screen-page { margin: 0; font-size: var(--size-small); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen-page { flex: none; }
-.screen-title { padding: 14px 0 8px; font-size: var(--size-title); }
+.screen-title { padding: 14px 0 12px; font-size: var(--size-title); }
 
 .blocks { flex: 1 0 auto; }
 .blocks > * { margin: 0 0 12px; }
-.b-heading { font-size: var(--size-heading); line-height: 1.2; font-weight: 800; margin-top: 4px; }
-.b-text { margin: 0 0 var(--gap); }
+.blocks > .b-text { margin-bottom: 16px; }
+.b-heading { font-size: 22px; line-height: 1.25; font-weight: 800; margin-top: 6px; }
+.screen-head + .blocks { padding-top: 16px; }
+/* Prose: short analyst paragraphs read at body size with open leading. */
+.b-text { font-size: var(--size-base); line-height: 1.45; margin: 0 0 16px; }
 
 /* Lists: full-bleed stack of rows, 1px rules between. A toned row gets a thick
    left bar in the tone colour (no fill); warn and bad add a marker. */
@@ -170,7 +173,6 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.b-list a.row { font-weight: 600; }
 .b-list li.tone-good { border-left: 10px solid var(--bar-good); }
 .b-list li.tone-warn { border-left: 10px solid var(--bar-warn); }
 .b-list li.tone-bad { border-left: 10px solid var(--bar-bad); }
@@ -284,3 +286,14 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .ask-answer.tone-warn::before { content: "!\00a0"; }
 .ask-answer.tone-bad::before { content: "\00d7  "; }
 .ask-note { margin: var(--gap) 0 0; font-size: var(--size-small); font-weight: 700; }
+
+/* Short viewports (412 x 714 with the address bar): compact the home page so
+   eight tiles fit without scrolling. Plain tiles stay at 48px or more. */
+@media (max-height: 760px) {
+  .masthead { padding: 8px 0 6px; margin-bottom: 6px; }
+  .page-home .tiles { gap: 4px; }
+  .tile { padding: 4px 14px 5px 28px; min-height: 48px; }
+  .tile-title { margin: -4px -14px 3px -14px; padding: 3px 14px; font-size: 21px; line-height: 1.2; }
+  .tile-fact { line-height: 1.2; }
+  .tile-detail, .tile-note { margin-top: 0; line-height: 1.2; }
+}

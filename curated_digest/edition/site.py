@@ -96,14 +96,18 @@ def _ask(b, base, state) -> str:
             f'{note}</section>')
 
 
-def render_block(b, *, answers_base=None, state=None) -> str:
+def render_block(b, *, answers_base=None, state=None, neutral=False) -> str:
+    """`neutral` drops a list's tones (D52: a list next to an ask is not an alert)."""
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
         return f'<p class="b-text">{_lines(b.text)}</p>'
     if isinstance(b, cardmod.ListBlock):
+        tones = {i.tone for i in b.items}
+        # A tone that every row shares carries no information: draw none.
+        keep = not neutral and not (len(b.items) > 1 and len(tones) == 1)
         rows = "".join(
-            (f'<li class="{_tone(i.tone).strip()}">' if i.tone else "<li>")
+            (f'<li class="{_tone(i.tone).strip()}">' if i.tone and keep else "<li>")
             + _row(i) + "</li>" for i in b.items)
         return f'<ul class="b-list">{rows}</ul>'
     if isinstance(b, cardmod.Figures):
@@ -257,13 +261,25 @@ def _tile(e, cards) -> str:
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
 
 
-def _blocks_of(screen):
-    """D52: one title. A first heading that repeats the screen title is dropped."""
+GENERIC_TITLE_WORDS = ("today",)
+
+
+def _screen_parts(channel_title, screen):
+    """D52: one title, and the header band already names the channel. Returns
+    (h1 text or None, blocks). The screen title is dropped when it is the
+    channel title, the channel title plus a generic word, or just "Today"; the
+    first block is then promoted to h1 if it is a heading. A kept title drops a
+    first heading that repeats it."""
     blocks = list(screen.blocks)
-    if (blocks and isinstance(blocks[0], cardmod.Heading)
-            and blocks[0].text.strip().casefold() == screen.title.strip().casefold()):
+    t, c = screen.title.strip().casefold(), channel_title.strip().casefold()
+    redundant = (t == c or t == "today"
+                 or t in {f"{c} {w}" for w in GENERIC_TITLE_WORDS})
+    first = blocks[0] if blocks and isinstance(blocks[0], cardmod.Heading) else None
+    if redundant:
+        return (first.text, blocks[1:]) if first else (None, blocks)
+    if first and first.text.strip().casefold() == t:
         blocks = blocks[1:]
-    return blocks
+    return screen.title, blocks
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
@@ -305,12 +321,21 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
                       f'{_e(e["stale_since"])}</p>')
-        def block(b, e=e):
+        def block(b, e=e, neutral=False):
             st = None
             if (isinstance(b, cardmod.Ask) and answers_base and token_for
                     and e["status"] == "ok"):
                 st = token_for(manifest["date"], e["id"], b)
-            return render_block(b, answers_base=answers_base, state=st)
+            return render_block(b, answers_base=answers_base, state=st,
+                                neutral=neutral)
+
+        def body(blocks, block=block):
+            out = []
+            for i, b in enumerate(blocks):
+                near = blocks[max(i - 1, 0):i] + blocks[i + 1:i + 2]
+                out.append(block(b, neutral=any(isinstance(x, cardmod.Ask)
+                                                for x in near)))
+            return "".join(out)
 
         for n, screen in enumerate(card.screens, 1):
             back = _screen_file(e["id"], n - 1) if n > 1 else None
@@ -321,11 +346,13 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 label = f'{nxt_chan["title"]} \u203a'
             else:
                 nxt, label = "end.html", "End"
+            h1, blocks = _screen_parts(e["title"], screen)
+            heading = f'<h1 class="screen-title">{_e(h1)}</h1>' if h1 else ""
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
-                channel=_e(e["title"]), screen=_e(screen.title),
+                channel=_e(e["title"]), screen=_e(screen.title), heading=heading,
                 accent=_e("accent-" + _accent(e)), notice=notice,
-                blocks="".join(block(b) for b in _blocks_of(screen)),
+                blocks=body(blocks),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css="theme.css")
 

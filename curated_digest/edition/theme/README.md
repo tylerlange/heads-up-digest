@@ -15,7 +15,7 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 | File | Placeholders |
 |---|---|
 | `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 12 December"), `$built` ("Built HH:MM", may be empty), `$status` (a notice paragraph when any channel is stale or unavailable, else empty), `$tiles` (the tile grid contents), `$css` |
-| `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
+| `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$heading` (the page's one `<h1>`, or empty: the renderer drops a screen title that only repeats the channel name and promotes a leading heading block), `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
 | `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$home` (a Home link), `$css` |
 
 Besides the pages the renderer writes `theme.css`, `manifest.webmanifest`
@@ -50,7 +50,7 @@ name strip and left bar, screen header band, the Next and Read buttons) and
 keeps whole-tile fills for attention (`tone-warn|bad|good`), so the two never
 read as the same thing. Hex values, tuned for Kaleido 3 (white text only on
 fills at 4.5:1 or better, black otherwise): blue `#1a4fa3`, teal `#3bb3a6`,
-green `#2e7d32`, olive `#b5bd2c`, orange `#f08a24`, brown `#9c3b2b`, purple
+green `#1f6a24`, olive `#b5bd2c`, orange `#f08a24`, brown `#9c3b2b`, purple
 `#6a3fa0`, magenta `#e86aae`, grey `#8c8c8c`. Stored editions written before D52
 hold `accent-1` to `accent-8`; the renderer maps them to the Nth colour.
 

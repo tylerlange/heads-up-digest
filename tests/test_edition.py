@@ -536,6 +536,43 @@ class TestSite(EditionCase):
                 self.assertEqual("b-heading" in page, shown)
                 self.assertIn("body", page)
 
+    def _page(self, *blocks, title="S1"):
+        self.edition(["a"])
+        self.file_channel("a", one(*blocks, title=title))
+        build.build("2026-01-02")
+        return self.site_files("2026-01-02")["a-1.html"]
+
+    def test_screen_title_repeating_channel_is_dropped(self):
+        text = {"type": "text", "text": "body"}
+        for title in ("A", " a ", "A today", "A Today", "Today"):
+            with self.subTest(title=title):
+                page = self._page(text, title=title)
+                self.assertNotIn("<h1", page)
+        # Not redundant: kept as the one h1.
+        self.assertIn('<h1 class="screen-title">Weekly</h1>', self._page(text, title="Weekly"))
+        self.assertIn("<h1", self._page(text, title="A tomorrow"))
+
+    def test_leading_heading_is_promoted_when_title_dropped(self):
+        page = self._page({"type": "heading", "text": "The conclusion"},
+                          {"type": "text", "text": "body"}, title="A today")
+        self.assertIn('<h1 class="screen-title">The conclusion</h1>', page)
+        self.assertNotIn("b-heading", page)
+        # A later heading stays a sub-heading.
+        page = self._page({"type": "text", "text": "x"},
+                          {"type": "heading", "text": "Later"}, title="A")
+        self.assertIn('<h2 class="b-heading">Later</h2>', page)
+        self.assertNotIn("<h1", page)
+
+    def test_list_next_to_ask_is_neutral_and_uniform_tone_is_dropped(self):
+        ask = {"type": "ask", "id": "q", "text": "Q?",
+               "answers": [{"id": "y", "label": "Yes"}]}
+        lst = {"type": "list", "items": [{"text": "x", "tone": "warn"}, {"text": "y"}]}
+        self.assertNotIn("tone-", self._page(lst, ask))
+        self.assertIn("tone-warn", self._page(lst))
+        same = {"type": "list", "items": [{"text": "x", "tone": "good"},
+                                          {"text": "y", "tone": "good"}]}
+        self.assertNotIn("tone-", self._page(same))
+
     def test_info_tile_has_no_fill_class_or_glyph_and_warn_keeps_marker(self):
         self.edition(["a", "b", "c"])
         for cid, tone in (("a", "info"), ("b", "warn"), ("c", None)):
