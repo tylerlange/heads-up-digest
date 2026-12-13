@@ -5,12 +5,11 @@
 
    Device rules this file keeps (each came from a photo of the real device):
    - colour carries identity, not attention. Each channel has a named accent
-     (blue ... grey, D52) shown as bars and strips, never as a whole-tile fill.
-     Attention (D62) is a 3px black border plus a marker on a white tile that
-     keeps its accent strip; nothing is filled amber, so a day with many
-     attention tiles is not one yellow wall
-   - tone survives greyscale: warn and bad carry a bold marker and the thick
-     border
+     (blue ... grey, D52) shown as bars and borders, never as a whole-block fill.
+     Attention (D62, D64) is a stamp on the channel name and nothing else:
+     nothing is filled amber, so a day with many attention channels is not
+     one yellow wall
+   - tone survives greyscale: good, warn and bad carry a stamp (+, !, x)
    - a list is a stack of full-width row blocks; a linked row is one tap target
      (56px or more), never underlined, never bulleted
    - one slim header band, then one title
@@ -29,7 +28,7 @@
   --size-small: 16px;
   --size-figure: 34px;
   --line: 1.3;
-  /* Reading scale (D55). Prose and titles on card screens; home tiles keep
+  /* Reading scale (D55). Prose and titles on card screens; the home page keeps
      --size-base. Change these to retune density, nothing else needs to move. */
   --size-prose: 18px;
   --leading-prose: 1.35;
@@ -50,8 +49,7 @@
   --pager-height: 48px;
   --chip-height: 44px;
   --bar: 6px;
-  --attention-border: 3px solid var(--ink);   /* D62: attention is a border and a marker, not a fill */
-  /* Tone bars and number colours inside cards (strong), tile fills above (light). */
+  /* Tone bars and number colours inside cards. */
   --bar-good: #2e7d32;
   --bar-warn: #e0a000;
   --bar-bad: #c62828;
@@ -98,14 +96,14 @@ a { color: var(--ink); text-decoration: none; }
 h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0; overflow-wrap: anywhere; }
 
 /* Home header: the long date, then one freshness line (D56). The edition title
-   is not shown on the page (it is the <title>), which buys the height for 11 tiles. */
+   is not shown on the page (it is the <title>), which buys the height for the index rows. */
 .masthead { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: 8px 0 5px; border-bottom: var(--rule-thick); margin-bottom: 5px; }
 /* D62: two rows, never one. The date is row one; the freshness line is row two,
    smaller and left-aligned, so the two can never overlap at 360px. */
 .masthead h1 { grid-row: 1; font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Freshness line (D56, size D62): "Built Sat 05:16 - 9 of 9 cards OK", 16px regular black.
    A failure makes it the failed-card style (white, 2px dashed border, "!" marker,
-   as an unavailable tile): "! Fitness failed - built Sat 05:16". It is not the
+   as an unavailable row): "! Fitness failed - built Sat 05:16". It is not the
    amber attention fill, which means "this needs you". It never wraps: the
    renderer names one failed card only while the line fits, else counts them. */
 .freshness {
@@ -130,45 +128,70 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
   font-weight: 700;
 }
 
-/* Home tiles: a stack of blocks. Channel name, then the fact, then detail. */
-.page-home .tiles { flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; }
-.tile {
-  position: relative;
+/* Front page (D64, replaces the tile grid): a lead block for the day's headline,
+   then one index row per other channel. Identity is the accent (the lead's border,
+   the row's 8px bar), attention is a stamp on the name and nothing else: no fill,
+   no thick border. Text never sits under 16px; a row is 56px or more and one anchor. */
+.page-home .tiles { flex: 1 0 auto; display: flex; flex-direction: column; }
+.lead {
   display: block;
-  padding: 7px 14px 8px 28px;
-  min-height: var(--target);
-  border: var(--rule);
+  margin: 0 0 8px;
+  padding: 8px 12px 10px;
+  border: 3px solid var(--accent);
   color: var(--ink);
   background: var(--paper);
 }
-.tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px; background: var(--accent); }
-.tile span { display: block; min-width: 0; overflow-wrap: anywhere; }
-/* Plain tile: the name sits on a strip of the channel accent. */
-.tile-title {
-  margin: -7px -14px 5px -14px;
-  padding: 5px 14px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 22px; line-height: 1.2; font-weight: 800;
+.lead span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.lead-tag { font-size: var(--size-small); line-height: 1.25; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.lead .lead-fact {   /* two classes: beats `.lead span` so the clamp holds */
+  margin: 3px 0 4px;
+  font-size: 26px; line-height: 1.12; font-weight: 700;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
-.tile-fact { font-size: var(--size-base); line-height: 1.25; font-weight: 500; }
-.tile-detail { margin-top: 1px; font-size: 17px; line-height: 1.25; }
-.tile-note { margin-top: 1px; font-size: 17px; font-weight: 700; }
-.tile-unavailable { border-style: dashed; }
-.tile-unavailable .tile-title {
-  margin: 0; padding: 0; background: none; color: var(--ink);
+.lead-detail { font-size: 17px; line-height: 1.3; }
+.lead-note { margin-top: 2px; font-size: 17px; font-weight: 700; }
+.index { display: block; border-bottom: var(--rule); }
+.row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  min-height: var(--target);
+  padding: 2px 0;
+  color: var(--ink);
+  background: var(--paper);
 }
-/* Attention (D62): a thick black border and a marker. The body stays white and
-   the title keeps the channel accent strip. The dashed unavailable tile stays
-   distinct from it. */
-.tile.tone-good, .tile.tone-warn, .tile.tone-bad { border: var(--attention-border); }
-/* The marker is a stamp: a white chip with black ink, so it survives a reader
-   that flattens the accent strip behind it. */
-.tile.tone-warn .tile-title::before, .tile.tone-bad .tile-title::before {
-  background: var(--paper); color: var(--ink); padding: 0 6px; margin-right: 6px; font-weight: 900;
+.row + .row { border-top: var(--rule); }
+.row-bar { align-self: stretch; margin: 6px 0; background: var(--accent); }
+.row-body { display: block; min-width: 0; }
+.row-body:last-child { grid-column: 2 / -1; }   /* no minutes cell: the text takes the width */
+.row-body span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.row-name {
+  font-size: var(--size-small); line-height: 1.2; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  white-space: nowrap;   /* lighter than the fact so the fact leads the row (design gate) */ overflow: hidden; text-overflow: ellipsis;
 }
-.tile.tone-warn .tile-title::before { content: "!"; }
-.tile.tone-bad .tile-title::before { content: "\00d7"; }
+.row-body .row-fact {   /* beats `.row-body span` so the clamp holds */
+  font-size: 17px; line-height: 1.2; font-weight: 600;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.row-note { margin-top: 1px; font-size: 17px; line-height: 1.2; font-weight: 700; }
+.row-min { font-size: var(--size-small); line-height: 1.2; white-space: nowrap; text-align: right; }
+/* A channel that failed keeps the D56 treatment: a dashed box and a sentence. */
+.row-unavailable { border: 2px dashed var(--ink); }
+.row-unavailable .row-note { font-weight: 400; font-size: 18px; }
+/* Attention: a stamp, a white chip with black ink, before the name (the lead's
+   tag). It survives a reader that flattens the accent. */
+.tone-good .row-name::before, .tone-warn .row-name::before, .tone-bad .row-name::before,
+.lead.tone-good .lead-tag::before, .lead.tone-warn .lead-tag::before, .lead.tone-bad .lead-tag::before {
+  display: inline-block; border: 2px solid var(--ink); padding: 1px 4px; margin-right: 6px; line-height: 1;
+  background: var(--paper); color: var(--ink); font-weight: 900; letter-spacing: 0;
+}
+.tone-warn .row-name::before, .lead.tone-warn .lead-tag::before { content: "!"; }
+.tone-bad .row-name::before, .lead.tone-bad .lead-tag::before { content: "\00d7"; }
+.tone-good .row-name::before, .lead.tone-good .lead-tag::before { content: "+"; }
+@media (max-width: 380px) {
+  .lead { padding: 8px 10px 9px; }
+}
 
 /* Screen header: one slim band filled with the channel accent. */
 .screen-head {
@@ -214,7 +237,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .b-list li.tone-warn .row::before { content: "! "; font-weight: 800; }
 .b-list li.tone-bad .row::before { content: "\00d7  "; font-weight: 800; }
 
-/* Figures: a tile with a big number, small sentence-case label and an optional
+/* Figures: a block with a big number, small sentence-case label and an optional
    delta chip (D53). A tone gives a thick left bar and a coloured number, no fill. */
 .b-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .b-figures .fig:last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -454,35 +477,6 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .ask-status { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 700; }
 .ask-text .ask-status { font-size: 18px; }
 
-/* Short viewports (412 x 714 with the address bar): compact the home page so
-   eight tiles fit without scrolling. Plain tiles stay at 48px or more. */
-@media (max-height: 760px) {
-  .page-home .tiles { gap: 4px; }
-  .tile { padding: 4px 14px 5px 28px; min-height: 48px; }
-  .tile-title { margin: -4px -14px 3px -14px; padding: 3px 14px; font-size: 21px; line-height: 1.2; }
-  .tile-fact { line-height: 1.2; }
-  .tile-detail, .tile-note { margin-top: 0; line-height: 1.2; }
-}
-
-/* Count-aware compaction (D53, D56): the renderer adds tiles-n-<count> to the tile
-   list. Up to 8 tiles use the layout above; 9 to 12 tighten the strip, padding
-   and gaps at every viewport height so the page never scrolls (412 x 714 holds 11
-   tiles with three attention tiles and a two-line lead). A one-line fact is
-   clamped; the lead tile (the day's headline, `tile-lead`) may take two lines.
-   Attention tiles keep their 3px border and marker; from 11 tiles on their detail line
-   is dropped. Fact text stays at 18px. */
-.page-home .tiles-n-9, .page-home .tiles-n-10, .page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }
-.tiles-n-9 .tile, .tiles-n-10 .tile, .tiles-n-11 .tile, .tiles-n-12 .tile { min-height: 0; padding: 2px 14px 3px 24px; }
-.tiles-n-9 .tile::before, .tiles-n-10 .tile::before, .tiles-n-11 .tile::before, .tiles-n-12 .tile::before { width: 10px; }
-.tiles-n-9 .tile-title, .tiles-n-10 .tile-title, .tiles-n-11 .tile-title, .tiles-n-12 .tile-title { margin: -2px -14px 1px -14px; padding: 1px 14px; font-size: 19px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact, .tiles-n-11 .tile-fact, .tiles-n-12 .tile-fact { font-size: 18px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact, .tiles-n-11 .tile-lead .tile-fact, .tiles-n-12 .tile-lead .tile-fact { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; }
-.tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note, .tiles-n-11 .tile-detail, .tiles-n-11 .tile-note, .tiles-n-12 .tile-detail, .tiles-n-12 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.15; }
-.tiles-n-11 .tile-detail, .tiles-n-12 .tile-detail { display: none; }   /* D62: 10 tiles have room for it */
-.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad, .tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad, .tiles-n-11 .tile.tone-good, .tiles-n-11 .tile.tone-warn, .tiles-n-11 .tile.tone-bad, .tiles-n-12 .tile.tone-good, .tiles-n-12 .tile.tone-warn, .tiles-n-12 .tile.tone-bad { padding-top: 0; padding-bottom: 1px; }
-.tiles-n-9 .tile.tone-good .tile-title, .tiles-n-9 .tile.tone-warn .tile-title, .tiles-n-9 .tile.tone-bad .tile-title, .tiles-n-10 .tile.tone-good .tile-title, .tiles-n-10 .tile.tone-warn .tile-title, .tiles-n-10 .tile.tone-bad .tile-title, .tiles-n-11 .tile.tone-good .tile-title, .tiles-n-11 .tile.tone-warn .tile-title, .tiles-n-11 .tile.tone-bad .tile-title, .tiles-n-12 .tile.tone-good .tile-title, .tiles-n-12 .tile.tone-warn .tile-title, .tiles-n-12 .tile.tone-bad .tile-title { margin-top: 0; }
-.tile-lead .tile-fact { font-weight: 700; }
-
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under
    them, the sparkline at the right spanning both lines. About 58px a row. */
 .q-compact .q {
@@ -525,8 +519,6 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
-/* D56: a failed tile's note is a sentence, not a label: full reading size. */
-.tile-unavailable .tile-note, .tiles-n-9 .tile-unavailable .tile-note, .tiles-n-10 .tile-unavailable .tile-note, .tiles-n-11 .tile-unavailable .tile-note, .tiles-n-12 .tile-unavailable .tile-note { font-size: 18px; font-weight: 400; }
 
 /* Narrow phones (360 CSS px, D62): the name and the value stack in a column of
    their own, so the name is shown whole, beside a smaller sparkline, and the

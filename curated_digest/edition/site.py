@@ -18,6 +18,7 @@ url is re-checked here even though card.validate already rejected a bad one,
 because the stored file is read back from disk. Nothing from a card is ever
 emitted as markup.
 """
+import dataclasses
 import hashlib
 import html
 import json
@@ -637,24 +638,112 @@ def _accent(e) -> str:
     return ACCENTS[int(m.group(1)) - 1] if m else ACCENTS[0]
 
 
-def _tile(e, cards) -> str:
-    cls = f"tile tile-{_e(_accent(e))}"
-    if e.get("lead") is True:  # D53: the day's headline may take two lines
-        cls += " tile-lead"
-    head = f'<span class="tile-title">{_e(e["title"])}</span>'
-    if e["status"] == "unavailable":
-        return (f'<div class="{cls} tile-unavailable">{head}'
-                '<span class="tile-note">Unavailable</span></div>')
-    t = cards[e["id"]].tile
-    attention = t.tone in ("good", "warn", "bad")
-    if attention:  # D52: info and no tone carry no fill and no detail line
-        cls += _tone(t.tone)
-    inner = head + f'<span class="tile-fact">{_e(t.fact)}</span>'
-    if t.detail and attention:
-        inner += f'<span class="tile-detail">{_e(t.detail)}</span>'
+READ_WORDS_PER_MIN = 230
+DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
+_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id"})   # fields that are not read aloud
+SHOW_MINUTES_FROM = 3   # D64: a shorter read shows no minutes (a column of "1 m" says nothing)
+STAMPS = {"warn": "!", "bad": "\u00d7", "good": "+"}          # D64: the attention stamp
+
+
+def _words(node) -> int:
+    """Words in the readable text of a card part: every string field of every
+    block, in order, skipping the structural ones (type, url, tone, dir, id)."""
+    if isinstance(node, str):
+        return len(node.split())
+    if isinstance(node, (tuple, list)):
+        return sum(_words(x) for x in node)
+    if dataclasses.is_dataclass(node):
+        return sum(_words(getattr(node, f.name)) for f in dataclasses.fields(node)
+                   if f.name not in _NOT_TEXT)
+    return 0   # numbers (sparkline values) and None are not words
+
+
+def read_minutes(card) -> int:
+    """D64: a deterministic read time for the home page. A tile detail that
+    declares one ("16 min read") wins; otherwise the words on the card's screens
+    at 230 a minute, rounded up, never under 1."""
+    m = DECLARED_READ_RE.search(card.tile.detail or "")
+    if m and int(m.group(1)) >= 1:
+        return int(m.group(1))
+    return max(1, -(-_words(card.screens) // READ_WORDS_PER_MIN))
+
+
+def _lead(chans, cards):
+    """D64: the lead channel is the first `lead: true` entry that has a card
+    and a tile detail (the block is a headline plus a dek). One that is
+    unavailable or has no detail stays in the index as an ordinary row; no other
+    channel is promoted in its place. A sat-out lead (D63) is not in `chans`."""
+    for e in chans:
+        if e.get("lead") is True and e["id"] in cards and _dek(cards[e["id"]]):
+            return e
+    return None
+
+
+def _dek(card) -> str:
+    """The lead's dek: the tile detail, unless it only states the read time the
+    tag already carries ("16 min read")."""
+    d = (card.tile.detail or "").strip()
+    return "" if DECLARED_READ_RE.fullmatch(d) else d
+
+
+def _row_fact(title, fact) -> str:
+    """D64: the row's name already sits above the fact, so a fact that begins
+    with it ("Desk not prepared" under DESK) loses it: "Not prepared". Case is
+    ignored; a name must be followed by a space or a colon and then a word character
+    ("Desk - not ready" stays as it is); never stripped to nothing."""
+    m = re.match(r"\s*" + re.escape(title.strip()) + r"(?:\s*:\s*|\s+)(\w.*)", fact, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return fact
+    rest = m.group(1).strip()
+    return rest[:1].upper() + rest[1:]
+
+
+def _lead_block(e, cards) -> str:
+    """D64: the day's headline as one bordered block, one link to the channel's
+    first page. A tone adds a stamp to the tag, nothing else."""
+    c = cards[e["id"]]
+    cls = f"lead tile-{_e(_accent(e))}" + (_tone(c.tile.tone) if c.tile.tone in STAMPS else "")
+    mins = read_minutes(c)
+    tag = _e(e["title"]) + (f" \u00b7 {mins} min" if mins >= SHOW_MINUTES_FROM else "")
+    inner = (f'<span class="lead-tag">{tag}</span>'
+             f'<span class="lead-fact">{_e(c.tile.fact)}</span>')
+    # The dek is dropped when it only states the read time the tag already carries.
+    if _dek(c):
+        inner += f'<span class="lead-detail">{_e(_dek(c))}</span>'
     if e["status"] == "stale":
-        inner += f'<span class="tile-note">Not updated since {_e(e["stale_since"])}</span>'
+        inner += f'<span class="lead-note">Not updated since {_e(e["stale_since"])}</span>'
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
+
+
+def _index_row(e, cards) -> str:
+    """D64: one channel as one row: accent bar, name over fact, read minutes.
+    Attention is a stamp on the name. An unavailable channel is a dashed row
+    with a note and no minutes; a stale one keeps its note (D56 warn treatment)."""
+    cls = f"row tile-{_e(_accent(e))}"
+    name = f'<span class="row-name">{_e(e["title"])}</span>'
+    bar = '<span class="row-bar" aria-hidden="true"></span>'
+    if e["status"] == "unavailable":
+        return (f'<div class="{cls} row-unavailable">{bar}<span class="row-body">{name}'
+                '<span class="row-note">Unavailable</span></span></div>')
+    c = cards[e["id"]]
+    if c.tile.tone in STAMPS:
+        cls += _tone(c.tile.tone)
+    body = name + f'<span class="row-fact">{_e(_row_fact(e["title"], c.tile.fact))}</span>'
+    if e["status"] == "stale":
+        body += f'<span class="row-note">Not updated since {_e(e["stale_since"])}</span>'
+    mins = read_minutes(c)
+    cell = f'<span class="row-min">{mins} m</span>' if mins >= SHOW_MINUTES_FROM else ""
+    return (f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{bar}'
+            f'<span class="row-body">{body}</span>{cell}</a>')
+
+
+def _front(chans, cards) -> str:
+    """D64: the front page: the lead block (when there is one), then an index
+    of every other channel, in edition order."""
+    lead = _lead(chans, cards)
+    out = _lead_block(lead, cards) if lead else ""
+    rows = "".join(_index_row(e, cards) for e in chans if e is not lead)
+    return out + (f'<div class="index">{rows}</div>' if rows else "")
 
 
 GENERIC_TITLE_WORDS = ("today",)
@@ -729,7 +818,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         date_long=_e(_long_date(manifest["date"])), head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
         freshness=fresh_html,
-        tiles="".join(_tile(e, cards) for e in chans),
+        tiles=_front(chans, cards),
         tiles_class=f"tiles-n-{len(chans)}", css=css_href)
 
     live = [e for e in chans if e["id"] in cards]
