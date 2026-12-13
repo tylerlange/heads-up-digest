@@ -45,6 +45,7 @@
   --bar-good: #2e7d32;
   --bar-warn: #e0a000;
   --bar-bad: #c62828;
+  --bar-info: #1a4fa3;
   --num-good: #1b5e20;
   --num-warn: #8a5300;
   --num-bad: #a31515;
@@ -180,14 +181,15 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .b-list li.tone-warn .row::before { content: "! "; font-weight: 800; }
 .b-list li.tone-bad .row::before { content: "\00d7  "; font-weight: 800; }
 
-/* Figures: big number, small sentence-case label, two columns. A tone gives a
-   thick left bar and a coloured number, no fill. */
+/* Figures: a tile with a big number, small sentence-case label and an optional
+   delta chip (D53). A tone gives a thick left bar and a coloured number, no fill. */
 .b-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .b-figures .fig:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.b-figures .fig { border: var(--rule); padding: 8px 12px 10px; min-width: 0; }
+.b-figures .fig { border: var(--rule-thick); padding: 8px 12px 10px; min-width: 0; }
 .b-figures dt { font-size: var(--size-small); font-weight: 600; line-height: 1.25; }
 .b-figures dd { margin: 0; overflow-wrap: anywhere; }
-.fig-value { font-size: var(--size-figure); line-height: 1.1; font-weight: 700; }
+.fig-value { font-size: var(--size-figure); line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fig-delta { margin-top: 4px !important; }
 .fig-context { font-size: var(--size-small); }
 .fig.tone-good { border-left: 10px solid var(--bar-good); }
 .fig.tone-warn { border-left: 10px solid var(--bar-warn); }
@@ -197,6 +199,62 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .fig.tone-bad .fig-value { color: var(--num-bad); }
 .fig.tone-warn .fig-label::before { content: "! "; }
 .fig.tone-bad .fig-label::before { content: "\00d7  "; }
+
+/* Data graphics (D53). Inline SVG made by the renderer; colour comes only from
+   these classes. Direction is always also an arrow or a shape, never colour
+   alone. Strokes are 2px or more and nothing is light grey (it vanishes on
+   paper displays). Direction colours are the dark number colours, flat is dark grey. */
+:root { --dir-up: var(--num-good); --dir-down: var(--num-bad); --dir-flat: #444; }
+.dir-up { --dir: var(--dir-up); }
+.dir-down { --dir: var(--dir-down); }
+.dir-flat { --dir: var(--dir-flat); }
+.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--dir, var(--ink)); }
+.chip-arrow { font-size: 0.85em; }
+.chip-label { font-weight: 600; color: var(--ink); }
+.chart-title { margin: 0 0 4px; font-size: var(--size-small); font-weight: 800; }
+.chart-unit { font-weight: 600; font-size: var(--size-small); }
+.spark { display: block; overflow: visible; }
+.spark-line { fill: none; stroke: var(--dir, var(--ink)); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark-dot { fill: var(--dir, var(--ink)); stroke: var(--paper); stroke-width: 1.5; }
+
+/* Quotes: a panel of bands. Name, big value, change chips; sparkline at right. */
+.b-quotes { list-style: none; padding: 0; margin: 0 0 12px; border: var(--rule-thick); }
+.b-quotes .q {
+  display: grid; grid-template-columns: minmax(0, 1fr) 112px; column-gap: 8px;
+  grid-template-areas: "name spark" "value spark" "chg chg";
+  padding: 6px 12px 7px; border-top: var(--rule); align-items: center;
+}
+.b-quotes .q:first-child { border-top: 0; }
+.b-quotes .q-nospark { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "value" "chg"; }
+.q-name { grid-area: name; font-size: var(--size-small); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.q-value { grid-area: value; font-size: 28px; font-weight: 800; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.q-changes { grid-area: chg; display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 0; margin-top: 1px; }
+.q-spark { grid-area: spark; width: 112px; height: 45px; align-self: center; }
+
+/* Bars: label over a full-width bar; the value sits at the bar end. */
+.b-bars { margin: 0 0 12px; }
+.bar-list { list-style: none; margin: 0; padding: 0; }
+.bar { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 0; }
+.bar-label { font-size: var(--size-small); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-svg { display: block; width: 100%; height: auto; }
+.bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
+.bar-rect.tone-good { fill: var(--bar-good); }
+.bar-rect.tone-warn { fill: var(--bar-warn); }
+.bar-rect.tone-bad { fill: var(--bar-bad); }
+.bar-rect.tone-info { fill: var(--bar-info); }
+.bar-neg { stroke-dasharray: none; }
+.bar-gap { fill: var(--paper); }
+.bar-zero { stroke: var(--ink); stroke-width: 2; }
+.bar-base { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; }
+.bar-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Spark: one larger trend line with its low and high. */
+.b-spark { margin: 0 0 12px; }
+.spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.spark-label { font-size: var(--size-base); font-weight: 800; }
+.spark-big { width: 100%; height: auto; margin-top: 6px; }
+.spark-last { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.spark-range { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: var(--size-small); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .b-table { width: 100%; border-collapse: collapse; font-size: 18px; font-variant-numeric: tabular-nums; }
 .b-table th, .b-table td { border-bottom: var(--rule); padding: 10px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -304,3 +362,48 @@ a.src::after { content: "\203a"; font-size: 24px; }
   .tile-fact { line-height: 1.2; }
   .tile-detail, .tile-note { margin-top: 0; line-height: 1.2; }
 }
+
+/* Count-aware compaction (D53): the renderer adds tiles-n-<count> to the tile
+   list. Up to 8 tiles use the layout above; 9 and 10 tighten the strip, padding
+   and gaps at every viewport height so the page never scrolls (412 x 714 holds
+   10 tiles with two attention tiles). A one-line fact is clamped; the lead tile
+   (the day's headline, `tile-lead`) may take two lines. Attention tiles keep
+   their fill and marker; the 10-tile mode drops their detail line. */
+.tiles-n-9, .tiles-n-10 { gap: 3px; }
+.tiles-n-9 .tile, .tiles-n-10 .tile { min-height: 0; padding: 3px 14px 4px 24px; }
+.tiles-n-9 .tile::before, .tiles-n-10 .tile::before { width: 10px; }
+.tiles-n-9 .tile-title, .tiles-n-10 .tile-title { margin: -3px -14px 2px -14px; padding: 2px 14px; font-size: 19px; line-height: 1.2; }
+.tiles-n-9 .tile-fact, .tiles-n-10 .tile-fact { font-size: 17px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles-n-9 .tile-lead .tile-fact, .tiles-n-10 .tile-lead .tile-fact {
+  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700;
+}
+.tiles-n-9 .tile-detail, .tiles-n-9 .tile-note, .tiles-n-10 .tile-detail, .tiles-n-10 .tile-note { margin-top: 0; font-size: 16px; line-height: 1.2; }
+.tiles-n-9 .tile.tone-good, .tiles-n-9 .tile.tone-warn, .tiles-n-9 .tile.tone-bad,
+.tiles-n-10 .tile.tone-good, .tiles-n-10 .tile.tone-warn, .tiles-n-10 .tile.tone-bad { border-width: 2px; }
+.tiles-n-9 .tile-title, .tiles-n-10 .tile-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles-n-10 .tile-detail { display: none; }
+.tiles-n-9 .masthead, .tiles-n-10 .masthead { padding: 6px 0 4px; margin-bottom: 5px; }
+.tile-lead .tile-fact { font-weight: 700; }
+
+/* Compact quotes (4 or more rows, D53): name and value on one line, chips under
+   them, the sparkline at the right spanning both lines. About 58px a row. */
+.q-compact .q {
+  grid-template-columns: minmax(0, 1fr) auto 90px; column-gap: 8px;
+  grid-template-areas: "name value spark" "chg chg spark";
+  padding: 3px 12px 4px;
+}
+.q-compact .q-nospark { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name value" "chg chg"; }
+.q-compact .q-name { font-size: 17px; font-weight: 800; align-self: baseline; }
+.q-compact .q-value { font-size: 24px; line-height: 1.05; justify-self: end; align-self: baseline; }
+.q-compact .q-changes { margin-top: 0; }
+.q-compact .q-changes { column-gap: 10px; }
+.q-compact .q-spark { width: 90px; height: 40px; }
+/* A screen that carries a compact panel gives the prose and the source row less
+   air so a paragraph fits beside five rows. */
+.blocks:has(.q-compact) > .b-text { line-height: 1.3; margin-bottom: 4px; }
+.blocks:has(.q-compact) > .b-quotes { margin-bottom: 8px; }
+.page-screen:has(.q-compact) .nav { margin-top: 8px; }
+.blocks:has(.q-compact) .b-link .src { min-height: 40px; }
+.blocks:has(.q-compact) > .b-link { margin-bottom: 0; }
+.page-screen:has(.q-compact) .screen-title { font-size: 26px; padding: 8px 0 6px; }
+.page-screen:has(.q-compact) .screen-head + .blocks { padding-top: 0; }

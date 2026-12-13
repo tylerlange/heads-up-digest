@@ -1016,3 +1016,45 @@ Back | Home | Next with the next channel's name as the label.
 **Revisit if:** a second display needs a different density, or tone needs more
 than three fills.
 *2026-12-12*
+
+### D53. Edition data graphics: quotes, bars, spark, figure deltas
+A markets card made of text rows ("S&P 500 705.29 | +0.3% day | -7.2% month")
+read as messy on the device. Numbers are now drawn. Three block types join the
+card schema, and `figures` gain an optional `delta`.
+
+- `quotes`: `{items: [{name, value, changes?: [{label, text, dir}] (0 to 2),
+  spark?: [numbers] (2 to 60)}]}`, 1 to 8 items.
+- `bars`: `{title?, unit?, baseline?: number, items: [{label, value: number,
+  text?, tone?}]}`, 1 to 8 items; diverges around a drawn zero line when any
+  value is negative, negative bars are striped so direction survives greyscale.
+- `spark`: `{label, values: [numbers] (2 to 60), text?, dir?}`, one larger line
+  with its low and high.
+- `figures` item: optional `delta: {text, dir}`.
+
+`dir` is `up`, `down` or `flat` and is stated by the card's producer; the
+renderer never parses text to guess it. A direction is always an arrow glyph
+(up, down, a dash) plus text, colour is extra. Numbers must be finite JSON
+numbers (no NaN, infinity, strings or booleans, magnitude at most 1e12).
+
+**Rendering.** Inline SVG built in Python, fixed viewBox, numbers rounded to 2
+decimals by the renderer, card text only through the HTML escaper, never in a
+style or a class. `role="img"` and an `aria-label` from the label and the first
+and last values. No script, `foreignObject`, external resource or style from
+card data. Strokes are 2px or more; colours come from CSS classes and the
+existing accent and tone variables.
+
+**Not model-emit-able.** Like `ask`, these blocks are rejected in a model
+writer's reply (`NOT_MODEL_BLOCKS`): a model could invent a chart that looks
+authoritative. Charts come from deterministic writers (a `shell` or `file`
+writer, or an instance wrapper that adds them to an already validated card).
+A figures item's `delta` is refused in model output for the same reason.
+Prose written by a model should explain what the chart shows.
+**Home page density.** The renderer adds `tiles-n-<count>` to the tile list.
+Nine and ten tiles use a tighter strip, padding and gaps at every viewport
+height, one-line facts clamp, and the ten-tile mode hides attention detail
+lines, so ten tiles (two of them attention) fit 412 x 714 without scrolling.
+A channel may set `lead: true` (validated boolean): its tile gets `tile-lead`,
+a bold fact that may take two lines, for the day's headline.
+**Revisit if:** a block needs more than 60 points or 8 rows, or a model should be
+allowed to choose a chart type over data the engine computed.
+*2026-12-13*

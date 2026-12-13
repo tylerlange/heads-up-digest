@@ -4,7 +4,7 @@
                                            optional theme, site_dir, limits,
                                            and the answers keys (D48)
   <config home>/edition/channels/<id>.yaml id, title, writer, optional
-                                           max_screens (1..6), accent
+                                           max_screens (1..6), accent, lead
 
 R9 in spirit: a broken channel file is reported against that file and the
 other channels still load. Unknown keys are errors, not ignored, so a typo
@@ -137,6 +137,7 @@ class Channel:
     writer: dict
     max_screens: int = DEFAULT_MAX_SCREENS
     accent: str = "blue"
+    lead: bool = False  # D53: the tile carries the day's headline (two lines)
 
 
 @dataclass(frozen=True)
@@ -233,7 +234,7 @@ def _answers_keys(d, path) -> dict:
 def load_channel(path, position=0) -> Channel:
     path = Path(path)
     d = _yaml(path)
-    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent"})
+    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent", "lead"})
     cid = d["id"]
     if not isinstance(cid, str) or not ID_RE.fullmatch(cid):
         raise EditionConfigError(path, f"id must match {ID_RE.pattern}")
@@ -258,7 +259,10 @@ def load_channel(path, position=0) -> Channel:
     if accent not in ACCENTS:
         raise EditionConfigError(
             path, f"accent must be one of {', '.join(ACCENTS)} (got {accent!r})")
-    return Channel(cid, _text(d, "title", path), dict(w), n, accent)
+    lead = d.get("lead", False)
+    if not isinstance(lead, bool):
+        raise EditionConfigError(path, "lead must be true or false")
+    return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead)
 
 
 def load(edition_dir=None):

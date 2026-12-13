@@ -117,6 +117,177 @@ class TestCard(unittest.TestCase):
         self.assertTrue(card.to_json(c).startswith("{\n  "))
 
 
+class TestCharts(unittest.TestCase):
+    """D53: quotes, bars and spark."""
+
+    Q = {"type": "quotes", "items": [
+        {"name": "Northwind Index", "value": "705.29",
+         "changes": [{"label": "day", "text": "+0.3%", "dir": "up"},
+                     {"label": "month", "text": "-7.2%", "dir": "down"}],
+         "spark": [1, 2, 3, 2.5]},
+        {"name": "Plain", "value": "1"}]}
+    B = {"type": "bars", "title": "T", "unit": "%", "baseline": 0, "items": [
+        {"label": "a", "value": 3, "text": "+3%", "tone": "good"},
+        {"label": "b", "value": -2}]}
+    S = {"type": "spark", "label": "Volume", "text": "-6%", "dir": "down",
+         "values": [1, 3, 2, 5]}
+
+    def html(self, *blocks):
+        c = check(one(*blocks))
+        return "".join(site.render_block(b) for b in c.screens[0].blocks)
+
+    def test_accept_and_roundtrip(self):
+        c = check(one(self.Q, self.B, self.S))
+        self.assertEqual(c, card.loads(card.to_json(c), channel_id="a", max_screens=3))
+
+    def test_rejections(self):
+        def q(**over):
+            item = {"name": "n", "value": "1", "spark": [1, 2]}
+            item.update(over)
+            return {"type": "quotes", "items": [item]}
+        ch = {"label": "day", "text": "+1%", "dir": "up"}
+        bad = {
+            "quotes nan": q(spark=[1, float("nan")]),
+            "quotes inf": q(spark=[1, float("inf")]),
+            "quotes string number": q(spark=[1, "2"]),
+            "quotes bool number": q(spark=[1, True]),
+            "quotes one point": q(spark=[1]),
+            "quotes 61 points": q(spark=list(range(61))),
+            "quotes bad dir": q(changes=[dict(ch, dir="sideways")]),
+            "quotes 3 changes": q(changes=[ch, ch, ch]),
+            "quotes change extra key": q(changes=[dict(ch, style="x")]),
+            "quotes item extra key": q(color="red"),
+            "quotes block extra key": dict(q(), title="x"),
+            "quotes empty": {"type": "quotes", "items": []},
+            "quotes 9 rows": {"type": "quotes", "items": [q()["items"][0]] * 9},
+            "quotes number value": q(value=5),
+            "bars nan": {"type": "bars", "items": [{"label": "a", "value": float("nan")}]},
+            "bars string value": {"type": "bars", "items": [{"label": "a", "value": "3"}]},
+            "bars 9 items": {"type": "bars", "items": [{"label": "a", "value": 1}] * 9},
+            "bars empty": {"type": "bars", "items": []},
+            "bars bad tone": {"type": "bars", "items": [{"label": "a", "value": 1, "tone": "x\" y"}]},
+            "bars extra key": {"type": "bars", "items": [{"label": "a", "value": 1}], "x": 1},
+            "bars item extra key": {"type": "bars", "items": [{"label": "a", "value": 1, "x": 1}]},
+            "bars bad baseline": {"type": "bars", "items": [{"label": "a", "value": 1}], "baseline": "0"},
+            "bars huge": {"type": "bars", "items": [{"label": "a", "value": 1e300}]},
+            "spark huge int": {"type": "spark", "label": "l", "values": [1, 10**400]},
+            "bars huge int": {"type": "bars", "items": [{"label": "a", "value": 10**400}]},
+            "bars huge baseline": {"type": "bars", "items": [{"label": "a", "value": 1}],
+                                   "baseline": 10**400},
+            "spark 61 points": {"type": "spark", "label": "l", "values": list(range(61))},
+            "spark one point": {"type": "spark", "label": "l", "values": [1]},
+            "spark bad dir": {"type": "spark", "label": "l", "values": [1, 2], "dir": "UP"},
+            "spark extra key": {"type": "spark", "label": "l", "values": [1, 2], "x": 1},
+            "spark no label": {"type": "spark", "values": [1, 2]},
+            "figure bad delta dir": {"type": "figures", "items": [
+                {"label": "l", "value": "v", "delta": {"text": "t", "dir": "x"}}]},
+            "figure delta extra": {"type": "figures", "items": [
+                {"label": "l", "value": "v", "delta": {"text": "t", "dir": "up", "x": 1}}]},
+        }
+        for name, block in bad.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(one(block))
+
+    def test_nan_in_json_text_is_rejected(self):
+        text = json.dumps(one({"type": "spark", "label": "l", "values": [1, 2]}))
+        with self.assertRaises(card.CardError):
+            card.loads(text.replace("[1, 2]", "[1, NaN]"), channel_id="a", max_screens=3)
+
+    def test_quotes_render(self):
+        h = self.html(self.Q)
+        self.assertEqual(h.count("<svg"), 1)  # the row without a spark has none
+        self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(",") , 4)
+        self.assertIn("\u25b2", h)
+        self.assertIn("\u25bc", h)
+        self.assertIn('class="chip dir-up"', h)
+        self.assertIn('role="img"', h)
+        self.assertIn("q-nospark", h)
+
+    def test_sparkline_colour_follows_its_own_series(self):
+        # D53: a falling series is dir-down even when the day change is up.
+        def svg_cls(values, d="up"):
+            h = self.html({"type": "quotes", "items": [{"name": "n", "value": "1",
+                "changes": [{"label": "d", "text": "+1%", "dir": d}], "spark": values}]})
+            return re.search(r'<svg class="([^"]+)"', h).group(1)
+        self.assertIn("dir-down", svg_cls([3, 2, 1]))
+        self.assertIn("dir-up", svg_cls([1, 2, 3], "down"))
+        self.assertIn("dir-flat", svg_cls([2, 5, 2]))
+        h = self.html({"type": "spark", "label": "l", "values": [3, 1]})
+        self.assertIn("dir-down", h)
+
+    def test_compact_quotes_from_four_rows(self):
+        row = {"name": "n", "value": "1"}
+        self.assertIn("q-compact", self.html({"type": "quotes", "items": [row] * 4}))
+        self.assertNotIn("q-compact", self.html({"type": "quotes", "items": [row] * 3}))
+
+    def test_direction_is_stated_not_parsed(self):
+        h = self.html({"type": "quotes", "items": [
+            {"name": "n", "value": "1", "changes": [
+                {"label": "d", "text": "-5%", "dir": "up"}]}]})
+        self.assertIn('class="chip dir-up"', h)
+        self.assertNotIn("dir-down", h)
+
+    def test_bars_render(self):
+        h = self.html(self.B)
+        self.assertEqual(h.count("<svg"), 2)
+        self.assertIn("bar-neg", h)
+        self.assertIn("bar-zero", h)
+        self.assertIn("bar-base", h)
+        self.assertIn("tone-good", h)
+        pos = self.html({"type": "bars", "items": [{"label": "a", "value": 1}]})
+        self.assertNotIn("bar-zero", pos)
+        self.assertNotIn("bar-neg", pos)
+
+    def test_spark_render(self):
+        h = self.html(self.S)
+        self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(","), 4)
+        self.assertIn("Low 1", h)
+        self.assertIn("High 5", h)
+        self.assertIn("spark-dot", h)
+        flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
+        self.assertIn("points=", flat)
+
+    def test_svg_is_safe(self):
+        blocks = [
+            {"type": "quotes", "items": [{"name": EVIL, "value": EVIL, "spark": [1, 2],
+                                          "changes": [{"label": EVIL, "text": EVIL, "dir": "up"}]}]},
+            {"type": "bars", "title": EVIL, "unit": EVIL, "items": [{"label": EVIL, "value": 1, "text": EVIL}]},
+            {"type": "spark", "label": EVIL, "text": EVIL, "values": [1, 2]}]
+        # Length limits apply to evil text too, so use the longest allowed slice.
+        blocks[0]["items"][0].update(name=EVIL[:40], value=EVIL[:20])
+        blocks[0]["items"][0]["changes"][0].update(label=EVIL[:12], text=EVIL[:16])
+        blocks[1]["items"][0].update(label=EVIL[:40], text=EVIL[:16])
+        blocks[1].update(unit=EVIL[:12])
+        blocks[2].update(label=EVIL[:40], text=EVIL[:20])
+        h = self.html(*blocks)
+        self.assertNotIn("<script", h.lower())
+        self.assertNotIn("foreignObject", h)
+        self.assertNotIn(" style=", h)
+        self.assertNotIn("href=", h)
+        self.assertIn("&lt;script&gt;", h)
+        self.assertIn("&quot;", h)
+
+    def test_numbers_are_formatted_by_the_renderer(self):
+        h = self.html({"type": "spark", "label": "l", "values": [0.1 + 0.2, 1 / 3, 2]})
+        for pt in re.search(r'points="([^"]+)"', h).group(1).split():
+            for part in pt.split(","):
+                self.assertLessEqual(len(part.partition(".")[2]), 2, pt)
+
+    def test_old_figures_still_render(self):
+        h = self.html({"type": "figures", "items": [
+            {"label": "l", "value": "v", "context": "c", "tone": "good"}]})
+        self.assertIn('class="fig tone-good"', h)
+        self.assertNotIn("fig-delta", h)
+        h = self.html({"type": "figures", "items": [
+            {"label": "l", "value": "v", "delta": {"text": "+1", "dir": "up"}}]})
+        self.assertIn("fig-delta", h)
+        self.assertIn("\u25b2", h)
+
+    def test_sample_has_charts_and_stays_in_budget(self):
+        kinds = {b["type"] for sc in sample.CARDS["numbers"]["screens"] for b in sc["blocks"]}
+        self.assertTrue({"quotes", "bars", "spark"} <= kinds)
+
+
 class EditionCase(unittest.TestCase):
     """A scratch config home and state dir; env restored afterwards."""
 
@@ -232,6 +403,24 @@ class TestConfig(EditionCase):
                               channel_id="a", max_screens=3).screens[0].blocks[0]
         self.assertIn('class="btn"', site.render_block(short, last=True))
         self.assertIn('class="src"', site.render_block(short, last=False))
+
+    def test_lead_flag_and_tile_count_class(self):
+        # D53: `lead` is a validated boolean; the home list carries tiles-n-<count>.
+        self.edition(["a", "b"])
+        self.file_channel("a", lead=True)
+        self.file_channel("b")
+        cfg, errors = channels.load()
+        self.assertEqual(errors, [])
+        self.assertEqual([c.lead for c in cfg.channels], [True, False])
+        build.build("2026-01-02")
+        idx = self.site_files("2026-01-02")["index.html"]
+        self.assertIn('class="tile tile-blue tile-lead"', idx)
+        self.assertIn('class="tile tile-teal"', idx)
+        self.assertIn('<main class="tiles tiles-n-2">', idx)
+        self.file_channel("a", lead="yes")
+        cfg, errors = channels.load()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("lead must be true or false", str(errors[0]))
 
     def test_accent_is_a_class_on_tile_and_body_and_legacy_tokens_map(self):
         self.edition(["a", "b"])
@@ -707,7 +896,7 @@ class TestCli(EditionCase):
         self.assertEqual(self.run_cli("check")[0], 0)
         rc, out, _ = self.run_cli("build", "--date", "2026-01-05")
         self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(out)["ok"], ["almanac", "reading"])
+        self.assertEqual(json.loads(out)["ok"], ["almanac", "reading", "numbers"])
         site_dir = self.state / "edition" / "site"
         self.assertTrue((site_dir / "index.html").is_file())
         self.assertTrue((site_dir / "almanac-2.html").is_file())

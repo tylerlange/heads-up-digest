@@ -9,6 +9,7 @@ title: Sample Edition
 channels:
   - almanac
   - reading
+  - numbers
 # theme: path/to/theme-dir        # default: the built-in theme
 # site_dir: path/to/site          # default: <state dir>/edition/site
 # limits: {max_blocks_per_screen: 12, max_chars_per_screen: 1400}
@@ -40,6 +41,16 @@ writer:
   path: cards/reading.json
 """,
 }
+
+CHANNELS["numbers"] = """\
+id: numbers
+title: Numbers
+accent: purple
+max_screens: 2
+writer:
+  type: file
+  path: cards/numbers.json
+"""
 
 # D49: a model channel, written by `edition init` but deliberately NOT listed in
 # EDITION_YAML, so building the sample never calls a model. List it under
@@ -105,6 +116,52 @@ CARDS = {
                              {"id": "drop", "label": "Drop"}]}]},
         ],
     },
+}
+
+
+CARDS["numbers"] = {
+    "channel": "numbers",
+    "generated_at": "2026-01-01T06:00:00+00:00",
+    "tile": {"fact": "Northwind 100 +0.4%, Harbor Bond 10y 3.82%"},
+    "screens": [
+        {"title": "Northwind slips again as crude and bonds slide", "blocks": [
+            {"type": "quotes", "items": [
+                {"name": "Northwind 100", "value": "4,120.55",
+                 "changes": [{"label": "day", "text": "+0.4%", "dir": "up"},
+                             {"label": "month", "text": "-2.1%", "dir": "down"}],
+                 "spark": [4210, 4195, 4188, 4170, 4182, 4150, 4131, 4140, 4120.55]},
+                {"name": "Harbor Bond 10y", "value": "3.82%",
+                 "changes": [{"label": "day", "text": "+2 bp", "dir": "up"},
+                             {"label": "month", "text": "-10 bp", "dir": "down"}],
+                 "spark": [3.92, 3.9, 3.88, 3.9, 3.85, 3.83, 3.84, 3.82]},
+                {"name": "Lantern Gold", "value": "1,984",
+                 "changes": [{"label": "day", "text": "0.0%", "dir": "flat"},
+                             {"label": "month", "text": "+3.4%", "dir": "up"}],
+                 "spark": [1920, 1930, 1948, 1960, 1975, 1980, 1984, 1984]},
+                {"name": "Tidewater Crude", "value": "71.40",
+                 "changes": [{"label": "day", "text": "-1.2%", "dir": "down"},
+                             {"label": "month", "text": "-6.8%", "dir": "down"}],
+                 "spark": [76.6, 75.9, 74.2, 74.8, 73.1, 72.6, 72.2, 71.4]},
+                {"name": "Fernlight Coin", "value": "9,310",
+                 "changes": [{"label": "day", "text": "+2.9%", "dir": "up"},
+                             {"label": "month", "text": "+11%", "dir": "up"}],
+                 "spark": [8300, 8350, 8280, 8600, 8700, 8650, 9050, 9310]}]},
+            {"type": "text", "text": "The index gave back 0.4% on the day and is down 2.1% on the month, "
+             "while crude fell for a fourth session. Yields edged up but sit below where the "
+             "month began, so this reads as a pause, not a turn. Watch gold: flat today, up 3.4% on the month."},
+            {"type": "link", "text": "Source: Harbor Wire (invented)", "url": "https://example.com/wire"}]},
+        {"title": "Training week", "blocks": [
+            {"type": "figures", "items": [
+                {"label": "Sessions", "value": "4", "delta": {"text": "+1 vs usual", "dir": "up"}},
+                {"label": "Volume, kg", "value": "18.2k", "delta": {"text": "-6%", "dir": "down"}}]},
+            {"type": "bars", "title": "Change vs last week", "unit": "%", "baseline": 0, "items": [
+                {"label": "Squat", "value": 8, "text": "+8%", "tone": "good"},
+                {"label": "Bench", "value": 2.5, "text": "+2.5%"},
+                {"label": "Row", "value": -4, "text": "-4%", "tone": "warn"},
+                {"label": "Press", "value": -9.5, "text": "-9.5%", "tone": "bad"}]},
+            {"type": "spark", "label": "Weekly volume, 12 weeks", "text": "-6%", "dir": "down",
+             "values": [14, 15.2, 15.8, 17, 16.4, 18.1, 19.5, 18.8, 20.1, 19.4, 19.4, 18.2]}]},
+    ],
 }
 
 
