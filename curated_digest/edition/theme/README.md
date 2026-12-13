@@ -112,7 +112,33 @@ theme should keep them:
   row is one anchor, the whole row is the tap target (56px or more).
 - One slim header band (channel, page count), then one title. A first heading
   equal to the screen title is dropped by the renderer.
-- Body 20px, titles 26 to 30px, 22px side padding, nothing tappable in the far
-  right of the upper third (an overlay button sits there).
-- Pager at the foot, full width, 56px targets, one line, 24px clear below.
+- Dense reading text (D55): prose 18px at 1.35, one 25px title, 19px sub-headings,
+  a 36px band, 22px side padding (18px is the floor), nothing under 15px,
+  nothing tappable in the far right of the upper third (an overlay button sits there).
+- Pager at the foot, full width, 48px targets, one line, 24px clear below.
 - Pure black on white, no grey text, 1px rules.
+
+## Type scale variables (D55)
+
+The reading scale is a set of custom properties on `:root` in `theme.css`. An
+instance tunes density by changing these (in its own theme copy), not the rules
+that use them.
+
+| Variable | Default | Drives |
+|---|---|---|
+| `--size-prose` | `18px` | text blocks (`b-text`) |
+| `--leading-prose` | `1.35` | prose line height |
+| `--size-title` | `25px` | the screen `h1` |
+| `--leading-title` | `1.15` | title line height |
+| `--size-heading` | `19px` | sub-headings (`b-heading`) |
+| `--size-row` | `18px` | list rows and button text |
+| `--size-chip` | `15px` | Sources chips and label (the smallest text on a card) |
+| `--gap-block` | `11px` | space between blocks, and between paragraphs |
+| `--band-height` | `36px` | the header band |
+| `--pager-height` | `48px` | each pager button (row tap targets stay `--target`, 56px) |
+| `--chip-height` | `38px` | Sources chips |
+| `--size-base` | `20px` | home tiles only; prose no longer reads it |
+
+A card screen with a compact quotes panel tightens its prose to line height 1.3
+so two or three sentences fit under five rows. Keep every font size at 15px or
+more and the side padding at 18px or more.

@@ -1077,3 +1077,32 @@ one, 540 with none; a one-line h1 about 540 with one or two chips.
 **Revisit if:** a card needs a source per list row, or chips need to name more
 than the label.
 *2026-12-13*
+
+### D55. Edition theme: denser reading text
+On the real 6.13 inch colour reader the 20px prose at line height 1.45 with 16px
+block gaps, a 30px title, a 44px band and a 56px pager left screens a third
+empty and read as sparse ("feels like text could be more dense"). The default
+theme now sets prose 18px at 1.35, block and paragraph gap 11px, title 25px at
+1.15, sub-headings 19px, list rows 18px, a 36px band, a 48px pager button (52px
+with its border) and Sources chips 38px tall at 15px. All of it hangs on custom
+properties (`--size-prose`, `--leading-prose`, `--size-title`, `--size-heading`,
+`--gap-block`, `--band-height`, `--pager-height`, `--chip-height`, documented in
+the theme README) so an instance can retune it. Kept: pure black on white, 22px
+side padding (18px is the floor), the empty right-edge zone, a 24px clear bottom
+edge, 56px row targets, the home tiles (a screenshot diff shows no change), and a font
+floor of 15px instead of 16px (the chips only). The 5-row quotes panel keeps its
+compact tightening (prose at 1.3). Capacity at 412 x 714 with the real
+three-button pager, characters of prose on one screen, old to new: one-line h1
+627 to 891 with no sources, 553 to 776 with one chip, 553 to 770 with two; two-line
+h1 553 to 815, 485 to 733 and 479 to 728; with the 5-row quotes panel and one
+chip 252 to 354 (290 to 400 with none); two paragraphs and two chips under a
+two-line h1 432 to 708 in all. About 40 to 50 percent more prose per screen,
+same number of screens. Figures are line-quantised, so allow about one line
+(40 characters) either way.
+A Sources chip may now wrap inside itself (up to its row width) instead of staying on
+one line: a 54-character "Read: Author, Outlet, about 16 min" label made a page 49px wider
+than the screen under the nowrap chips of D54.
+**Revisit if:** the device photos show 18px prose is hard to read at arm's length
+(raise `--size-prose` to 19px, which costs about 10 percent of the gain), or a
+second reader with a different viewport is added.
+*2026-12-13*
