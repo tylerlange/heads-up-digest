@@ -1058,3 +1058,22 @@ a bold fact that may take two lines, for the day's headline.
 **Revisit if:** a block needs more than 60 points or 8 rows, or a model should be
 allowed to choose a chart type over data the engine computed.
 *2026-12-13*
+
+### D54. Edition: source links collect into one Sources strip
+A prose card that cited a source under each paragraph spent about 65px per
+source row, so a 714px screen with two sources held roughly 50 words. The
+renderer now collects every `link` block on a screen that is a source (any link
+except the closing short-label button, 12 characters or fewer and last) into one
+strip after the content: a bold "Sources" label and bordered chips that wrap,
+44px tall, in first-seen order, with a leading literal "Source: " (any case)
+removed from the label for display and links to the same url merged. With two or
+more sources the chips are numbered ("1 NPR") and the text block a link
+immediately follows gets a small bold "[1]" marker, so a reader can match a
+paragraph to its source; one source gets no numbers. The strip sits above a
+closing button. Hrefs are validated and labels escaped exactly as before; the
+card schema is unchanged. Capacity at 412 x 714 with the real pager, 20px prose:
+two-line h1 holds about 460 characters (about 75 words) with two chips, 470 with
+one, 540 with none; a one-line h1 about 540 with one or two chips.
+**Revisit if:** a card needs a source per list row, or chips need to name more
+than the label.
+*2026-12-13*

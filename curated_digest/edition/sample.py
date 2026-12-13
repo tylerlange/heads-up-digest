@@ -148,8 +148,9 @@ CARDS["numbers"] = {
                  "spark": [8300, 8350, 8280, 8600, 8700, 8650, 9050, 9310]}]},
             {"type": "text", "text": "The index gave back 0.4% on the day and is down 2.1% on the month, "
              "while crude fell for a fourth session. Yields edged up but sit below where the "
-             "month began, so this reads as a pause, not a turn. Watch gold: flat today, up 3.4% on the month."},
-            {"type": "link", "text": "Source: Harbor Wire (invented)", "url": "https://example.com/wire"}]},
+             "month began, so this reads as a pause, not a turn. Gold is the one to watch."},
+            {"type": "link", "text": "Source: Harbor Wire", "url": "https://example.com/wire"},
+            {"type": "link", "text": "Source: Fern Desk", "url": "https://example.com/desk"}]},
         {"title": "Training week", "blocks": [
             {"type": "figures", "items": [
                 {"label": "Sessions", "value": "4", "delta": {"text": "+1 vs usual", "dir": "up"}},
