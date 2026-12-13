@@ -228,23 +228,27 @@ def _ask(b, base, state, grid=False) -> str:
     both are escaped."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
+    answered = state[1] if state and state[0] == "answered" else None
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
         if live:
             href = _e(f"{base}/{token}/{a.id}")
             items.append(f'<li><a class="{cls}" href="{href}">{_e(a.label)}</a></li>')
+        elif answered is not None and a.label == answered:
+            answered = None   # the first match is the one that was chosen
+            items.append(f'<li><span class="{cls} ask-answer-chosen">{_e(a.label)}</span></li>')
         else:
             items.append(f'<li><span class="{cls} ask-answer-off">{_e(a.label)}</span></li>')
-    note = ""
+    # D56: the closed state is said in the question line, not in a line of its own.
+    status = ""
     if base and not live:
-        note = (f'<p class="ask-note">Answered: {_e(state[1])}</p>'
-                if state and state[0] == "answered"
-                else '<p class="ask-note">No longer open</p>')
-    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>'
+        status = (f' <span class="ask-status">Answered: {_e(state[1])}</span>'
+                  if state and state[0] == "answered"
+                  else ' <span class="ask-status">No longer open</span>')
+    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}{status}</p>'
             f'<ul class="ask-answers ask-n-{len(items)}{" ask-grid" if grid else ""}">'
-            f'{"".join(items)}</ul>'
-            f'{note}</section>')
+            f'{"".join(items)}</ul></section>')
 
 
 SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)
@@ -438,7 +442,7 @@ def _built(stamp) -> str:
     return f"Built {WEEKDAYS[t.weekday()][:3]} {t:%H:%M}"
 
 
-FRESH_MAX_CHARS = 38   # a warn line longer than this names no cards (one line at 412px)
+FRESH_MAX_CHARS = 40   # a warn line longer than this names no card (one line at 412px)
 
 
 def _not_ok(e) -> bool:
@@ -449,17 +453,22 @@ def _not_ok(e) -> bool:
 
 def freshness(manifest):
     """D56: (text, ok) for the home page's one-line trust header. All OK reads
-    "Built Sat 05:16 · 9 of 9 cards OK". Otherwise "8 of 9 cards OK · Fitness
-    failed": the failed cards are named while the line stays short, else
-    counted ("6 of 9 cards OK · 3 failed")."""
+    "Built Sat 05:16 · 9 of 9 cards OK". With a failure the build time stays and
+    the count is dropped: "Fitness failed · built Sat 05:16", or "2 cards failed
+    · built Sat 05:16" for two or more (a single name that would not fit one
+    line is counted too: "1 card failed")."""
     chans = manifest["channels"]
     bad = [e for e in chans if _not_ok(e)]
-    count = f"{len(chans) - len(bad)} of {len(chans)} cards OK"
+    built = _built(manifest.get("built_at"))
     if not bad:
-        built = _built(manifest.get("built_at"))
+        count = f"{len(chans)} of {len(chans)} cards OK"
         return (f"{built} \u00b7 {count}" if built else count), True
-    named = f"{count} \u00b7 {', '.join(str(e.get('title', e.get('id'))) for e in bad)} failed"
-    return (named if len(named) <= FRESH_MAX_CHARS else f"{count} \u00b7 {len(bad)} failed"), False
+    tail = f" \u00b7 {built[:1].lower()}{built[1:]}" if built else ""
+    if len(bad) == 1:
+        named = f"{bad[0].get('title', bad[0].get('id'))} failed"
+        if len(named + tail) + 2 <= FRESH_MAX_CHARS:    # +2 for the "! " marker
+            return named + tail, False
+    return f"{len(bad)} card{'s' if len(bad) > 1 else ''} failed{tail}", False
 
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July",
@@ -574,7 +583,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         status = (f'<p class="status">{len(broken)} of {len(chans)} '
                   "channels not up to date</p>")
     fresh, fresh_ok = freshness(manifest)
-    fresh_html = (f'<p class="freshness{"" if fresh_ok else " tone-warn"}">'
+    fresh_html = (f'<p class="freshness{"" if fresh_ok else " freshness-warn"}">'
                   f"{_e(fresh)}</p>")
     files["index.html"] = _fill(
         skel["home.html"], "home.html", title=title, date=day,

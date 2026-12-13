@@ -1121,24 +1121,33 @@ half-failed build (the old "N channels not up to date" box was hidden behind a
 tile list, and the "Built HH:MM" line was `display: none`), and the reader had no
 cheap way to say which channel wasted his time.
 
-**Freshness line (home).** One line under the masthead, `Built Sat 05:16 · 9 of
-9 cards OK` (fixed English day name from `built_at`, never the host locale). It
-replaces the status box. A card is not OK when its manifest status is `stale` or
-`unavailable` (D47: the writer or the card failed) or its entry carries
-`placeholder: true`. The build already recorded status and `built_at`, so the only
-addition is that flag, set from a new channel key `placeholder`: a writer may store
-a stand-in (an instance writes the front page last, so its channel holds a stand-in
-until a second pass replaces it), and that step deletes the flag. Without it a
-stand-in card counted as OK. With a failure the line reads `8 of 9 cards OK ·
-Fitness failed` in the warn attention style (D52: fill, thick border, `!`), so it
-survives greyscale. It drops the build stamp in that state to keep to one line at
-412px (the spec's wording; the stamp is still on the OK line). Failed cards are
-named while the whole line is 38 characters or fewer, otherwise counted. The size
-is `--size-small`, inside the D55 scale.
+**Freshness line (home).** The edition title is gone from the home page (it stays
+the `<title>`); the masthead is the long date, then one freshness line at 18px,
+weight 400, black. All OK reads `Built Sat 05:16 · 9 of 9 cards OK` (fixed
+English day name from `built_at`, never the host locale). One row with the date
+was not possible: both together need about 480px of a 368px column. A card is not OK
+when its manifest status is `stale` or `unavailable` (D47: the writer or the card
+failed) or its entry carries `placeholder: true`. The build already recorded
+status and `built_at`, so the only addition is that flag, set from a new channel
+key `placeholder`: a writer may store a stand-in (an instance writes the front
+page last, so its channel holds a stand-in until a second pass replaces it), and
+that step deletes the flag. Without it a stand-in counted as OK.
+With a failure the line always keeps the build time and drops the count:
+`! Fitness failed · built Sat 05:16`, or `! 2 cards failed · built Sat 05:16`
+for two or more (a single name that would not fit one line is counted too). Its
+style is the failed tile's, not the amber attention fill: white, a 2px dashed
+black border and a `!`. Amber means "this needs you" (D52) and a failed build is not
+that. It survives greyscale because it is a dashed box with a marker.
+Capacity: the default theme holds 11 tiles at 412 x 714 with a two-line lead and
+three attention tiles (a test renders that fixture in Chrome, skipped when none is
+installed). `tiles-n-9` to `tiles-n-12` share one compact layout (4px gaps, 18px
+facts, 19px titles, attention tiles lose their detail line from 10 on). That
+compact gap rule now wins at every height; before, `.page-home .tiles` outranked
+it and it only took effect on viewports under 761px.
 
 **End-page feedback.** With `end: {feedback: true}` the end page carries one ask,
 "Anything not worth reading today?", one answer per channel in edition order plus
-"All good", as a 2-column grid of 48px targets (the last answer spans the row). It
+"All good", as a 2-column grid of 56px targets (the e-ink rubric; the last answer, "All good", spans the row with 16px above it and no check mark, which would read as already chosen). It
 reuses D48 whole: a token minted at build, a one-use link, the confirm page, the
 append-only log, the operator's handler.
 - **Keying.** The ask is not on any card (a card allows at most four answers and
@@ -1163,6 +1172,11 @@ append-only log, the operator's handler.
   valid answer id (D43 grammar, 16 characters, not `all-good`); a bad id is a config
   error against that channel file, not a missing button. Labels are channel titles
   cut to 16 characters.
+- **Closed state.** "Answered: <label>" and "No longer open" are said in the
+  question line at 18px (all asks, Desk included), not on a line of their own. The
+  answer that was given is the one filled black button (white text); every other
+  closed answer is a dashed outline, so a closed ask cannot be mistaken for an open
+  one. Desk's answers were already 56px, so they did not change.
 
 New theme placeholders (`$freshness`, `$feedback`, `$end_class`) are additive: a
 custom theme that ignores them still renders. `$built` now carries the day name.

@@ -276,6 +276,7 @@ class TestMintAndRender(AnswersCase):
         self.assertNotRegex(page, r"[0-9a-f]{32}")
         self.assertIn("Move the meeting to Friday?", page)
         self.assertIn("No longer open", page)
+        self.assertRegex(page, r'class="ask-text">[^<]*<span class="ask-status">No longer open</span>')
         self.assertEqual(self.db().execute(
             "SELECT COUNT(*) FROM answer_tokens WHERE date='2026-01-06'").fetchone()[0], 0)
 
@@ -334,7 +335,7 @@ class TestEndFeedback(AnswersCase):
         self.assertIn("ask-grid", page)
         self.assertNotIn("<script", page)
         css = (self.state / "edition/site/theme.css").read_text()
-        self.assertRegex(css, r"\.ask-grid \.ask-answer \{ min-height: 48px")
+        self.assertRegex(css, r"\.ask-grid \.ask-answer \{ min-height: var\(--target\)")
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
 
     def test_token_row_is_keyed_by_date_pseudo_channel_and_ask(self):
@@ -435,6 +436,12 @@ class TestEndFeedback(AnswersCase):
         self.run_cli("render", "--date", DAY)
         end = self.page("end.html")
         self.assertIn("Answered: B", end)
+        # The closed state sits in the question line, and the chosen answer is
+        # the one filled button (D56).
+        self.assertRegex(end, r'class="ask-text">[^<]*<span class="ask-status">Answered: B</span>')
+        self.assertEqual(end.count("ask-answer-chosen"), 1)
+        self.assertRegex(end, r'<span class="ask-answer ask-answer-chosen">B</span>')
+        self.assertNotIn("ask-note", end)
         self.assertNotRegex(end, r"[0-9a-f]{32}")
         self.build()                                         # a rebuild does not reopen it
         self.assertIn("Answered: B", self.page("end.html"))

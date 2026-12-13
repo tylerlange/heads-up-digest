@@ -898,14 +898,14 @@ class TestSite(EditionCase):
         build.build("2026-01-01", now=datetime(2026, 1, 1, 5, 30))
         path.write_text("{broken")
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
-        self.assertEqual(self.fresh(), ("freshness tone-warn", "1 of 2 cards OK \u00b7 A failed"))
+        self.assertEqual(self.fresh(), ("freshness freshness-warn", "A failed \u00b7 built Fri 05:30"))
 
     def test_freshness_counts_an_unavailable_card(self):
         self.edition(["a", "b"])
         self.file_channel("a", good("a"))
         self.channel("b", {"type": "file", "path": "missing.json"})
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
-        self.assertEqual(self.fresh(), ("freshness tone-warn", "1 of 2 cards OK \u00b7 B failed"))
+        self.assertEqual(self.fresh(), ("freshness freshness-warn", "B failed \u00b7 built Fri 05:30"))
 
     def test_freshness_counts_a_placeholder_until_it_is_cleared(self):
         """D56: a channel flagged `placeholder` is not OK until a later step
@@ -914,7 +914,7 @@ class TestSite(EditionCase):
         self.file_channel("a")
         self.file_channel("b", placeholder=True)
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
-        self.assertEqual(self.fresh()[1], "1 of 2 cards OK \u00b7 B failed")
+        self.assertEqual(self.fresh()[1], "B failed \u00b7 built Fri 05:30")
         mf = self.state / "edition/editions/2026-01-02/edition.json"
         m = json.loads(mf.read_text())
         self.assertTrue(m["channels"][1]["placeholder"])
@@ -934,16 +934,21 @@ class TestSite(EditionCase):
                      for i, t in enumerate(["Briefing", "Desk", "House & gear", "Long reads",
                                             "Markets", "Fitness"])]
             return {"channels": chans, "built_at": built}
+        # One failure is named, two or more are counted; the build time always stays.
+        self.assertEqual(site.freshness(m("Desk")), ("Desk failed \u00b7 built Sat 05:16", False))
         self.assertEqual(site.freshness(m("Desk", "Fitness")),
-                         ("4 of 6 cards OK \u00b7 Desk, Fitness failed", False))
-        long_line, ok = site.freshness(m("House & gear", "Long reads", "Markets"))
-        self.assertEqual(long_line, "3 of 6 cards OK \u00b7 3 failed")
-        self.assertFalse(ok)
-        for bad in (["Briefing"], ["House & gear", "Long reads"], ["Desk", "Fitness"],
-                    ["Briefing", "Desk", "House & gear", "Long reads", "Markets", "Fitness"]):
-            self.assertLessEqual(len(site.freshness(m(*bad))[0]), site.FRESH_MAX_CHARS)
+                         ("2 cards failed \u00b7 built Sat 05:16", False))
+        self.assertEqual(site.freshness(m("House & gear", "Long reads", "Markets"))[0],
+                         "3 cards failed \u00b7 built Sat 05:16")
+        # A name too long for one line is counted instead.
+        long = m("Desk")
+        long["channels"][1]["title"] = "A very long channel title"
+        self.assertEqual(site.freshness(long)[0], "1 card failed \u00b7 built Sat 05:16")
+        for bad in (["Briefing"], ["House & gear"], ["Desk", "Fitness"]):
+            self.assertLessEqual(len("! " + site.freshness(m(*bad))[0]), site.FRESH_MAX_CHARS)
         # No build stamp: just the count. Day names are fixed English.
         self.assertEqual(site.freshness(m(built=None)), ("6 of 6 cards OK", True))
+        self.assertEqual(site.freshness(m("Desk", built=None)), ("Desk failed", False))
         self.assertEqual(site.freshness(m())[0], "Built Sat 05:16 \u00b7 6 of 6 cards OK")
         evil = {"channels": [{"id": "x", "title": "<b>&", "status": "stale"}]}
         self.assertNotIn("<b>", self.page_home(evil))
@@ -963,7 +968,7 @@ class TestSite(EditionCase):
 
     def test_freshness_replaces_the_old_status_box_on_the_default_home(self):
         idx = self.page_home({"channels": [{"id": "a", "title": "A", "status": "stale"}]})
-        self.assertIn("0 of 1 cards OK \u00b7 A failed", idx)
+        self.assertIn("A failed \u00b7 built Thu 06:00", idx)
         self.assertNotIn("not up to date", idx)
 
     def test_home_shows_long_date_and_keeps_iso_datetime(self):
@@ -1047,6 +1052,119 @@ class TestSite(EditionCase):
         for name in ("--size-prose", "--leading-prose", "--size-title", "--size-heading", "--gap-block",
                      "--pager-height", "--band-height", "--chip-height", "--size-chip", "--leading-title"):
             self.assertIn(f"var({name})", css, name)  # used, not just declared
+
+
+def _chrome():
+    import shutil
+    for c in (os.environ.get("CHROME"), "/opt/google/chrome/chrome",
+              shutil.which("google-chrome"), shutil.which("chromium")):
+        if c and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def _content_bottom(png: bytes) -> int:
+    """The last pixel row that is not near-white in a PNG screenshot (8-bit,
+    non-interlaced, as Chrome writes it). Stdlib only."""
+    import struct
+    import zlib
+    pos, idat, ihdr = 8, b"", None
+    while pos < len(png):
+        n, kind = struct.unpack(">I4s", png[pos:pos + 8])
+        body = png[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    w, h, depth, ctype, _, _, interlace = ihdr
+    assert depth == 8 and interlace == 0 and ctype in (2, 6), ihdr
+    bpp = 3 if ctype == 2 else 4
+    raw, stride, prev, last = zlib.decompress(idat), w * bpp, bytearray(w * bpp), 0
+    for y in range(h):
+        f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b, c = prev[i], (prev[i - bpp] if i >= bpp else 0)
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        if any(line[x * bpp] < 245 for x in range(0, w, 2)):
+            last = y
+        prev = line
+    return last
+
+
+class TestHomeFit(EditionCase):
+    """D56: 11 tiles (three attention tiles, a two-line lead) fit 412 x 714
+    without scrolling, and the end page with ten answers does too."""
+    NAMES = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
+             "House and gear", "Radar", "Night", "Long reads"]
+
+    def build_eleven(self):
+        ids = [n.lower().replace(" and ", "-").replace(" ", "-") for n in self.NAMES]
+        self.edition(ids, answers_url="/m/a", end={"feedback": True})
+        for cid, name in zip(ids, self.NAMES):
+            tile = {"fact": f"{name} fact line goes here", }
+            if name in ("Briefing", "Desk", "Fitness"):
+                tile = {"fact": "Astra brings 3x usage; Belgian PM resigns over budget"
+                        if name == "Briefing" else f"{name} needs a look today",
+                        "detail": "2 need you", "tone": "warn"}
+            self.file_channel(cid, good(cid, tile=tile), title=name,
+                              **({"lead": True} if name == "Briefing" else {}))
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        return site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME,
+                           answers_base="/m/a", end_feedback=True,
+                           token_for=lambda day, cid, ask: ("open", "a" * 32))
+
+    def test_eleven_tiles_get_the_dense_layout(self):
+        files = self.build_eleven()
+        self.assertIn('class="tiles tiles-n-11"', files["index.html"])
+        css = files["theme.css"]
+        for sel in (".tiles-n-11 .tile-title", ".tiles-n-11 .tile-fact", ".tiles-n-11 .tile-detail"):
+            self.assertIn(sel, css)
+        self.assertIn(".page-home .tiles-n-11, .page-home .tiles-n-12 { gap: 4px; }", css)
+        self.assertIn("font-size: 18px; line-height: 1.15; white-space: nowrap", css)
+
+    def test_freshness_style_rules(self):
+        css = self.build_eleven()["theme.css"]
+        rule = re.search(r"\.freshness \{([^}]*)\}", css).group(1)
+        self.assertIn("font-size: var(--size-row)", rule)      # 18px
+        self.assertIn("font-weight: 400", rule)
+        warn = re.search(r"\.freshness-warn \{([^}]*)\}", css).group(1)
+        self.assertIn("2px dashed var(--ink)", warn)
+        self.assertNotIn("background", warn)                    # white, not the amber needs-you fill
+        self.assertNotIn("masthead-title", self.build_eleven()["index.html"])
+
+    def shot(self, name, html):
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        d = Path(self.tmp.name) / "fit"
+        d.mkdir(exist_ok=True)
+        for n, text in self.build_eleven().items():
+            (d / n).write_text(text)
+        png = d / f"{name}.png"
+        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+                        "--window-size=412,714", f"--screenshot={png}",
+                        (d / html).as_uri()], capture_output=True, timeout=60)
+        return _content_bottom(png.read_bytes())
+
+    def test_home_with_eleven_tiles_fits_without_scrolling(self):
+        # 714 less the 24px clear space at the foot.
+        self.assertLessEqual(self.shot("home11", "index.html"), 714 - 24)
+
+    def test_end_page_with_ten_answers_fits(self):
+        self.assertIn("ask-grid", self.build_eleven()["end.html"])
+        self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
 
 
 class TestPublish(unittest.TestCase):
