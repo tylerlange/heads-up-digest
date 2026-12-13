@@ -911,6 +911,7 @@ class TestSite(EditionCase):
 
     def test_theme_css_device_rules(self):
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        # D55: nothing under 16px, in any rule or variable.
         for px in re.findall(r"font-size:\s*(\d+)px", css):
             self.assertGreaterEqual(int(px), 16)
         for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
@@ -922,6 +923,44 @@ class TestSite(EditionCase):
         self.assertIn("--ink: #000;", css)
         for grey in re.findall(r"color:\s*#([0-9a-fA-F]{3,6})", css):
             self.assertIn(grey.lower(), ("000", "000000"))
+
+    def test_a_long_source_label_wraps_inside_its_chip(self):
+        # A "Read: Author, Outlet, about 16 min" label overflowed the screen by 49px when
+        # chips were nowrap (D55): the chip must wrap and never exceed its row.
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        chip = re.search(r"^\.src-chip \{(.*?)\}", css, flags=re.S | re.M).group(1)
+        self.assertNotIn("nowrap", chip)
+        self.assertIn("max-width: 100%", chip)
+
+    def test_a_long_first_chip_stays_on_the_label_line(self):
+        # The label never shrinks; the first chip may (its text wraps), so it is not
+        # pushed below the label. Layout itself is checked in Chrome by the instance.
+        label = "Read: A. Very Long Author Name, The Quarterly Review of Things, about 16 min"
+        h = site.render_sources([card.Link(label, "https://h.example/a")])
+        self.assertTrue(h.startswith('<div class="b-sources"><span class="src-label">Sources</span><a class="src-chip"'))
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        self.assertRegex(css, r"\.src-label \{[^}]*flex:\s*none")
+        self.assertRegex(css, r"\.src-label \+ \.src-chip \{[^}]*max-width:\s*calc\(100% - \d+px\)")
+        self.assertRegex(css, r"\.b-sources \{[^}]*gap:\s*8px 8px")
+
+    def test_theme_css_dense_type_scale(self):
+        # D55: dense reading text driven by custom properties an instance can tune.
+        css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
+        var = lambda n: re.search(rf"{re.escape(n)}:\s*([\d.]+)(px)?;", css).group(1)
+        self.assertTrue(17 <= float(var("--size-prose")) <= 18)
+        self.assertTrue(1.3 <= float(var("--leading-prose")) <= 1.4)
+        self.assertTrue(24 <= float(var("--size-title")) <= 26)
+        self.assertLessEqual(float(var("--leading-title")), 1.2)
+        self.assertTrue(18 <= float(var("--size-heading")) <= 20)
+        self.assertTrue(10 <= float(var("--gap-block")) <= 12)
+        self.assertLessEqual(float(var("--band-height")), 36)
+        self.assertGreaterEqual(float(var("--pager-height")), 48)
+        self.assertGreaterEqual(float(var("--chip-height")), 44)   # D54's value; a secondary target
+        self.assertEqual(float(var("--size-chip")), float(var("--size-small")))
+        self.assertGreaterEqual(float(var("--side")), 18)
+        for name in ("--size-prose", "--leading-prose", "--size-title", "--size-heading", "--gap-block",
+                     "--pager-height", "--band-height", "--chip-height", "--size-chip", "--leading-title"):
+            self.assertIn(f"var({name})", css, name)  # used, not just declared
 
 
 class TestPublish(unittest.TestCase):

@@ -16,25 +16,38 @@
    - 22px side padding everywhere; the device draws a round overlay button
      near the right edge about a quarter of the way down, so no tap target
      or count sits at the far right in the upper third
-   - the pager sits at the foot, 56px targets, 24px clear of the bottom edge */
+   - the pager sits at the foot, 48px targets, 24px clear of the bottom edge
+   - reading text is dense (D55): prose 18px at 1.35, a 25px title, a 36px band.
+     The type scale is the --size-prose / --leading-prose / --size-title /
+     --size-heading / --gap-block family below; an instance can tune it by
+     overriding those variables in its own theme (theme README) */
 :root {
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --size-base: 20px;
-  --size-row: 20px;
+  --size-row: 18px;
   --size-small: 16px;
-  --size-title: 30px;
-  --size-heading: 26px;
   --size-figure: 34px;
   --line: 1.3;
+  /* Reading scale (D55). Prose and titles on card screens; home tiles keep
+     --size-base. Change these to retune density, nothing else needs to move. */
+  --size-prose: 18px;
+  --leading-prose: 1.35;
+  --size-title: 25px;
+  --leading-title: 1.15;
+  --size-heading: 19px;
+  --size-chip: 16px;
+  --gap-block: 11px;
   --ink: #000;
   --paper: #fff;
   --rule: 1px solid var(--ink);
   --rule-thick: 2px solid var(--ink);
-  --gap: 14px;
+  --gap: 12px;
   --side: 22px;
   --target: 56px;
   --bottom-safe: 24px;
-  --band-height: 44px;
+  --band-height: 36px;
+  --pager-height: 48px;
+  --chip-height: 44px;
   --bar: 6px;
   /* Fills: attention only. Light enough for black text in greyscale. */
   --tone-good: #a9d9ac;
@@ -84,7 +97,7 @@ body {
   background: var(--paper);
 }
 a { color: var(--ink); text-decoration: none; }
-h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0; overflow-wrap: anywhere; }
 
 /* Home header: small edition title over the long date. */
 .masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0 8px; border-bottom: var(--rule-thick); margin-bottom: 8px; }
@@ -151,15 +164,14 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 }
 .screen-channel, .screen-page { margin: 0; font-size: var(--size-small); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen-page { flex: none; }
-.screen-title { padding: 14px 0 12px; font-size: var(--size-title); }
+.screen-title { padding: 10px 0 8px; font-size: var(--size-title); }
 
 .blocks { flex: 1 0 auto; }
-.blocks > * { margin: 0 0 12px; }
-.blocks > .b-text { margin-bottom: 16px; }
-.b-heading { font-size: 22px; line-height: 1.25; font-weight: 800; margin-top: 6px; }
-.screen-head + .blocks { padding-top: 16px; }
-/* Prose: short analyst paragraphs read at body size with open leading. */
-.b-text { font-size: var(--size-base); line-height: 1.45; margin: 0 0 16px; }
+.blocks > * { margin: 0 0 var(--gap-block); }
+.b-heading { font-size: var(--size-heading); line-height: 1.2; font-weight: 800; margin-top: 4px; }
+.screen-head + .blocks { padding-top: 4px; }
+/* Prose (D55): short analyst paragraphs, dense. Paragraph spacing is the block gap. */
+.b-text { font-size: var(--size-prose); line-height: var(--leading-prose); margin: 0 0 var(--gap-block); }
 
 /* Lists: full-bleed stack of rows, 1px rules between. A toned row gets a thick
    left bar in the tone colour (no fill); warn and bad add a marker. */
@@ -168,7 +180,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .b-list .row {
   display: block;
   min-height: var(--target);
-  padding: 14px var(--side);
+  padding: 12px var(--side);
   font-size: var(--size-row);
   line-height: 1.3;
   font-weight: 500;
@@ -218,7 +230,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .spark-dot { fill: var(--dir, var(--ink)); stroke: var(--paper); stroke-width: 1.5; }
 
 /* Quotes: a panel of bands. Name, big value, change chips; sparkline at right. */
-.b-quotes { list-style: none; padding: 0; margin: 0 0 12px; border: var(--rule-thick); }
+.b-quotes { list-style: none; padding: 0; margin: 0 0 var(--gap-block); border: var(--rule-thick); }
 .b-quotes .q {
   display: grid; grid-template-columns: minmax(0, 1fr) 112px; column-gap: 8px;
   grid-template-areas: "name spark" "value spark" "chg chg";
@@ -232,7 +244,7 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .q-spark { grid-area: spark; width: 112px; height: 45px; align-self: center; }
 
 /* Bars: label over a full-width bar; the value sits at the bar end. */
-.b-bars { margin: 0 0 12px; }
+.b-bars { margin: 0 0 var(--gap-block); }
 .bar-list { list-style: none; margin: 0; padding: 0; }
 .bar { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 0; }
 .bar-label { font-size: var(--size-small); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -249,20 +261,20 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
 .bar-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* Spark: one larger trend line with its low and high. */
-.b-spark { margin: 0 0 12px; }
+.b-spark { margin: 0 0 var(--gap-block); }
 .spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .spark-label { font-size: var(--size-base); font-weight: 800; }
 .spark-big { width: 100%; height: auto; margin-top: 6px; }
 .spark-last { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
 .spark-range { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: var(--size-small); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.b-table { width: 100%; border-collapse: collapse; font-size: 18px; font-variant-numeric: tabular-nums; }
-.b-table th, .b-table td { border-bottom: var(--rule); padding: 10px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.b-table { width: 100%; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
+.b-table th, .b-table td { border-bottom: var(--rule); padding: 8px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .b-table th { font-size: var(--size-small); font-weight: 700; border-bottom: var(--rule-thick); }
 .b-table .num { text-align: right; white-space: nowrap; overflow-wrap: normal; }
 .b-table th:first-child, .b-table td:first-child { padding-left: 0; }
 .b-table th:last-child, .b-table td:last-child { padding-right: 0; }
-.b-quote { margin-left: 0; padding-left: 14px; border-left: 6px solid var(--ink); }
+.b-quote { margin-left: 0; padding-left: 14px; border-left: 6px solid var(--ink); font-size: var(--size-prose); line-height: var(--leading-prose); }
 .b-quote p { margin: 0; }
 .b-quote-source { font-size: var(--size-small); margin-top: 4px; }
 
@@ -295,7 +307,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
-  margin-top: var(--gap);
+  margin-top: 10px;
   border: var(--rule-thick);
   background: var(--paper);
 }
@@ -303,8 +315,8 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav a {
   display: block;
   min-width: 0;
-  height: var(--target);
-  line-height: var(--target);
+  height: var(--pager-height);
+  line-height: var(--pager-height);
   padding: 0 8px;
   white-space: nowrap;
   overflow: hidden;
@@ -398,25 +410,31 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .q-compact .q-changes { margin-top: 0; }
 .q-compact .q-changes { column-gap: 10px; }
 .q-compact .q-spark { width: 90px; height: 40px; }
-/* A screen that carries a compact panel gives the prose and the source row less
-   air so a paragraph fits beside five rows. */
+/* A screen that carries a compact panel gives the prose and the pager less air
+   so a paragraph of two or three sentences fits beside five rows (D55). */
 .blocks:has(.q-compact) > .b-text { line-height: 1.3; margin-bottom: 4px; }
 .blocks:has(.q-compact) > .b-quotes { margin-bottom: 8px; }
 .page-screen:has(.q-compact) .nav { margin-top: 8px; }
-.blocks:has(.q-compact) .b-link .src { min-height: 40px; }
 .blocks:has(.q-compact) > .b-link { margin-bottom: 0; }
-.page-screen:has(.q-compact) .screen-title { font-size: 26px; padding: 8px 0 6px; }
+.page-screen:has(.q-compact) .screen-title { padding: 6px 0 5px; }
 .page-screen:has(.q-compact) .screen-head + .blocks { padding-top: 0; }
 
 /* Sources strip (D54): every source link on a screen, once, after the content.
-   A label, then bordered chips that wrap. Numbers appear with two or more
+   A label, then bordered chips that wrap; a long label wraps inside its chip and
+   never pushes the page wider than the screen. Numbers appear with two or more
    sources, matching the small bold [n] after the paragraph each supports. */
-.b-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
-.src-label { font-size: var(--size-small); font-weight: 800; }
+.b-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 8px; margin: 2px 0 var(--gap-block); }
+/* The label never shrinks. The chip beside it may (its text wraps), so a long
+   first label stays on the label's line instead of dropping below it; 84px is
+   the label plus the gap. Chips are a secondary target at 44px (D54), the one
+   exception to the 48px rule. */
+.src-label { flex: none; font-size: var(--size-chip); font-weight: 800; }
+.src-label + .src-chip { max-width: calc(100% - 84px); }
 .src-chip {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
-  border: var(--rule-thick); font-size: var(--size-small); font-weight: 800;
-  text-decoration: none; color: var(--ink); background: var(--paper); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--chip-height); padding: 5px 12px;
+  border: var(--rule-thick); font-size: var(--size-chip); font-weight: 800; line-height: 1.2;
+  text-decoration: none; color: var(--ink); background: var(--paper);
+  max-width: 100%; overflow-wrap: anywhere;
 }
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
