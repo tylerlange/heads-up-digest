@@ -435,6 +435,17 @@ class TestConfig(ModelCase):
         self.bad(label="")
         self.bad(tools=["fetch"])         # no tools key exists (R20)
 
+    def test_a_model_cannot_sit_out(self):
+        """D63: only a deterministic writer prints a sit-out; a model reply that
+        carries one (alone or beside tile and screens) is rejected (R31)."""
+        sit = {"sit_out": "nothing today"}
+        for text in (json.dumps(sit),
+                     json.dumps({"channel": "m", "generated_at": "2026-01-02T05:00:00Z", **sit}),
+                     reply()[:-1] + ', "sit_out": "quiet"}'):
+            with self.subTest(text[:40]), self.assertRaises(model_writer.cardmod.CardError):
+                model_writer.check_reply(text, {}, channel_id="m", max_screens=3,
+                                         label=None, limits={})
+
     def test_writer_screens_within_channel(self):
         self.channel("m", self.writer(max_screens=2), max_screens=1)
         with self.assertRaises(channels.EditionConfigError):
