@@ -214,6 +214,11 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
             if isinstance(b, dict) and b.get("type") in cardmod.NOT_MODEL_BLOCKS:
                 # D48, D53: asks and data graphics come from deterministic writers.
                 raise cardmod.CardError(f"{b['type']} blocks are not allowed")
+            if isinstance(b, dict) and b.get("type") == "figures" and isinstance(
+                    b.get("items"), list) and any(
+                    isinstance(i, dict) and "delta" in i for i in b["items"]):
+                # D53: a figure's delta (a stated direction) is deterministic-only.
+                raise cardmod.CardError("figures delta is not allowed")
     refs = _url_refs(obj)
     _scan(obj, {(id(c), k) for c, k in refs})
     for container, key in refs:

@@ -232,6 +232,12 @@ class TestRejections(ModelCase):
                 d["screens"][0]["blocks"].append(block)
                 self.assertIn(f"{kind} blocks are not allowed", self.rejected(json.dumps(d)))
 
+    def test_figures_delta_is_not_model_output(self):
+        d = json.loads(reply())
+        d["screens"][0]["blocks"].append({"type": "figures", "items": [
+            {"label": "l", "value": "v", "delta": {"text": "+1", "dir": "up"}}]})
+        self.assertIn("delta", self.rejected(json.dumps(d)))
+
     def test_unknown_block_and_extra_key(self):
         d = json.loads(reply())
         d["screens"][0]["blocks"].append({"type": "html", "text": "x"})

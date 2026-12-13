@@ -1047,6 +1047,7 @@ existing accent and tone variables.
 writer's reply (`NOT_MODEL_BLOCKS`): a model could invent a chart that looks
 authoritative. Charts come from deterministic writers (a `shell` or `file`
 writer, or an instance wrapper that adds them to an already validated card).
+A figures item's `delta` is refused in model output for the same reason.
 Prose written by a model should explain what the chart shows.
 **Home page density.** The renderer adds `tiles-n-<count>` to the tile list.
 Nine and ten tiles use a tighter strip, padding and gaps at every viewport

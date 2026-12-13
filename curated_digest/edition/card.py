@@ -279,7 +279,12 @@ def _num(value, where):
     Python's json accepts) are rejected."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         _fail(where, "must be a number")
-    if not math.isfinite(value) or abs(value) > NUM_LIMIT:
+    # Compare magnitude first: math.isfinite overflows on a huge JSON integer.
+    try:
+        ok = abs(value) <= NUM_LIMIT and math.isfinite(value)
+    except OverflowError:
+        ok = False
+    if not ok:
         _fail(where, f"must be finite and within {NUM_LIMIT:g}")
     return value
 

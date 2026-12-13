@@ -95,7 +95,7 @@ Besides `heading`, `text`, `list`, `figures`, `table`, `quote`, `link` and `ask`
 {"type": "spark", "label": "Weekly volume", "text": "-6%", "dir": "down", "values": [14, 15.2, 18.2]}
 ```
 
-Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; `bars` 1 to 8 items, `text` at most 16 characters, `tone` one of good/warn/bad/info; `spark` 2 to 60 `values`. `dir` is `up`, `down` or `flat` and is never inferred from text. Numbers are finite (no NaN or infinity, no strings). A `figures` item may add `delta: {text, dir}`. Any unknown key rejects the card.
+Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; `bars` 1 to 8 items, `text` at most 16 characters, `tone` one of good/warn/bad/info; `spark` 2 to 60 `values`. `dir` is `up`, `down` or `flat` and is never inferred from text. Numbers are finite (no NaN or infinity, no strings). A `figures` item may add `delta: {text, dir}` (also deterministic-writer only: a model reply carrying one is rejected). Any unknown key rejects the card.
 
 These blocks are never accepted from a model writer (the reply is rejected, like `ask`): compute them in a `shell` or `file` writer, or have an instance wrapper add them to a validated card. A model-written text block can sit beside the chart and explain it.
 
