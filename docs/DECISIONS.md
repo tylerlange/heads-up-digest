@@ -1084,13 +1084,20 @@ block gaps, a 30px title, a 44px band and a 56px pager left screens a third
 empty and read as sparse ("feels like text could be more dense"). The default
 theme now sets prose 18px at 1.35, block and paragraph gap 11px, title 25px at
 1.15, sub-headings 19px, list rows 18px, a 36px band, a 48px pager button (52px
-with its border) and Sources chips 38px tall at 15px. All of it hangs on custom
+with its border) and Sources chips 44px tall at 16px (D54's height; the chip is a
+secondary target, the one exception to the 48px rule). All of it hangs on custom
 properties (`--size-prose`, `--leading-prose`, `--size-title`, `--size-heading`,
 `--gap-block`, `--band-height`, `--pager-height`, `--chip-height`, documented in
 the theme README) so an instance can retune it. Kept: pure black on white, 22px
 side padding (18px is the floor), the empty right-edge zone, a 24px clear bottom
-edge, 56px row targets, the home tiles (a screenshot diff shows no change), and a font
-floor of 15px instead of 16px (the chips only). The 5-row quotes panel keeps its
+edge, 56px row targets, the home tiles (a screenshot diff shows no change), and the
+16px font floor. Also tightened: `--gap` 14 to 12px (status, notice, date and ask
+margins), `.b-table` 18 to 17px, list row padding 14 to 12px, chip row gap 8px.
+This supersedes D52's body 20px (prose now reads `--size-prose`; `--size-base`
+keeps home tiles, `.tile-fact` and `.spark-label`) and D54's chip size.
+The old `.blocks:has(.q-compact) .b-link .src` rule is gone: since D54 a link
+block that is not the last, short closing button becomes a chip, so a screen can
+never carry `class="src"` and the rule was dead. The 5-row quotes panel keeps its
 compact tightening (prose at 1.3). Capacity at 412 x 714 with the real
 three-button pager, characters of prose on one screen, old to new: one-line h1
 627 to 891 with no sources, 553 to 776 with one chip, 553 to 770 with two; two-line
@@ -1100,7 +1107,8 @@ two-line h1 432 to 708 in all. About 40 to 50 percent more prose per screen,
 same number of screens. Figures are line-quantised, so allow about one line
 (40 characters) either way.
 A Sources chip may now wrap inside itself (up to its row width) instead of staying on
-one line: a 54-character "Read: Author, Outlet, about 16 min" label made a page 49px wider
+one line, and the first chip stays on the label's line (label `flex: none`, chip
+max-width 100% less 84px): a 54-character "Read: Author, Outlet, about 16 min" label made a page 49px wider
 than the screen under the nowrap chips of D54.
 **Revisit if:** the device photos show 18px prose is hard to read at arm's length
 (raise `--size-prose` to 19px, which costs about 10 percent of the gain), or a

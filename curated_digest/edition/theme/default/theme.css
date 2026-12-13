@@ -35,7 +35,7 @@
   --size-title: 25px;
   --leading-title: 1.15;
   --size-heading: 19px;
-  --size-chip: 15px;
+  --size-chip: 16px;
   --gap-block: 11px;
   --ink: #000;
   --paper: #fff;
@@ -47,7 +47,7 @@
   --bottom-safe: 24px;
   --band-height: 36px;
   --pager-height: 48px;
-  --chip-height: 38px;
+  --chip-height: 44px;
   --bar: 6px;
   /* Fills: attention only. Light enough for black text in greyscale. */
   --tone-good: #a9d9ac;
@@ -423,8 +423,13 @@ a.src::after { content: "\203a"; font-size: 24px; }
    A label, then bordered chips that wrap; a long label wraps inside its chip and
    never pushes the page wider than the screen. Numbers appear with two or more
    sources, matching the small bold [n] after the paragraph each supports. */
-.b-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 var(--gap-block); }
-.src-label { font-size: var(--size-chip); font-weight: 800; }
+.b-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 8px; margin: 2px 0 var(--gap-block); }
+/* The label never shrinks. The chip beside it may (its text wraps), so a long
+   first label stays on the label's line instead of dropping below it; 84px is
+   the label plus the gap. Chips are a secondary target at 44px (D54), the one
+   exception to the 48px rule. */
+.src-label { flex: none; font-size: var(--size-chip); font-weight: 800; }
+.src-label + .src-chip { max-width: calc(100% - 84px); }
 .src-chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: var(--chip-height); padding: 5px 12px;
   border: var(--rule-thick); font-size: var(--size-chip); font-weight: 800; line-height: 1.2;
