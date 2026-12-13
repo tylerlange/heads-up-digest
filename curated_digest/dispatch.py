@@ -131,11 +131,16 @@ def _prepare(conn, task, out, now):
 
     # --- candidates + prefilter ------------------------------------------
     from .curate import prefilter
-    rows = store.candidates(conn, task.id, [s.id for s in task.sources])
+    # D58: a state source's published date is an onset, not a recency: it must
+    # neither age a standing fault out nor order it behind newer ones.
+    states = tuple(s.id for s in task.sources
+                   if getattr(SOURCE_TYPES[s.type], "FINDINGS_ARE_CURRENT", False))
+    rows = store.candidates(conn, task.id, [s.id for s in task.sources],
+                            by_fetch=states)
     candidates = prefilter(
         [_Row(r) for r in rows], max_age_days=task.max_age_days,
         include=list(task.include) or None, exclude=list(task.exclude) or None,
-        now=now)
+        now=now, state_sources=frozenset(states))
 
     # Reported so an empty run explains itself: "nothing new" and "everything
     # was older than max_age_days" look identical otherwise.
@@ -303,13 +308,18 @@ def _act_only(judged, by_id, rows_by_id, inbox_ids=frozenset()):
     of items it withholds. FYI findings become `keep=False` (so the renderer and
     its verdict never see them); an item is withheld when it has kept findings,
     all FYI, and is present. Fail open: an item from an `inbox` source (D46) is
-    always shown, and a tier the model failed to give is treated as `act`, so a
-    notification is never withheld on a guess."""
+    shown unless its producer declared it `fyi` (D57), and a tier the model
+    failed to give is treated as `act`, so a notification is never withheld on
+    a guess."""
     def fyi_only(j):
-        if not j.keep or j.tier == "act" or j.tier_defaulted:
+        if not j.keep:
             return False
         it = by_id.get(j.item_id)
-        return not (it and it.source_id in inbox_ids)
+        if it and it.source_id in inbox_ids:
+            # D57: an inbox item is withheld only when its producer declared
+            # it `fyi`, whatever a model said; otherwise it is always shown.
+            return getattr(it, "tier", "act") == "fyi"
+        return j.tier != "act" and not j.tier_defaulted
     acting = {j.item_id for j in judged if j.keep and not fyi_only(j)}
     fyi = [j.item_id for j in judged if fyi_only(j)]
     rows = [rows_by_id[i] for i in dict.fromkeys(fyi)
@@ -447,7 +457,7 @@ class _Row:
     curator never learns that a store exists."""
 
     __slots__ = ("id", "source_id", "url", "title", "body", "published_at",
-                 "fetched_at")
+                 "fetched_at", "tier")
 
     def __init__(self, r):
         self.id = r["item_id"]
@@ -457,3 +467,4 @@ class _Row:
         self.body = r["body"] or ""
         self.published_at = r["published_at"]
         self.fetched_at = r["fetched_at"]
+        self.tier = r["tier"] or "act"

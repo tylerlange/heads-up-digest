@@ -319,5 +319,48 @@ class ShellItems(unittest.TestCase):
         self.assertTrue(shell_items.FINDINGS_ARE_CURRENT)
 
 
+class ShellItemsPublished(unittest.TestCase):
+    """D58: an optional, strictly validated ISO `published` becomes published_at."""
+    NOW = 1_797_000_000          # 2026-12-11T13:20:00Z
+
+    def pub(self, value, **extra):
+        obj = {"id": "x", "title": "t", **({} if value is ... else {"published": value}),
+               **extra}
+        raw = json.dumps({"rc": 1, "out": json.dumps(obj)}).encode()
+        (item,) = shell_items.parse(raw, "s", fetched_at=self.NOW)
+        return item.published_at
+
+    def test_absent_is_none(self):
+        self.assertIsNone(self.pub(...))
+
+    def test_valid_forms_become_utc_epoch(self):
+        for v, want in (("2026-12-10", 1_796_860_800),
+                        ("2026-12-10T08:30:00Z", 1_796_891_400),
+                        ("2026-12-10T08:30:00", 1_796_891_400),
+                        ("2026-12-10 08:30", 1_796_891_400),
+                        ("2026-12-10T01:30:00-07:00", 1_796_891_400),
+                        ("2026-12-10T08:30:00.250Z", 1_796_891_400)):
+            with self.subTest(v=v):
+                self.assertEqual(self.pub(v), want)
+
+    def test_malformed_is_dropped_and_the_item_survives(self):
+        for v in ("", "yesterday", "20261210", "2026-W50-2", "2026-13-01",
+                  "2026-02-30", "2026-12-10T25:00", "2026-12-10T08:30:00+0700",
+                  "2026-12-10T08:30:00 UTC", " 2026-12-10", "1999-12-31",
+                  "2027-01-01", 1_796_860_800, 2026.5, True, None, [], {}):
+            with self.subTest(v=v):
+                self.assertIsNone(self.pub(v))
+
+    def test_it_reaches_the_curation_prompt_and_the_edition_writer(self):
+        from curated_digest import curate
+        from curated_digest.edition import model_writer
+        raw = json.dumps({"rc": 1, "out": json.dumps(
+            {"id": "x", "title": "t", "published": "2026-12-08"})}).encode()
+        (item,) = shell_items.parse(raw, "s", fetched_at=self.NOW)
+        self.assertIn("published: 1796688000", curate.build_prompt([item], "c"))
+        prompt, _ = model_writer.build_items([item])
+        self.assertIn("published: 2026-12-08", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

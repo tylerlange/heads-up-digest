@@ -13,6 +13,9 @@ class Item:
     body: str                  # plain text: tags stripped, entities decoded, whitespace collapsed
     published_at: int | None   # unix epoch UTC, None if the feed gives nothing usable
     fetched_at: int
+    # D57: what the producer says the item is worth. `act` unless a source that
+    # lets its producer declare it (inbox) says `fyi`; never anything else.
+    tier: str = "act"
 
 
 class SourceError(Exception):

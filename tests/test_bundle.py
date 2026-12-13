@@ -29,6 +29,7 @@ from curated_digest.curate import Judgment  # noqa: E402
 from curated_digest.providers import ProviderError, RateLimited  # noqa: E402
 from curated_digest.renderers import Artifact  # noqa: E402
 from curated_digest.renderers import telegram as renderer  # noqa: E402
+from curated_digest.sources import inbox  # noqa: E402
 from curated_digest.task import TaskError, load_all, load_task  # noqa: E402
 
 MEMBER = """\
@@ -701,6 +702,155 @@ class Chunking(unittest.TestCase):
         for (text, _), rows in zip(spans, per):
             for row in rows:
                 self.assertIn(f"\n{row[0][0].split()[0]}. ", "\n" + text)
+
+
+class InboxTier(Fixture):
+    """D57: an inbox note declares itself `fyi`; a `show: act` bundle withholds
+    it and settles it; nothing else about an inbox note changes."""
+
+    def note(self, key, title, **extra):
+        d = self.root / "state" / "inbox" / "notes"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"{key}.json"
+        p.write_text(json.dumps({"title": title, **extra}))
+        return p
+
+    def setUp(self):
+        super().setUp()
+        self.member("health", source=items_cmd(("h1", "Disk at 91%")))
+        self.member("notes", source="{type: inbox, id: notes}", criteria="act")
+        self.bundle(["health", "notes"], extra="show: act")
+
+    def reasons(self, tid="notes"):
+        return {r["item_id"]: r["reason"] for r in self.c.execute(
+            "SELECT item_id, reason FROM reported WHERE task_id=?", (tid,))}
+
+    def test_default_tier_is_act_and_shown(self):
+        self.note("door", "Door left open")
+        self.run_bundle()
+        self.assertIn("Door left open", self.sent[0].body)
+        self.assertEqual(set(self.reasons().values()), {"delivered"})
+
+    def test_an_fyi_note_is_withheld_and_settled_after_the_send(self):
+        self.note("door", "Door left open")
+        self.note("weekly", "Weekly report ready", tier="fyi")
+        res = self.run_bundle()
+        body = self.sent[0].body
+        self.assertIn("Door left open", body)
+        self.assertNotIn("Weekly report", body)
+        self.assertEqual(sorted(self.reasons().values()), ["delivered", "withheld_declared"])
+        self.assertEqual(res["withheld"], 1)
+        # Not re-sent, and the file is still there for the edition (D46).
+        self.assertTrue((self.root / "state/inbox/notes/weekly.json").exists())
+        self.sent.clear()
+        self.assertEqual(self.run_bundle()["outcome"], "silent")
+
+    def test_only_fyi_notes_send_nothing_and_are_settled(self):
+        self.member("health", source=QUIET)
+        self.note("weekly", "Weekly report ready", tier="fyi")
+        self.assertEqual(self.run_bundle()["outcome"], "silent")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(list(self.reasons().values()), ["withheld_declared"])
+
+    def test_nothing_is_settled_when_the_send_fails_or_on_a_dry_run(self):
+        self.note("weekly", "Weekly report ready", tier="fyi")
+        self.assertEqual(self.run_bundle(dry_run=True)["outcome"], "dry_run")
+        self.assertEqual(self.reasons(), {})
+        self.assertEqual(self.run_bundle(send=False)["outcome"], "delivery_failed")
+        self.assertEqual(self.reasons(), {})
+        self.sent.clear()
+        self.run_bundle()                       # the retry settles it
+        self.assertEqual(list(self.reasons().values()), ["withheld_declared"])
+
+    def test_show_all_still_sends_an_fyi_note(self):
+        self.bundle(["health", "notes"])
+        self.note("weekly", "Weekly report ready", tier="fyi")
+        self.run_bundle()
+        self.assertIn("Weekly report", self.sent[0].body)
+        self.assertEqual(self.reasons(), {k: "delivered" for k in self.reasons()})
+
+    def test_a_bad_tier_value_is_act(self):
+        for bad in ("FYI", "low", True, ["fyi"], None):
+            self.note("odd", "Odd note", tier=bad)
+            raw, _ = inbox.fetch("notes")
+            (it,) = inbox.parse(raw, "notes")
+            self.assertEqual(it.tier, "act", bad)
+
+    def test_a_note_that_escalates_to_act_is_shown_even_if_withheld_before(self):
+        self.note("hvac", "Thermostat unavailable", tier="fyi")
+        self.run_bundle()
+        self.assertEqual(list(self.reasons().values()), ["withheld_declared"])
+        self.sent.clear()
+        self.note("hvac", "Thermostat unavailable")      # same title, now act
+        self.run_bundle()
+        self.assertIn("Thermostat unavailable", self.sent[0].body)
+        self.assertEqual(list(self.reasons().values()), ["delivered"])
+
+    def test_a_note_that_drops_to_fyi_after_delivery_is_not_resent(self):
+        self.note("hvac", "Thermostat unavailable")
+        self.run_bundle()
+        self.sent.clear()
+        self.note("hvac", "Thermostat unavailable", tier="fyi")
+        self.run_bundle()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(list(self.reasons().values()), ["delivered"])
+
+    def test_a_recurrence_after_resolving_is_withheld_again_not_lost(self):
+        p = self.note("weekly", "Weekly report ready", tier="fyi")
+        self.run_bundle()
+        p.unlink()
+        self.run_bundle()                                # resolved: forgotten
+        self.assertEqual(self.reasons(), {})
+        self.sent.clear()
+        self.note("weekly", "Weekly report ready", tier="fyi")
+        self.run_bundle()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(list(self.reasons().values()), ["withheld_declared"])
+
+
+    def test_a_model_fyi_stays_settled_when_the_item_is_ingested_again(self):
+        """D51's withheld rows are not D57's: only a declared note is re-offered."""
+        self.member("news", source=items_cmd(("n1", "News one")), criteria="fyi")
+        self.bundle(["health", "news"], extra="show: act")
+        self.run_bundle()
+        self.run_bundle()
+        self.assertEqual(self.reasons("news"), {"n1": "withheld"})
+        self.assertEqual(len(self.sent), 1)
+
+
+class PublishedIsOnsetForStates(Fixture):
+    """D58: a state source's `published` is an onset, not a recency."""
+
+    def test_an_old_onset_does_not_age_a_standing_fault_out(self):
+        old = "2026-01-01"
+        path = Path(os.environ["CURATED_DIGEST_HOME"], "old.jsonl")
+        path.write_text(json.dumps({"id": "f1", "title": "Pump failing",
+                                    "published": old}) + "\n")
+        self.member("pumps", source="{type: shell-items, run: 'cat old.jsonl; exit 1'}",
+                    extra="prefilter: {max_age_days: 30}")
+        self.bundle(["pumps"])
+        self.run_bundle()
+        self.assertIn("Pump failing", self.sent[0].body)
+        self.assertEqual(self.reported("pumps"), {"f1"})
+
+    def test_state_sources_order_by_fetch_not_onset(self):
+        from curated_digest.sources.base import Item
+        items = [Item("old", "s", "", "t", "b", 1_000_000_000, 100),
+                 Item("new", "s", "", "t", "b", 1_900_000_000, 90)]
+        store.ingest(self.c, items)
+        store.record_run(self.c, "x")
+        first = lambda **kw: [r["item_id"] for r in
+                              store.candidates(self.c, "x", ["s"], **kw)]
+        self.assertEqual(first(), ["new", "old"])               # a feed: by date
+        self.assertEqual(first(by_fetch=("s",)), ["old", "new"])  # a state: by fetch
+
+    def test_a_feed_item_is_still_aged_out(self):
+        from curated_digest.curate import prefilter
+        from curated_digest.sources.base import Item
+        it = Item("a", "feed", "", "t", "b", 1_000_000_000, 1_900_000_000)
+        self.assertEqual(prefilter([it], max_age_days=30, now=1_900_000_000), [])
+        self.assertEqual(prefilter([it], max_age_days=30, now=1_900_000_000,
+                                   state_sources=frozenset({"feed"})), [it])
 
 
 if __name__ == "__main__":

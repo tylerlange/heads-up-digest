@@ -16,7 +16,9 @@ crash between read and delivery loses the message (R14).
 
 File schema, a JSON object: `title` (required string), `body`, `link`
 (http/https only, else dropped), `state` ("open" default | "resolved"),
-`expires` (epoch seconds; in the past, the file counts as absent). Unknown
+`expires` (epoch seconds; in the past, the file counts as absent), `tier`
+("act" default | "fyi", D57: a bundle with `show: act` withholds an fyi note;
+anything but the exact string "fyi" is act). Unknown
 fields are ignored. There is no urgency field: how loudly, how often and under
 what heading a message is delivered belongs to the task that reads the
 directory, so a producer cannot escalate itself (R25).
@@ -124,6 +126,13 @@ def _link(v) -> str:
     return v
 
 
+def _tier(v) -> str:
+    """D57: only the exact string `fyi` lowers an item. Anything else, absent,
+    misspelt or the wrong type, is `act`, so a producer's typo shows a note
+    rather than hiding one."""
+    return "fyi" if v == "fyi" else "act"
+
+
 def parse(raw, source_id, *, fetched_at=None):
     fetched_at = int(fetched_at or time.time())
     try:
@@ -135,6 +144,7 @@ def parse(raw, source_id, *, fetched_at=None):
     for ent in entries:
         key = textclean.single_line(ent["key"], 60)
         title = body = link = ""
+        tier = "act"
         err = ent.get("error", "unreadable")
         data = ent.get("data")
         if data is not None:
@@ -151,6 +161,7 @@ def parse(raw, source_id, *, fetched_at=None):
                 data.get("body") if isinstance(data.get("body"), str) else "",
                 BODY_CHARS)
             link = _link(data.get("link"))
+            tier = _tier(data.get("tier"))
             err = "missing title"
         if data is None or not title:
             # Visible, not fatal: the producer wrote something, and silence
@@ -158,10 +169,11 @@ def parse(raw, source_id, *, fetched_at=None):
             title = f"inbox: unreadable entry {key}"
             body = err
             link = ""
+            tier = "act"
         items.append(Item(
             id=item_id(None, f"{source_id}/{key}", title), source_id=source_id,
             url=link, title=title, body=body or title, published_at=None,
-            fetched_at=fetched_at))
+            fetched_at=fetched_at, tier=tier))
     return items
 
 
@@ -174,7 +186,8 @@ class NotifyError(ValueError):
     """Bad input to `notify`; the CLI reports it and exits 2."""
 
 
-def write_entry(source, key, *, title, body="", link="", expires=None) -> str:
+def write_entry(source, key, *, title, body="", link="", expires=None,
+                tier="act") -> str:
     """Atomically writes <inbox_dir>/<source>/<key>.json and returns the path.
 
     Temp file in the same directory then os.replace, so the reader sees the old
@@ -194,6 +207,10 @@ def write_entry(source, key, *, title, body="", link="", expires=None) -> str:
         doc["link"] = link.strip()
     if expires is not None:
         doc["expires"] = int(expires)
+    if tier not in ("act", "fyi"):
+        raise NotifyError("--tier must be act or fyi")
+    if tier == "fyi":
+        doc["tier"] = tier          # act is the default and is left out
     data = json.dumps(doc, ensure_ascii=False).encode("utf-8")
     if len(data) > MAX_FILE_BYTES:
         raise NotifyError(f"entry is {len(data)} bytes; the limit is {MAX_FILE_BYTES}")
