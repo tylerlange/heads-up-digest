@@ -26,11 +26,10 @@ from pathlib import Path
 from string import Template
 
 from . import card as cardmod
-from .channels import ACCENTS
+from .channels import ACCENTS, LEGACY_ACCENT_RE
 
 SKELETONS = ("home.html", "screen.html", "end.html")
 NUM_RE = re.compile(r"[+\-\u2212]?[$\u20ac\u00a3]?\d[\d,]*(\.\d+)?\s?(%|pt|bp|x|[kKmMbB])?")
-LEGACY_ACCENT_RE = re.compile(r"accent-([1-8])")
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
 # Stored cards were validated against the channel's own limits at build time;
 # the renderer only needs to bound what it will read back.
@@ -96,7 +95,8 @@ def _ask(b, base, state) -> str:
             f'{note}</section>')
 
 
-def render_block(b, *, answers_base=None, state=None, neutral=False) -> str:
+def render_block(b, *, answers_base=None, state=None, neutral=False,
+                 last=True) -> str:
     """`neutral` drops a list's tones (D52: a list next to an ask is not an alert)."""
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
@@ -134,10 +134,13 @@ def render_block(b, *, answers_base=None, state=None, neutral=False) -> str:
         src = f'<footer class="b-quote-source">{_e(b.source)}</footer>' if b.source else ""
         return f'<blockquote class="b-quote"><p>{_lines(b.text)}</p>{src}</blockquote>'
     if isinstance(b, cardmod.Link):
+        # D52: the heavy button is for a short label ("Read") closing a screen;
+        # anything else (a source name mid-page) is a compact row.
+        kind = "btn" if last and len(b.text) <= 12 else "src"
         href = _href(b.url)
         if href is None:
-            return f'<p class="b-link"><span class="btn">{_e(b.text)}</span></p>'
-        return (f'<p class="b-link"><a class="btn" href="{href}" '
+            return f'<p class="b-link"><span class="{kind}">{_e(b.text)}</span></p>'
+        return (f'<p class="b-link"><a class="{kind}" href="{href}" '
                 f'rel="noopener noreferrer">{_e(b.text)}</a></p>')
     if isinstance(b, cardmod.Ask):
         return _ask(b, answers_base, state)
@@ -206,13 +209,18 @@ def _built(stamp) -> str:
         return ""
 
 
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+          "August", "September", "October", "November", "December")
+
+
 def _long_date(day) -> str:
     """"Saturday 12 December" from an ISO date; the raw text if it is not one."""
     try:
         d = datetime.strptime(str(day), "%Y-%m-%d")
     except ValueError:
         return str(day)
-    return f"{d:%A} {d.day} {d:%B}"
+    return f"{WEEKDAYS[d.weekday()]} {d.day} {MONTHS[d.month - 1]}"
 
 
 def _load(edition_dir: Path):
@@ -266,7 +274,7 @@ GENERIC_TITLE_WORDS = ("today",)
 
 def _screen_parts(channel_title, screen):
     """D52: one title, and the header band already names the channel. Returns
-    (h1 text or None, blocks). The screen title is dropped when it is the
+    (h1 text, blocks). The screen title is dropped when it is the
     channel title, the channel title plus a generic word, or just "Today"; the
     first block is then promoted to h1 if it is a heading. A kept title drops a
     first heading that repeats it."""
@@ -276,7 +284,8 @@ def _screen_parts(channel_title, screen):
                  or t in {f"{c} {w}" for w in GENERIC_TITLE_WORDS})
     first = blocks[0] if blocks and isinstance(blocks[0], cardmod.Heading) else None
     if redundant:
-        return (first.text, blocks[1:]) if first else (None, blocks)
+        # Every screen keeps one h1: with no heading to promote, the channel title.
+        return (first.text, blocks[1:]) if first else (channel_title, blocks)
     if first and first.text.strip().casefold() == t:
         blocks = blocks[1:]
     return screen.title, blocks
@@ -321,20 +330,21 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
                       f'{_e(e["stale_since"])}</p>')
-        def block(b, e=e, neutral=False):
+        def block(b, e=e, neutral=False, last=True):
             st = None
             if (isinstance(b, cardmod.Ask) and answers_base and token_for
                     and e["status"] == "ok"):
                 st = token_for(manifest["date"], e["id"], b)
             return render_block(b, answers_base=answers_base, state=st,
-                                neutral=neutral)
+                                neutral=neutral, last=last)
 
         def body(blocks, block=block):
             out = []
             for i, b in enumerate(blocks):
                 near = blocks[max(i - 1, 0):i] + blocks[i + 1:i + 2]
                 out.append(block(b, neutral=any(isinstance(x, cardmod.Ask)
-                                                for x in near)))
+                                                for x in near),
+                                last=i == len(blocks) - 1))
             return "".join(out)
 
         for n, screen in enumerate(card.screens, 1):

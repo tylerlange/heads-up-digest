@@ -998,11 +998,13 @@ drops a first heading that repeats the screen title; only `warn`, `bad` and
 warn and bad keep a bold marker so tone survives greyscale; the home header
 shows "Saturday 12 December" (renderer-derived, ISO kept in `<time datetime>`);
 a link block is a bordered button row like the pager. `render` gains the
-`$date_long` placeholder; existing themes keep working.
+`$date_long` and `$heading` placeholders. Breaking for custom themes: the screen
+body class is now `accent-<name>` (was `accent-1` to `accent-8`) and tiles carry
+`tile-<name>`, so theme CSS keyed to the numbered classes needs updating.
 
 **Colour.** Two jobs, kept apart. Identity: `accent` in a channel YAML is now a
 name from a fixed palette (blue, teal, green, olive, orange, brown, purple,
-magenta, grey; unknown name is a config error; default by channel position,
+magenta, grey; legacy `accent-1` to `accent-8` map to the Nth colour; any other name is a config error; default by channel position,
 first eight in order). It shows as a tile name strip and left bar, the screen
 header band and the Next and Read buttons, never as a whole-tile fill.
 Attention: warn, bad and good keep whole-tile fills with a thick border and a

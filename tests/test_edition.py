@@ -180,7 +180,7 @@ class TestConfig(EditionCase):
             "unknown writer key": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x", "q": 1}},
             "unknown writer": {"id": "a", "title": "A", "writer": {"type": "model"}},
             "max_screens 7": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "max_screens": 7},
-            "bad accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "accent-1"},
+            "bad accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "accent-9"},
             "unknown accent": {"id": "a", "title": "A", "writer": {"type": "file", "path": "x"}, "accent": "chartreuse"},
             "bad timeout": {"id": "a", "title": "A", "writer": {"type": "shell", "command": "x", "timeout": 0}},
         }
@@ -210,6 +210,28 @@ class TestConfig(EditionCase):
         cfg3, errors = channels.load()
         self.assertEqual(len(errors), 1)
         self.assertIn("accent must be one of blue", str(errors[0]))
+
+    def test_legacy_accent_tokens_load_as_palette_names(self):
+        self.edition(["a", "b"])
+        self.file_channel("a", accent="accent-3")
+        self.file_channel("b", accent="accent-8")
+        cfg, errors = channels.load()
+        self.assertEqual(errors, [])
+        self.assertEqual([c.accent for c in cfg.channels], ["green", "magenta"])
+
+    def test_long_date_is_locale_independent(self):
+        self.assertEqual(site._long_date("2026-12-12"), "Saturday 12 December")
+        self.assertEqual(site._long_date("2026-01-05"), "Monday 5 January")
+
+    def test_link_block_is_compact_unless_short_and_last(self):
+        c = card.validate(one({"type": "link", "text": "Source: thermostat log",
+                               "url": "https://h.example/a"}), channel_id="a", max_screens=3)
+        b = c.screens[0].blocks[0]
+        self.assertIn('class="src"', site.render_block(b))
+        short = card.validate(one({"type": "link", "text": "Read", "url": "https://h.example/a"}),
+                              channel_id="a", max_screens=3).screens[0].blocks[0]
+        self.assertIn('class="btn"', site.render_block(short, last=True))
+        self.assertIn('class="src"', site.render_block(short, last=False))
 
     def test_accent_is_a_class_on_tile_and_body_and_legacy_tokens_map(self):
         self.edition(["a", "b"])
@@ -547,7 +569,9 @@ class TestSite(EditionCase):
         for title in ("A", " a ", "A today", "A Today", "Today"):
             with self.subTest(title=title):
                 page = self._page(text, title=title)
-                self.assertNotIn("<h1", page)
+                # No heading to promote: the one h1 falls back to the channel title.
+                self.assertEqual(page.count("<h1"), 1)
+                self.assertIn('<h1 class="screen-title">A</h1>', page)
         # Not redundant: kept as the one h1.
         self.assertIn('<h1 class="screen-title">Weekly</h1>', self._page(text, title="Weekly"))
         self.assertIn("<h1", self._page(text, title="A tomorrow"))
@@ -561,7 +585,7 @@ class TestSite(EditionCase):
         page = self._page({"type": "text", "text": "x"},
                           {"type": "heading", "text": "Later"}, title="A")
         self.assertIn('<h2 class="b-heading">Later</h2>', page)
-        self.assertNotIn("<h1", page)
+        self.assertIn('<h1 class="screen-title">A</h1>', page)
 
     def test_list_next_to_ask_is_neutral_and_uniform_tone_is_dropped(self):
         ask = {"type": "ask", "id": "q", "text": "Q?",

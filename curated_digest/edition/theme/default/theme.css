@@ -223,6 +223,13 @@ h1 { font-size: var(--size-title); line-height: 1.15; margin: 0; overflow-wrap: 
   border: var(--rule-thick);
   font-size: var(--size-row);
 }
+/* A link that is not a closing button is a compact source row. */
+.b-link .src {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: var(--target); border-top: var(--rule);
+  font-size: 17px; font-weight: 700; text-decoration: none;
+}
+a.src::after { content: "\203a"; font-size: 24px; }
 /* The primary action (Read, Next) is filled with the channel accent. */
 .page-screen .b-link .btn, .page-screen .nav-next { background: var(--accent); color: var(--on-accent); }
 

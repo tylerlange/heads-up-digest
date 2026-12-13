@@ -33,6 +33,7 @@ MAX_SCREENS_CEILING = 6
 ACCENTS = ("blue", "teal", "green", "olive", "orange", "brown", "purple",
            "magenta", "grey")
 ACCENT_CYCLE = 8
+LEGACY_ACCENT_RE = re.compile(r"accent-([1-8])")
 # D48 answers keys. A base is a path on the site's own host or an absolute
 # http(s) url; neither may carry a query, fragment, quote or space.
 ANSWERS_PATH_RE = re.compile(r"/[A-Za-z0-9._~/-]+")
@@ -251,6 +252,9 @@ def load_channel(path, position=0) -> Channel:
     if w["type"] == "model" and w.get("max_screens", 1) > n:
         raise EditionConfigError(path, "writer.max_screens exceeds the channel's max_screens")
     accent = d.get("accent", ACCENTS[position % ACCENT_CYCLE])
+    legacy = LEGACY_ACCENT_RE.fullmatch(accent) if isinstance(accent, str) else None
+    if legacy:  # pre-D52 `accent-N` still loads: the Nth palette colour
+        accent = ACCENTS[int(legacy.group(1)) - 1]
     if accent not in ACCENTS:
         raise EditionConfigError(
             path, f"accent must be one of {', '.join(ACCENTS)} (got {accent!r})")

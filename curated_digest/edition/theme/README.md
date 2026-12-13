@@ -52,7 +52,9 @@ read as the same thing. Hex values, tuned for Kaleido 3 (white text only on
 fills at 4.5:1 or better, black otherwise): blue `#1a4fa3`, teal `#3bb3a6`,
 green `#1f6a24`, olive `#b5bd2c`, orange `#f08a24`, brown `#9c3b2b`, purple
 `#6a3fa0`, magenta `#e86aae`, grey `#8c8c8c`. Stored editions written before D52
-hold `accent-1` to `accent-8`; the renderer maps them to the Nth colour.
+hold `accent-1` to `accent-8`; the renderer and the YAML loader map them to the Nth
+colour. Custom theme CSS keyed to the old body classes `accent-1` to `accent-8`
+(and `tile-accent-N`) must be updated to the names (`accent-blue`, `tile-blue`).
 
 ## Tones
 
