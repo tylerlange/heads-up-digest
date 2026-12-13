@@ -2982,14 +2982,14 @@ class TestBriefFit(EditionCase):
         self.assertIsNotNone(m, "the page did not report its measurements")
         return json.loads(html.unescape(m.group(1)))
 
-    def test_ten_items_with_a_one_line_detail_fit_without_scrolling(self):
-        files = self.build(10, detail=self.DETAIL)
+    def test_nine_items_with_a_one_line_detail_fit_without_scrolling(self):
+        files = self.build(9, detail=self.DETAIL)
         for size in self.WIDTHS:
             with self.subTest(size=size):
                 r = self.measure(files, size)
                 self.assertLessEqual(r["sw"], size[0], "horizontal overflow")
                 self.assertEqual(r["over"], [])
-                self.assertEqual(len(r["items"]), 10)
+                self.assertEqual(len(r["items"]), 9)
                 self.assertLessEqual(r["sh"], size[1], "the page scrolls")
                 self.assertLessEqual(r["briefBottom"], r["navTop"])
                 for it in r["items"]:

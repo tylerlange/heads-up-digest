@@ -247,12 +247,12 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 
 /* In brief page (D67): one block per fyi channel, each a link to that channel: an accent
    bar, the name (small caps like an index row), the fact on one line, the detail in two
-   lines at most. Tight on purpose: ten items with a one-line detail fit 412 x 714. The
+   lines at most. Rows keep 6px under the text so a rule never touches it (design gate). The
    h1 is kept for readers and hidden, the header band already names the page. */
 .brief-title { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .screen-head + .brief-title + .blocks { padding-top: 2px; }
 .blocks > .brief { margin-bottom: 0; }
-.brief-item { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 10px; min-height: 48px; padding: 1px 0; color: var(--ink); background: var(--paper); }
+.brief-item { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 10px; min-height: 48px; padding: 3px 0 6px; color: var(--ink); background: var(--paper); }
 .brief-item + .brief-item { border-top: var(--rule); }
 .brief-bar { align-self: stretch; margin: 1px 0; background: var(--accent); }
 .brief-body { display: block; min-width: 0; }

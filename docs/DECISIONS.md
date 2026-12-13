@@ -1604,11 +1604,10 @@ should be consolidated into a last page that gives me a brief summary per item."
   screens are reached from In brief: Back on its first screen and "In brief" as Next
   after its last go to `brief.html`; between its own screens Back and Next are as before.
   Home is always the index.
-- **Fit.** Measured in headless Chrome at 412 x 714: ten items with a one-line detail (or
-  none) fit without scrolling (about 6px spare with details), and seven when every
-  detail takes two lines; the eighth scrolls. Items are 57 to 77px with
-  1px rules between, line heights 1.1 to 1.15 and 1px padding: denser than the index,
-  the price of fitting ten. The h1 is kept for readers and
+- **Fit.** Measured in headless Chrome at 412 x 714: nine items with a one-line detail
+  and ten with none fit without scrolling. Items have 3px above and 6px below the text,
+  so a rule never touches a descender (design gate: 1px read as cramped), with line
+  heights 1.1 to 1.15. The h1 is kept for readers and
   hidden: the band names the page and a visible title costs 47px, about one item.
 
 **Why faults are always listed:** a failed or out-of-date writer is not "nothing for you";
@@ -1621,7 +1620,7 @@ here", which is a way to hide a finding. A reply that carries it is rejected, li
 `trend` (D66) and the chart blocks (D53); the instance sets it from its own,
 deterministic rule after the model has written.
 
-**Revisit if:** the 57px rows read as too tight on the device, a day regularly has more
-than ten `fyi` channels, or the instance needs a per-day rule for setting `fyi` (that
+**Revisit if:** the rows read as too tight on the device, a day regularly has more
+than nine `fyi` channels, or the instance needs a per-day rule for setting `fyi` (that
 rule belongs to the instance, not the engine).
 *2026-12-13*
