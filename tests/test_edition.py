@@ -261,7 +261,7 @@ class TestCharts(unittest.TestCase):
     def test_quotes_render(self):
         h = self.html(self.Q)
         self.assertEqual(h.count("<svg"), 1)  # the row without a spark has none
-        self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(",") , 4)
+        self.assertEqual(re.search(r'<polyline class="spark-line" points="([^"]+)"', h).group(1).count(","), 4)
         self.assertIn("\u25b2", h)
         self.assertIn("\u25bc", h)
         self.assertIn('class="chip ct-neutral dir-up"', h)
@@ -320,7 +320,7 @@ class TestCharts(unittest.TestCase):
 
     def test_spark_render(self):
         h = self.html(self.S)
-        self.assertEqual(re.search(r'points="([^"]+)"', h).group(1).count(","), 4)
+        self.assertEqual(re.search(r'<polyline class="spark-line" points="([^"]+)"', h).group(1).count(","), 4)
         self.assertIn("spark-dot", h)
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertIn("points=", flat)
@@ -332,18 +332,18 @@ class TestCharts(unittest.TestCase):
         self.assertNotIn("spark-range", h)
         self.assertNotIn("Low ", h)
         ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
-        self.assertEqual(ticks, ["5", "1"])                      # high at the top, low at the bottom
+        self.assertEqual(ticks, ["5", "1"])                      # high at the top, low at the bottom; no D66 midpoint beside `usual`
         self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
         self.assertRegex(h, r'<line class="spark-usual"')
         self.assertRegex(h, r'<text class="spark-note"[^>]*>usual 2.5</text>')   # the value is printed on the line
         self.assertIn('x="100%"', re.search(r'<text class="spark-note"[^>]*>', h).group(0))   # pinned at the right end
         self.assertIn("usual 2.5", h)                            # in the aria-label
-        self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks
+        self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks (no midpoint beside usual)
         plain = self.html(self.S)
         self.assertNotIn("spark-usual", plain)
         # The scale includes `usual`, so a reference line outside the data stays on the chart.
         wide = self.html(dict(self.S, usual=10))
-        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])   # no midpoint beside usual
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertEqual(flat.count("spark-tick"), 1)
         # D62: the height belongs to the theme (it grows into spare screen height),
@@ -468,6 +468,315 @@ class TestCharts(unittest.TestCase):
     def test_sample_has_charts_and_stays_in_budget(self):
         kinds = {b["type"] for sc in sample.CARDS["numbers"]["screens"] for b in sc["blocks"]}
         self.assertTrue({"quotes", "bars", "spark"} <= kinds)
+
+
+class TestRicherCharts(unittest.TestCase):
+    """D66: area fills, a midpoint gridline, spark x_ticks / band / mark, the quotes
+    reference line and the tile trend."""
+
+    S = {"type": "spark", "label": "Volume", "values": [1, 3, 2, 5, 4, 6, 5, 7, 6, 8]}   # 10 points
+    LOW = [1, 1, 1, 1, 1, 1, 1, 1, 1, 9]      # the line hugs the axis until the last point
+
+    def html(self, *blocks):
+        c = check(one(*blocks))
+        return "".join(site.render_block(b) for b in c.screens[0].blocks)
+
+    def spark(self, **over):
+        return self.html(dict(self.S, **over))
+
+    def plot(self, h):
+        return re.search(r'<svg class="spark-plot".*?</svg>', h, re.S).group(0)
+
+    def over(self, h):
+        m = re.search(r'<svg class="spark-over".*?</svg>', h, re.S)
+        return m.group(0) if m else ""
+
+    def test_new_keys_roundtrip(self):
+        blk = dict(self.S, x_ticks=[{"at": 4, "label": "wk 5"}], band={"from": 2, "to": 5, "label": "deload"},
+                   mark={"at": 6.5, "label": "plan"}, x_start="a", x_end="b")
+        c = check(one(blk))
+        self.assertEqual(c, card.loads(card.to_json(c), channel_id="a", max_screens=3))
+        self.assertEqual(json.loads(card.to_json(c))["screens"][0]["blocks"][0]["band"],
+                         {"from": 2, "to": 5, "label": "deload"})
+        nolabel = check(one(dict(self.S, band={"from": 0, "to": 9})))
+        self.assertEqual(nolabel.screens[0].blocks[0].band, {"from": 0, "to": 9})
+
+    def test_spark_marks_validation(self):
+        tick = lambda at=1, label="x": {"at": at, "label": label}
+        ok = {
+            "tick at last index": dict(x_ticks=[tick(9)]),
+            "four ticks": dict(x_ticks=[tick(i) for i in range(4)]),
+            "band no label": dict(band={"from": 0, "to": 1}),
+            "mark at 0": dict(mark={"at": 0, "label": "m"}),
+            "mark at the last index": dict(mark={"at": 9, "label": "m"}),
+            "mark fractional": dict(mark={"at": 3.25, "label": "m"}),
+            "label at the limit": dict(x_ticks=[tick(1, "x" * card.XLABEL_MAX)]),
+        }
+        for name, over in ok.items():
+            with self.subTest(name):
+                check(one(dict(self.S, **over)))
+        bad = {
+            "tick index past the end": dict(x_ticks=[tick(10)]),
+            "tick index negative": dict(x_ticks=[tick(-1)]),
+            "tick index a float": dict(x_ticks=[tick(1.5)]),
+            "tick index a bool": dict(x_ticks=[tick(True)]),
+            "five ticks": dict(x_ticks=[tick(i) for i in range(5)]),
+            "no ticks": dict(x_ticks=[]),
+            "ticks not a list": dict(x_ticks={"at": 1, "label": "x"}),
+            "tick label too long": dict(x_ticks=[tick(1, "x" * (card.XLABEL_MAX + 1))]),
+            "tick label empty": dict(x_ticks=[tick(1, "")]),
+            "tick extra key": dict(x_ticks=[dict(tick(), tone="bad")]),
+            "tick no label": dict(x_ticks=[{"at": 1}]),
+            "band from == to": dict(band={"from": 3, "to": 3}),
+            "band from > to": dict(band={"from": 5, "to": 2}),
+            "band past the end": dict(band={"from": 2, "to": 10}),
+            "band negative": dict(band={"from": -1, "to": 2}),
+            "band float index": dict(band={"from": 1.5, "to": 3}),
+            "band label too long": dict(band={"from": 1, "to": 3, "label": "x" * (card.XLABEL_MAX + 1)}),
+            "band label empty": dict(band={"from": 1, "to": 3, "label": ""}),
+            "band missing to": dict(band={"from": 1}),
+            "band extra key": dict(band={"from": 1, "to": 3, "tone": "good"}),
+            "mark past the end": dict(mark={"at": 9.5, "label": "m"}),
+            "mark negative": dict(mark={"at": -0.1, "label": "m"}),
+            "mark nan": dict(mark={"at": float("nan"), "label": "m"}),
+            "mark string": dict(mark={"at": "3", "label": "m"}),
+            "mark no label": dict(mark={"at": 3}),
+            "mark label too long": dict(mark={"at": 3, "label": "x" * (card.XLABEL_MAX + 1)}),
+            "mark not an object": dict(mark=3),
+        }
+        for name, over in bad.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(one(dict(self.S, **over)))
+
+    def test_tile_trend_validation(self):
+        def tile(trend):
+            d = good()
+            d["tile"] = {"fact": "f", "trend": trend}
+            return d
+        self.assertEqual(check(tile([1, 2.5, 3])).tile.trend, (1, 2.5, 3))
+        check(tile(list(range(card.SPARK_MAX))))
+        self.assertIsNone(check(good()).tile.trend)
+        c = check(tile([1, 2]))
+        self.assertEqual(c, card.loads(card.to_json(c), channel_id="a", max_screens=3))
+        for name, trend in {"one point": [1], "empty": [], "too many": list(range(card.SPARK_MAX + 1)),
+                            "nan": [1, float("nan")], "infinity": [1, float("inf")], "string": [1, "2"],
+                            "bool": [1, True], "huge": [1, 10**400], "not a list": "1,2",
+                            "an object": {"a": 1}, "a number": 3}.items():
+            with self.subTest(name), self.assertRaises(card.CardError):
+                check(tile(trend))
+
+    def test_big_spark_has_area_and_midpoint_gridline(self):
+        h = self.spark()
+        plot = self.plot(h)
+        self.assertEqual(plot.count('<polygon class="spark-area"'), 1)
+        self.assertLess(plot.index("spark-grid"), plot.index("spark-area"))      # gridline is under the area
+        self.assertLess(plot.index("spark-area"), plot.index("spark-line"))      # area under the line
+        area = re.search(r'<polygon class="spark-area" points="([^"]+)"', plot).group(1).split()
+        self.assertEqual(len(area), 10 + 2)
+        self.assertTrue(area[-1].endswith(",92") and area[-2].endswith(",92"))   # closed down to the axis
+        self.assertEqual(plot.count('class="spark-grid"'), 1)
+        # the gridline sits at the rounded label value (5 on a 1..8 scale), not the exact middle
+        self.assertRegex(plot, r'<line class="spark-grid" x1="0" y1="44" x2="300" y2="44"/>')
+        self.assertTrue(plot.index("spark-grid") < plot.index("spark-axis"))      # drawn first
+        ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
+        self.assertEqual(ticks, ["8", "1", "5"])      # 4.5 is not whole between whole ends: rounds half up
+        self.assertRegex(h, r'<text class="spark-tick" x="\d+" y="44%" dy="5" text-anchor="end">5</text>')
+        self.assertEqual(h.count('class="spark-axis"'), 5)
+        self.assertNotIn("<text", plot)
+
+    def test_midpoint_label_formatting(self):
+        mid = lambda vals, **kw: re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>',
+                                            self.html(dict(self.S, values=vals, **kw)))
+        self.assertEqual(mid([10, 20]), ["20", "10", "15"])
+        self.assertEqual(mid([0, 1000]), ["1,000", "0", "500"])
+        self.assertEqual(mid([0.5, 1.5]), ["1.5", "0.5", "1"])
+        self.assertEqual(mid([1.25, 2.5]), ["2.5", "1.25", "1.88"])    # a non-whole scale keeps its decimals
+        self.assertEqual(mid([3, 4]), ["4", "3"])                      # 3.5 rounds to 4, the same text as the high: skipped
+        self.assertEqual(mid([2, 3]), ["3", "2"])                      # 2.5 rounds to 3: skipped
+        self.assertEqual(mid([2, 4]), ["4", "2", "3"])
+        self.assertEqual(mid([1, 2], usual=9), ["9", "1"])             # `usual` is the reference: no midpoint
+        self.assertNotIn("spark-grid", self.html(dict(self.S, values=[1, 2], usual=9)))
+
+    def test_sub_precision_span_draws_no_midpoint(self):
+        """A span smaller than the label precision rounds the midpoint outside the
+        scale; no line (it would sit below the axis), tick or label is drawn."""
+        h = self.html(dict(self.S, values=[10.001, 10.004, 10.002]))
+        self.assertNotIn("spark-grid", h)
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h), ["10", "10"])
+        self.assertEqual(h.count('class="spark-axis"'), 4)          # axis, baseline, two ticks: no midpoint tick
+        for y in re.findall(r' y[12]="([\d.]+)"', self.plot(h)):
+            self.assertLessEqual(float(y), 100)
+        mid = self.html(dict(self.S, values=[10, 20]))              # a real midpoint still draws all three
+        self.assertEqual(mid.count('class="spark-grid"'), 1)
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', mid), ["20", "10", "15"])
+
+    def test_tick_labels_at_the_ends_stay_inside_the_plot(self):
+        row = lambda **kw: re.search(r'<svg class="spark-xrow".*?</svg>', self.spark(**kw), re.S).group(0)
+        for at, label in ((0, "start"), (9, "finish")):
+            r = row(x_ticks=[{"at": at, "label": label}])
+            x = float(re.search(r'x="([\d.]+)%" y="17" text-anchor="middle"', r).group(1))
+            half = len(label) * site.SPARK_CHAR_PCT / 2
+            self.assertGreaterEqual(x - half, 0, label)
+            self.assertLessEqual(x + half, 100, label)
+        self.assertIn("spark-xtick", self.spark(x_ticks=[{"at": 0, "label": "start"}]))   # the mark stays on the data point
+
+    def test_flat_spark_has_no_gridline_or_midpoint(self):
+        h = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
+        self.assertNotIn("spark-grid", h)
+        self.assertEqual(h.count("spark-tick"), 1)
+        self.assertIn('class="spark-area"', h)             # the tint stays
+
+    def test_x_ticks_marks_labels_and_dropping(self):
+        # 10 points: index i sits at (4 + 292 i / 9) / 3 percent: 1.3, 12.1, 23.0, 33.8, 44.6, 55.4, 66.2, 77.0, 87.9, 98.7
+        ticks = [{"at": 2, "label": "A"}, {"at": 3, "label": "B"}, {"at": 5, "label": "C"}, {"at": 6, "label": "D"}]
+        h = self.spark(x_ticks=ticks)
+        self.assertEqual(self.plot(h).count('class="spark-xtick"'), 4)           # every mark stays
+        row = re.search(r'<svg class="spark-xrow".*?</svg>', h, re.S).group(0)
+        # no end labels: A is kept; B is 10.8% on from A and dropped; C is kept; D is 10.8% on from C and dropped
+        self.assertEqual(re.findall(r'text-anchor="middle">([^<]*)<', row), ["A", "C"])
+        self.assertRegex(row, r'<text class="spark-x" x="22\.96%" y="17" text-anchor="middle">A</text>')
+        self.assertIn('<svg class="spark-xrow" height="22"', h)                  # the row exists with ticks alone
+        # an end label drops a tick label within 18% of that end, and only of the end that has a label
+        near_start = [{"at": 1, "label": "N"}, {"at": 5, "label": "M"}]           # 12.1%, 55.4%
+        row = lambda **kw: re.search(r'<svg class="spark-xrow".*?</svg>', self.spark(**kw), re.S).group(0)
+        self.assertIn(">N<", row(x_ticks=near_start))
+        self.assertNotIn(">N<", row(x_ticks=near_start, x_start="then"))
+        self.assertIn(">M<", row(x_ticks=near_start, x_start="then", x_end="now"))
+        near_end = [{"at": 8, "label": "E"}]                                      # 87.9% is 12.1% from the end
+        self.assertIn(">E<", row(x_ticks=near_end, x_start="then"))
+        self.assertNotIn(">E<", row(x_ticks=near_end, x_end="now"))
+        # a tick is a mark in the plot even when its label is dropped
+        self.assertIn("spark-xtick", self.spark(x_ticks=near_start, x_start="then"))
+        # out-of-order ticks are laid out left to right
+        order = row(x_ticks=[{"at": 5, "label": "C"}, {"at": 2, "label": "A"}])
+        self.assertLess(order.index(">A<"), order.index(">C<"))
+        self.assertNotIn("spark-x", self.spark())
+
+    def test_band_renders_rect_edges_and_label(self):
+        h = self.spark(band={"from": 2, "to": 5, "label": "deload"}, values=self.LOW)
+        plot = self.plot(h)
+        self.assertEqual(plot.count('class="spark-band"'), 1)
+        self.assertRegex(plot, r'<rect class="spark-band" x="68\.89" y="0" width="97\.33" height="92"/>')
+        self.assertEqual(plot.count('class="spark-band-edge"'), 2)
+        self.assertLess(plot.index("spark-grid"), plot.index("spark-band"))        # above the gridline
+        self.assertLess(plot.index("spark-band"), plot.index("spark-area"))        # under the area fill
+        over = self.over(h)
+        self.assertRegex(over, r'<text class="spark-note" x="39\.\d+%" y="4%" dy="12" text-anchor="middle">deload</text>')
+        self.assertIn(", band deload", h)                                          # aria-label
+        self.assertNotIn("<text", plot)
+        quiet = self.spark(band={"from": 2, "to": 5})
+        self.assertNotIn("spark-note", quiet)                                      # no label, no overlay
+        self.assertNotIn("band", re.search(r'aria-label="([^"]*)"', quiet).group(1))
+        self.assertNotIn("spark-band", self.spark())
+
+    def test_band_has_a_hatch_layer_in_pixels_under_the_plot(self):
+        """D66: a light accent's tint washes out in greyscale, so the band also carries a
+        45-degree hatch, in its own non-stretched svg under the plot (a pattern inside the
+        stretched plot would skew)."""
+        h = self.spark(band={"from": 2, "to": 5})
+        hatch = re.search(r'<svg class="spark-hatch".*?</svg>', h, re.S).group(0)
+        pid = re.search(r'<pattern id="(spark-hatch-[0-9a-f]{8})" width="6" height="6" patternUnits="userSpaceOnUse" '
+                        r'patternTransform="rotate\(45\)">', hatch).group(1)
+        self.assertIn(f'fill="url(#{pid})"', hatch)
+        self.assertRegex(hatch, r'<rect x="22\.96%" y="0" width="32\.44%" height="92%"')
+        self.assertNotIn("viewBox", hatch)
+        self.assertLess(h.index("spark-hatch"), h.index('class="spark-plot"'))
+        self.assertEqual(h.count(pid), 2)
+        other = self.spark(band={"from": 3, "to": 5})
+        self.assertNotIn(pid, other)                                   # a different chart, a different id
+        self.assertEqual(h, self.spark(band={"from": 2, "to": 5}))      # and the id is stable across renders
+        self.assertNotIn("spark-hatch", self.spark())
+        self.assertNotIn("spark-hatch", self.spark(mark={"at": 3, "label": "m"}))
+
+    def test_mark_renders_rule_label_and_side(self):
+        h = self.spark(mark={"at": 3, "label": "new plan"}, values=self.LOW)       # 33.8%: label to the right
+        self.assertRegex(self.plot(h), r'<line class="spark-mark" x1="\d+(\.\d+)?" y1="0" x2="\d+(\.\d+)?" y2="92"/>')
+        self.assertRegex(self.over(h), r'<text class="spark-note" x="33\.78%" y="4%" dy="12" dx="4" '
+                                       r'text-anchor="start">new plan</text>')
+        self.assertIn(", mark new plan", h)
+        right = self.spark(mark={"at": 8, "label": "late"}, values=self.LOW)       # 87.9%: label to the left
+        self.assertRegex(self.over(right), r'dx="-4" text-anchor="end">late</text>')
+        edge = self.spark(mark={"at": 9 * 0.7 - 0.01 + 0.0, "label": "m"})         # just under 70%: still start
+        self.assertIn('text-anchor="start"', self.over(edge))
+        self.assertIn("spark-mark", self.spark(mark={"at": 4.5, "label": "m"}))    # fractional
+        self.assertNotIn("spark-mark", self.spark())
+
+    def test_labels_move_to_the_bottom_when_the_line_runs_high_under_them(self):
+        """D66: top by default; at the bottom (above the axis) when the line reaches the
+        top 45% of the plot anywhere under the label, so a label is never on the line."""
+        top = r'y="4%" dy="12"'
+        bottom = r'y="86%" dy="-4"'
+        high = [8, 8, 8, 8, 8, 8, 8, 8, 8, 1]                  # the line runs along the top, then drops
+        for values, want in ((self.LOW, top), (high, bottom)):
+            h = self.spark(values=values, mark={"at": 3, "label": "plan"})
+            self.assertRegex(self.over(h), r'<text class="spark-note" x="33\.78%" ' + want + r' dx="4"')
+            h = self.spark(values=values, band={"from": 1, "to": 3, "label": "dip"})
+            self.assertRegex(self.over(h), r'<text class="spark-note" x="[\d.]+%" ' + want + r' text-anchor="middle">dip<')
+        # the stretch under the label counts, not only the rule's own x: this rule sits
+        # in the low part, its end-anchored label (4 chars, to the left) reaches back over the high part
+        vals = [8, 8, 8, 8, 8, 8, 8, 1, 1, 1]
+        h = self.spark(values=vals, mark={"at": 8, "label": "plan"})
+        self.assertRegex(self.over(h), r'y="86%" dy="-4" dx="-4" text-anchor="end">plan<')
+        # a label at the bottom sits in the overlay, never in the stretched plot
+        self.assertNotIn("<text", self.plot(h))
+        # the line's own interpolated y at the mark counts (a line crossing the 45% mark)
+        self.assertEqual(site._spark_line_top([(0, 80), (300, 20)], 50, 50), 50)
+        self.assertEqual(site._spark_line_top([(0, 80), (300, 20)], 0, 100), 20)
+        # band and mark labels on different sides do not drop each other
+        both = self.spark(values=[8, 8, 8, 8, 8, 8, 1, 1, 1, 1],
+                          band={"from": 0, "to": 3, "label": "hi"}, mark={"at": 7, "label": "lo"})
+        self.assertIn(">hi<", self.over(both))
+        self.assertIn(">lo<", self.over(both))
+
+    def test_band_label_yields_to_a_close_mark_label(self):
+        h = self.spark(band={"from": 2, "to": 5, "label": "deload"}, mark={"at": 3, "label": "plan"})
+        self.assertNotIn("deload", self.over(h))              # centres 39% and 34%: within 25%
+        self.assertIn("plan", self.over(h))
+        self.assertIn("spark-band", self.plot(h))             # the band itself stays
+        far = self.spark(band={"from": 0, "to": 2, "label": "deload"}, mark={"at": 8, "label": "plan"})
+        self.assertIn("deload", self.over(far))
+        self.assertIn("plan", self.over(far))
+        usual = self.spark(usual=4, mark={"at": 8, "label": "plan"})
+        self.assertEqual(self.over(usual).count("<text"), 2)  # usual and mark share the overlay
+
+    def test_new_labels_are_escaped(self):
+        evil = "<b>&\"'<i>"
+        h = self.spark(x_ticks=[{"at": 5, "label": evil}], band={"from": 1, "to": 3, "label": evil},
+                       mark={"at": 8, "label": evil})
+        self.assertNotIn("<b>", h)
+        self.assertNotIn("<i>", h)
+        self.assertGreaterEqual(h.count("&lt;b&gt;"), 3)
+        long_evil = "<script>alert(1)</script>"
+        with self.assertRaises(card.CardError):                          # too long to be a label at all
+            check(one(dict(self.S, band={"from": 1, "to": 3, "label": long_evil})))
+        h = self.spark(mark={"at": 8, "label": "<script>"})
+        self.assertNotIn("<script>", h)
+        self.assertIn("&lt;script&gt;", h)
+
+    def test_quotes_sparkline_has_area_and_no_reference_line(self):
+        h = self.html({"type": "quotes", "items": [{"name": "n", "value": "1", "spark": [10, 20, 15, 30]}]})
+        self.assertEqual(h.count('<polygon class="spark-area"'), 1)
+        self.assertLess(h.index("spark-area"), h.index("spark-line"))
+        self.assertNotIn("spark-ref", h)        # dropped at the design gate: hairline noise
+        self.assertLess(h.index("spark-line"), h.index("spark-dot"))              # the end dot stays, on top
+        area = re.search(r'<polygon class="spark-area" points="([^"]+)"', h).group(1).split()
+        self.assertEqual(len(area), 4 + 2)
+        self.assertIn('role="img"', h)                                              # still labelled
+        self.assertNotIn("spark-ref", self.spark())                                # the big chart has no ref line
+
+    def test_css_for_the_richer_charts(self):
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        self.assertRegex(css, r"\.spark-area \{ fill: var\(--accent\); fill-opacity: \.22; stroke: none;")
+        self.assertRegex(css, r"\.spark-grid \{ stroke: #9a9a9a; stroke-width: 1; vector-effect: non-scaling-stroke; shape-rendering: crispEdges;")
+        self.assertRegex(css, r"\.spark-band \{ fill: var\(--accent\); fill-opacity: \.14;")
+        self.assertRegex(css, r"\.spark-band-edge \{[^}]*stroke-width: 1\.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke;")
+        self.assertRegex(css, r"\.spark-mark \{[^}]*stroke-width: 2; vector-effect: non-scaling-stroke;")
+        self.assertRegex(css, r"\.b-figures \.fig \{[^}]*border-top: 4px solid var\(--accent\);")
+
+    def test_figures_keep_their_ink_border_with_an_accent_top(self):
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        rule = re.search(r"\.b-figures \.fig \{([^}]*)\}", css).group(1)
+        self.assertLess(rule.index("border: var(--rule-thick)"), rule.index("border-top: 4px solid var(--accent)"))
 
 
 class TestSourceChips(unittest.TestCase):
@@ -1777,6 +2086,148 @@ class TestFrontPage(EditionCase):
         idx = self.front([(f"c{i}", good(f"c{i}"), {}) for i in range(9)])["index.html"]
         self.assertIn('class="index index--compact"', idx)
 
+    def test_tile_trend_draws_a_mini_spark_only_on_rows_that_have_one(self):
+        """D66: a row whose tile has `trend` gets an aria-hidden svg before the minutes
+        cell; rows without one, and unavailable rows, have none."""
+        withtrend = good("b", screens=1)
+        withtrend["tile"] = {"fact": "Up on the week", "trend": [3, 1, 4, 1, 5]}
+        long_ = self.words(600, "c")
+        long_["tile"] = {"fact": "Long one", "trend": [1, 2]}
+        idx = self.front([("a", good("a"), {"lead": True}), ("b", withtrend, {}), ("c", long_, {}),
+                          ("d", good("d", screens=1), {})])["index.html"]
+        rows = re.findall(r'<a class="row [^"]*"[^>]*>.*?</a>', idx, re.S)
+        self.assertEqual(len(rows), 3)
+        b, c, d = rows
+        self.assertEqual(b.count("<svg"), 1)
+        self.assertIn('<svg class="spark row-spark" viewBox="0 0 72 26" aria-hidden="true" focusable="false">', b)
+        self.assertNotIn("aria-label", b)
+        self.assertNotIn("role=", b)
+        self.assertIn('<polygon class="spark-area"', b)
+        self.assertNotIn("spark-ref", b)
+        self.assertIn('class="row tile-teal row--spark"', b)
+        self.assertEqual(re.search(r'<circle class="spark-dot"[^>]* r="([^"]+)"', b).group(1), "3.5")
+        self.assertLess(b.index("row-body"), b.index("<svg"))
+        self.assertIn('row--spark row--min', c)                        # 3 minutes: both cells
+        self.assertLess(c.index("<svg"), c.index("row-min"))             # the spark sits before the minutes
+        self.assertEqual(d.count("<svg"), 0)
+        self.assertNotIn("row--spark", d)
+        self.assertEqual(idx.count("row-spark"), 2)                    # the lead has its own class
+
+    def test_text_estimate_is_monotonic_and_classed(self):
+        px = lambda t, table=site._FACT_MAP: site._text_px(t, table, 17)
+        base = "Frost likely"
+        for extra in ("i", "m", " ", "7", "W", "\u2014", "\u4e2d"):
+            self.assertGreater(px(base + extra), px(base), extra)
+            self.assertGreater(px(base + extra + extra), px(base + extra), extra)
+        self.assertLess(px("iii"), px("aaa"))
+        self.assertLess(px("aaa"), px("AAA"))
+        self.assertLess(px("AAA"), px("mmm"))
+        self.assertEqual(px(""), 0)
+        self.assertGreater(px("\u4e2d"), px("W") * 0.99)                      # an unknown character counts as wide
+        self.assertGreater(site._text_px("ab", site._NAME_MAP, 16), site._text_px("a", site._NAME_MAP, 16))
+        # wrapping: a narrower line never takes fewer lines, a longer text never fewer
+        text = "Frost likely before dawn with wind from the north at ten miles an hour"
+        lines = [site._wrap_lines(text, w, site._FACT_MAP, 17) for w in (400, 300, 200, 100, 50)]
+        self.assertEqual(lines, sorted(lines))
+        self.assertEqual(site._wrap_lines("", 200, site._FACT_MAP, 17), 1)
+        self.assertGreaterEqual(site._wrap_lines("W" * 40, 100, site._FACT_MAP, 17), 5)   # an unbreakable word breaks anywhere
+
+    def test_spark_fit_rule(self):
+        fits = site._spark_fits
+        self.assertTrue(fits("Markets", "Closed", False, "", True))
+        self.assertTrue(fits("House & gear", "1 open note", False, "", True))
+        self.assertFalse(fits("House and gear", "1 open note", False, "", True))          # a longer name leaves less for the fact
+        self.assertFalse(fits("Weather", "Dry 9am-4:42pm, high 35F", False, "", True))     # one line cannot hold it beside a spark
+        self.assertFalse(fits("Alerts", "4 strong matches, usual 2", False, "", True))
+        self.assertTrue(fits("Weather", "Dry 9am-4:42pm, high 35F", False, "", False))     # roomy: two lines hold it
+        self.assertTrue(fits("Markets", "Closed", False, "", False))
+        # a stamp, a minutes cell and a longer name each take room
+        self.assertTrue(fits("House & gear", "1 open note", False, "", True))
+        self.assertFalse(fits("House & gear", "1 open note", True, "", True))             # the stamp
+        self.assertFalse(fits("House & gear", "1 open note", False, "16 m", True))        # the minutes cell
+        self.assertTrue(fits("Garden", "Dry", True, "16 m", True))
+        self.assertFalse(fits("A very long channel name indeed", "x", False, "", True))
+        # roomy: a fact that would take a third line is dropped, and the spark may not add a line
+        self.assertFalse(fits("Radar", "word " * 30, False, "", False))
+        edge = next(n for n in range(1, 60) if site._wrap_lines("w" * n, 268 - 8, site._FACT_MAP, 17) == 2
+                    and site._wrap_lines("w" * n, 350, site._FACT_MAP, 17) == 1)
+        self.assertFalse(fits("Radar", "w" * edge, False, "", False))                       # one line bare, two beside the spark: kept off
+        self.assertTrue(fits("Radar", "w" * 8, False, "", False))
+
+    def test_only_rows_whose_text_fits_get_a_spark(self):
+        long_ = good("weather", screens=1)
+        long_["tile"] = {"fact": "Dry 9am-4:42pm, high 35F", "trend": [1, 2, 3]}
+        short = good("markets", screens=1)
+        short["tile"] = {"fact": "Closed", "trend": [1, 2, 3]}
+        specs = [("a", good("a", screens=1), {"lead": True}), ("weather", long_, {}),
+                 ("markets", short, {})]
+        specs += [(f"x{i}", good(f"x{i}", screens=1), {}) for i in range(7)]   # nine rows: compact
+        idx = self.front(specs)["index.html"]
+        self.assertIn("index--compact", idx)
+        rows = re.findall(r'<a class="row [^"]*"[^>]*>.*?</a>', idx, re.S)
+        self.assertNotIn("<svg", rows[0])                                       # long fact: no room, no spark
+        self.assertIn("row-spark", rows[1])                                    # short fact: spark
+        # the same card in a roomy index (two lines for the fact) keeps its spark
+        idx = self.front(specs[:3])["index.html"]
+        self.assertNotIn("index--compact", idx)
+        self.assertEqual(idx.count('<svg class="spark row-spark"'), 2)
+
+    def test_lead_with_a_trend_draws_a_lead_spark(self):
+        lead = good("a", screens=1)
+        lead["tile"] = {"fact": "Headline", "detail": "Dek", "trend": [1, 5, 2, 8]}
+        idx = self.front([("a", lead, {"lead": True}), ("b", good("b"), {})])["index.html"]
+        self.assertIn('<a class="lead tile-blue lead--spark"', idx)
+        m = re.search(r'<svg class="spark lead-spark" viewBox="0 0 96 34" aria-hidden="true" focusable="false">'
+                      r'.*?</svg></a>', idx, re.S)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(0).count("<polygon"), 1)
+        self.assertNotIn("row-spark", idx)
+        plain = good("a", screens=1)
+        plain["tile"] = {"fact": "Headline", "detail": "Dek"}
+        idx = self.front([("a", plain, {"lead": True}), ("b", good("b"), {})])["index.html"]
+        self.assertNotIn("lead-spark", idx)
+        self.assertNotIn("lead--spark", idx)
+
+    def test_unavailable_row_has_no_spark_and_a_stale_one_keeps_it(self):
+        self.edition(["a", "b", "c", "u"])
+        d = good("b", screens=1)
+        d["tile"] = {"fact": "Was fine", "trend": [1, 2, 3]}
+        self.file_channel("a", good("a"), lead=True)
+        pb = self.file_channel("b", d)
+        self.file_channel("c", good("c"))
+        self.file_channel("u", good("u")).unlink()
+        build.build("2026-01-01")
+        pb.unlink()
+        build.build("2026-01-02")
+        idx = self.site_files("2026-01-02")["index.html"]
+        self.assertIn("row-spark", idx)                        # stale: the last card still draws
+        self.assertIn("Not updated since", idx)
+        # an unavailable channel (no card ever) has no spark
+        row = re.search(r'<div class="row [^"]*row-unavailable">.*?</div>', idx, re.S)
+        self.assertIsNotNone(row)
+        self.assertNotIn("<svg", row.group(0))
+
+    def test_tile_text_stays_escaped_beside_a_trend_and_the_svg_holds_numbers_only(self):
+        d = good("b", screens=1)
+        d["tile"] = {"fact": EVIL, "trend": [1, 2, 3]}
+        idx = self.front([("a", good("a"), {"lead": True}), ("b", d, {})])["index.html"]
+        self.assertNotIn("<script>", idx)
+        self.assertIn("&lt;script&gt;", idx)
+        svg = re.search(r'<svg class="spark row-spark".*?</svg>', idx, re.S).group(0)
+        self.assertNotIn("<text", svg)
+        self.assertNotIn("aria-label", svg)
+        self.assertRegex(re.sub(r'class="[^"]*"|viewBox="[^"]*"|aria-hidden="true"|focusable="false"', "", svg),
+                         r'^<svg\s+><polygon\s+points="[\d. ,]+"/><polyline\s+points="[\d. ,]+"/>'
+                         r'<circle\s+cx="[\d.]+" cy="[\d.]+" r="[\d.]+"/></svg>$')
+
+    def test_css_for_mini_trends(self):
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        self.assertRegex(css, r"\.row-spark \{ width: 72px; height: 26px; \}")
+        self.assertRegex(css, r"\.index--compact \.row-spark \{ width: 62px; height: 22px; \}")
+        self.assertRegex(css, r"\.lead-spark \{[^}]*width: 96px; height: 34px;")
+        self.assertRegex(css, r"\.row-spark, \.lead-spark \{ --ct: var\(--accent\); \}")
+        self.assertRegex(css, r"\.index--compact \.row--spark \.row-name \{ flex: 0 0 auto; max-width: 100%; \}")
+
     def test_no_lead_flag_means_no_lead_block(self):
         idx = self.front([("a", good("a"), {}), ("b", good("b"), {})])["index.html"]
         self.assertNotIn('class="lead', idx)
@@ -1934,15 +2385,20 @@ d.querySelectorAll("body *").forEach(function(el){
 });
 d.querySelectorAll(".row").forEach(function(el){
   var q=function(s){var x=el.querySelector(s);return x?x.getBoundingClientRect():null};
-  var m=q(".row-min"), n=q(".row-name"), f=q(".row-fact");
-  rows.push({h:el.getBoundingClientRect().height, min:m&&m.height, minw:m&&m.width,
-             name:n&&n.height, fact:f&&f.height});
+  var m=q(".row-min"), n=q(".row-name"), f=q(".row-fact"), k=q(".row-spark"), r=el.getBoundingClientRect();
+  rows.push({h:r.height, min:m&&m.height, minw:m&&m.width,
+             name:n&&n.height, fact:f&&f.height, factw:f&&f.width,
+             nt:!!n&&n.scrollWidth>n.clientWidth+1, ft:!!f&&(f.scrollWidth>f.clientWidth+1||f.scrollHeight>f.clientHeight+1),
+             sk:k&&{w:k.width, h:k.height, in:(k.top>=r.top-0.5 && k.bottom<=r.bottom+0.5 && k.right<=r.right+0.5)}});
 });
 var ix=d.querySelector(".index"); if(ix) bottom=ix.getBoundingClientRect().bottom;
 var lead=d.querySelector(".lead"), tag=d.querySelector(".lead-tag"), lf=d.querySelector(".lead-fact");
 parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, sh:de.scrollHeight, over:over, rows:rows, bottom:bottom,
   lead:lead&&lead.getBoundingClientRect().height, tag:tag&&tag.getBoundingClientRect().height,
-  leadfact:lf&&lf.getBoundingClientRect().height}),"*");
+  leadfact:lf&&lf.getBoundingClientRect().height,
+  leadsk:(function(){var k=d.querySelector(".lead-spark"); if(!k||!lead) return null;
+    var b=k.getBoundingClientRect(), l=lead.getBoundingClientRect();
+    return {w:b.width, h:b.height, in:(b.top>=l.top && b.bottom<=l.bottom && b.right<=l.right)}})()}),"*");
 })();
 </script>"""
 
@@ -1960,7 +2416,7 @@ class TestFrontFit(EditionCase):
     LONG = ("A long fact that needs two lines at phone width and then runs on past them "
             "so the clamp has something to cut, in full sentences")
 
-    def build(self, count, lead=True, fact=None):
+    def build(self, count, lead=True, fact=None, trend=False):
         names = self.NAMES[:count]
         ids = [n.lower().replace(" and ", "-").replace(" ", "-") for n in names]
         self.edition(ids)
@@ -1973,6 +2429,8 @@ class TestFrontFit(EditionCase):
                 tile["tone"] = "warn"
             elif name == "Night":
                 tile["tone"] = "good"
+            if trend:   # D66: every channel, lead included, carries a mini trend
+                tile["trend"] = [3, 1, 4, 1, 5, 9, 2, 6]
             card_ = good(cid, tile=tile, screens=1)
             if name == "Long reads":
                 card_["tile"]["detail"] = "16 min read"
@@ -2020,7 +2478,14 @@ class TestFrontFit(EditionCase):
                 self.assertGreaterEqual(row["minw"], 24)
             self.assertLessEqual(row["name"], 24, "channel name wrapped")
             self.assertLessEqual(row["fact"], 21 if compact else 45, "fact over its line limit")
+            if row["sk"]:   # D66: a fixed cell that never makes the row taller or leaves it
+                self.assertTrue(row["sk"]["in"], "spark outside its row")
+                self.assertLessEqual(row["sk"]["h"], 22 if compact else 26)
+                self.assertGreaterEqual(row["factw"], 90, "the spark squeezed the fact text")
         if lead:
+            if r["leadsk"]:
+                self.assertTrue(r["leadsk"]["in"], "lead spark outside the lead block")
+                self.assertEqual((r["leadsk"]["w"], r["leadsk"]["h"]), (96, 34))
             self.assertLessEqual(r["tag"], 24, "lead tag wrapped")
             self.assertLessEqual(r["leadfact"], 3 * 26 * 1.12 + 2, "lead headline over three lines")
         else:
@@ -2073,6 +2538,126 @@ class TestFrontFit(EditionCase):
             with self.subTest(size=size):
                 r = self.check_layout(files, size, 8)    # rows 56px or more, facts at most two lines
                 self.assertTrue(any(row["fact"] > 30 for row in r["rows"]), "a long fact should take two lines")
+
+    def test_mini_trends_keep_rows_and_the_lead_inside_the_screen(self):
+        """D66: a spark cell on every row and on the lead, roomy and compact, at every
+        width: no overflow, rows no taller than before, text still readable."""
+        for count, compact in ((6, False), (9, False), (10, True), (13, True)):
+            plain, rich = self.build(count), self.build(count, trend=True)
+            # a row keeps its spark only where its text fits beside it (the estimate decides)
+            kept = rich["index.html"].count('<svg class="spark row-spark"')
+            self.assertGreaterEqual(kept, 1)
+            self.assertLessEqual(kept, count - 1)
+            self.assertEqual(rich["index.html"].count('<svg class="spark lead-spark"'), 1)
+            self.assertEqual(('class="index index--compact"' in rich["index.html"]), compact)
+            for size in self.WIDTHS:
+                with self.subTest(count=count, size=size):
+                    r = self.check_layout(rich, size, count - 1, compact=compact)
+                    self.assertIsNotNone(r["leadsk"])
+                    base = self.measure(plain, size)
+                    # only the lead grows (its dek row is as tall as the spark, 34px), by a
+                    # line at most; the index rows do not
+                    self.assertLessEqual(r["bottom"], base["bottom"] + 24, "trends made the page taller")
+                    if size[0] == 412:
+                        self.assertLessEqual(r["bottom"], size[1] - 24)
+                    for a, b in zip(r["rows"], base["rows"]):
+                        self.assertLessEqual(a["h"], b["h"] + 0.5, "a row grew")
+
+    PAIRS = [   # (channel name, tile fact): short, long, stamped and two-line shapes (fictional)
+        ("Weather", "Dry 9am-4:42pm, high 35F"), ("Alerts", "4 strong matches, usual 2"),
+        ("House and gear", "1 open note"), ("Markets", "Closed"), ("Desk", "Nothing needs you"),
+        ("Primer", "Coefficient of performance"), ("Reading", "Europe's data centers"),
+        ("Garden", "Frost likely before dawn"), ("Night", "Last sync ends Oct 28"),
+        ("Mail", "3 unread"), ("Radar", "12 of 14 jobs green, one retry"), ("Commute", "Clear")]
+
+    def build_pairs(self, pairs, trend=True, stamp=()):
+        ids = [f"c{i}" for i in range(len(pairs))]
+        self.edition(ids)
+        for i, (cid, (name, fact)) in enumerate(zip(ids, pairs)):
+            tile = {"fact": fact}
+            if i == 0:
+                tile["detail"] = "A dek, so the lead is promoted"
+            if trend:
+                tile["trend"] = [3, 1, 4, 1, 5, 9, 2, 6]
+            if i in stamp:
+                tile["tone"] = "warn"
+            self.file_channel(cid, good(cid, tile=tile, screens=1), title=name,
+                              **({"lead": True} if i == 0 else {}))
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        return site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
+
+    def test_a_spark_never_ellipsizes_the_text_beside_it_at_412(self):
+        """D66: a row keeps its mini sparkline only when the name and the fact are estimated
+        to fit beside it; nothing a kept spark sits beside is cut, in compact or roomy rows."""
+        for count, compact in ((12, True), (6, False)):
+            pairs = [("Briefing", "Headline of the day")] + self.PAIRS[:count]
+            files = self.build_pairs(pairs, stamp=(2, 5))
+            idx = files["index.html"]
+            self.assertEqual(("index--compact" in idx), compact)
+            r = self.measure(files, (412, 714))
+            self.assertEqual(len(r["rows"]), count)
+            kept = [row for row in r["rows"] if row["sk"]]
+            self.assertTrue(kept, "every spark was dropped")
+            self.assertLess(len(kept), count, "no spark was dropped")
+            for row in kept:
+                self.assertFalse(row["nt"], "a name was cut beside a spark")
+                self.assertFalse(row["ft"], "a fact was cut beside a spark")
+            self.assertEqual(r["over"], [])
+
+    def test_a_dropped_spark_leaves_the_row_exactly_as_it_was(self):
+        pairs = [("Briefing", "Headline of the day"), ("Weather", "Dry 9am-4:42pm, high 35F")] + self.PAIRS[1:11]
+        with_trend = self.build_pairs(pairs)["index.html"]
+        self.assertIn("index--compact", with_trend)
+        row = lambda h: re.search(r'<a class="row [^"]*"[^>]*><span class="row-bar"[^>]*></span>'
+                                  r'<span class="row-body"><span class="row-name">Weather</span>.*?</a>', h, re.S).group(0)
+        self.assertNotIn("<svg", row(with_trend))
+        self.assertNotIn("row--spark", row(with_trend))
+        self.assertIn("row--spark", with_trend)                     # others kept theirs
+        self.assertEqual(row(with_trend), row(self.build_pairs(pairs, trend=False)["index.html"]))
+
+    def test_the_text_estimate_is_never_below_chrome(self):
+        """Calibration of site._FACT_EM and _NAME_EM: the rendered width of real strings in
+        the theme's own row styles (headless Chrome, 412px) is at or under the estimate."""
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        names = [n for n, _ in self.PAIRS] + ["I", "Illinois", "Wow", "Mill Wharf", "AI", "W.M. Jam"]
+        facts = [f for _, f in self.PAIRS] + [
+            "Nothing needs you", "Mmm wow, Mwm mw WM", "Illinois lilies still in bloom", "A longer fact that runs on",
+            "Sunrise 7:21, sunset 16:48", "Northwind 100 +0.4%, Harbor Bond 10y 3.82%", "Frost likely, wind 5-10 mph",
+            "Quick summary: 12 of 14 jobs green", "Rates \u2013 up \u2191 3% (week)", "WWW MMM @ 100%"]
+        d = Path(self.tmp.name) / "calib"
+        d.mkdir(exist_ok=True)
+        (d / "theme.css").write_text(site_css())
+        spans = "".join(
+            f'<span class="{"row-name" if k == "n" else "row-fact"}" id="s{i}" style="position:absolute;white-space:nowrap;'
+            f'max-width:none;display:inline-block;overflow:visible;-webkit-line-clamp:unset;flex:none">{html.escape(t)}</span>'
+            for i, (k, t) in enumerate([("n", n) for n in names] + [("f", f) for f in facts]))
+        count = len(names) + len(facts)
+        (d / "probe.html").write_text(
+            '<html><head><link rel="stylesheet" href="theme.css"></head><body><div class="index index--compact">'
+            f'<a class="row"><span class="row-bar"></span><span class="row-body" style="position:relative">{spans}</span></a>'
+            f'</div><script>var r=[];for(var i=0;i<{count};i++)r.push(document.getElementById("s"+i).getBoundingClientRect().width);'
+            'document.body.setAttribute("data-m",JSON.stringify(r))</script></body></html>')
+        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--dump-dom", "--window-size=412,714",
+                              "--virtual-time-budget=2000", (d / "probe.html").as_uri()],
+                             capture_output=True, text=True, timeout=90).stdout
+        m = re.search(r'data-m="([^"]*)"', out)
+        self.assertIsNotNone(m)
+        real = json.loads(html.unescape(m.group(1)))
+        est = ([site._text_px(n.upper(), site._NAME_MAP, site.ROW_NAME_PX) for n in names]
+               + [site._text_px(f, site._FACT_MAP, site.ROW_FACT_PX) for f in facts])
+        for text, r_, e in zip(names + facts, real, est):
+            self.assertGreaterEqual(e, r_, f"estimate under the rendered width for {text!r}")
+
+    def test_mini_trends_with_long_facts_stay_on_their_lines(self):
+        for count, compact in ((9, False), (13, True)):
+            files = self.build(count, fact=self.LONG, trend=True)
+            for size in self.WIDTHS:
+                with self.subTest(count=count, size=size):
+                    self.check_layout(files, size, count - 1, compact=compact)
 
     def test_index_only_page_without_a_lead_fits(self):
         files = self.build(2, lead=False)

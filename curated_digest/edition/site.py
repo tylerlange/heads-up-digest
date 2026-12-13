@@ -22,6 +22,7 @@ import dataclasses
 import hashlib
 import html
 import json
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -113,10 +114,15 @@ def _trend(values) -> str:
     return "up" if values[-1] > values[0] else "down" if values[-1] < values[0] else "flat"
 
 
-def _spark_svg(values, w, h, pad, cls, label) -> str:
+def _spark_svg(values, w, h, pad, cls, label, *, dot=4.5, decor=False) -> str:
     """D53: the small sparkline of a quotes row: one polyline in a fixed viewBox,
     last point marked, no axes, no text. Card text reaches the SVG only through
-    `_e` in aria-label. The full chart of a `spark` block is `_spark_chart`."""
+    `_e` in aria-label. The full chart of a `spark` block is `_spark_chart`.
+    D66: a tinted area under the line (a dotted start-value line was tried and
+    dropped at the design gate: five stacked rows of hairlines read as noise).
+    `decor` is for the front page's mini trends (tile.trend): the row already
+    states the fact in text, so the svg is hidden from readers and carries no
+    label."""
     lo, hi = min(values), max(values)
     span = (hi - lo) or 1.0
     n = len(values)
@@ -126,10 +132,14 @@ def _spark_svg(values, w, h, pad, cls, label) -> str:
         y = h / 2 if hi == lo else pad + (h - 2 * pad) * (1 - (v - lo) / span)
         pts.append((x, y))
     line = " ".join(f"{_n(x)},{_n(y)}" for x, y in pts)
-    aria = f"{label}: from {_label_num(values[0])} to {_label_num(values[-1])}"
-    return (f'<svg class="{cls}" viewBox="0 0 {w} {h}" role="img" aria-label="{_e(aria)}" '
-            f'focusable="false"><polyline class="spark-line" points="{line}"/>'
-            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="4.5"/></svg>')
+    base = _n(h - pad)
+    area = f"{line} {_n(pts[-1][0])},{base} {_n(pts[0][0])},{base}"
+    aria = (' aria-hidden="true"' if decor else
+            f' role="img" aria-label="{_e(f"{label}: from {_label_num(values[0])} to {_label_num(values[-1])}")}"')
+    return (f'<svg class="{cls}" viewBox="0 0 {w} {h}"{aria} focusable="false">'
+            f'<polygon class="spark-area" points="{area}"/>'
+            f'<polyline class="spark-line" points="{line}"/>'
+            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="{dot}"/></svg>')
 
 
 def _quotes(b) -> str:
@@ -240,6 +250,54 @@ SPARK_TOP, SPARK_BOTTOM = 8, 92
 SPARK_XROW = 22                 # px, the row of start and end labels when given
 
 
+SPARK_TICK_LEN = 4              # D66: an x tick mark, in plot units up from the axis
+SPARK_LABEL_GAP = 18            # D66: % of the width an x tick label keeps from the end labels and from each other
+SPARK_NOTE_GAP = 25             # D66: % of the width; a band label this close to the mark label is dropped
+SPARK_CHAR_PCT = 4.5            # D66: a 16px label character as % of the plot width, estimated for a 360px phone
+SPARK_PAD_PCT = 2               # D66: clear space kept between two labels, same unit
+
+
+def _spark_px(at, n) -> float:
+    """D66: the plot x (in viewBox units) of a position along the series."""
+    return 4 + (SPARK_VW - 8) * at / (n - 1)
+
+
+def _spark_pct(at, n) -> float:
+    """D66: the same position as a percentage of the chart's width, for the
+    overlay and the x-label row (no viewBox, so they are positioned by percent)."""
+    return _spark_px(at, n) / SPARK_VW * 100
+
+
+SPARK_HATCH = 6                 # D66: px between the band's 45-degree hatch lines
+SPARK_HIGH_PCT = 45             # D66: a label whose stretch of line reaches the top 45% of the plot goes to the bottom
+SPARK_NOTE_LOW = 14             # D66: a bottom label's baseline, % up from the plot's bottom edge (just above the axis)
+
+
+def _spark_line_top(pts, a_pct, b_pct) -> float:
+    """D66: the smallest y (plot units, 0 at the top) the polyline reaches between
+    two x positions given as % of the width; interpolated at the ends, vertices
+    between them counted."""
+    a, b = sorted((a_pct / 100 * SPARK_VW, b_pct / 100 * SPARK_VW))
+    a, b = max(a, pts[0][0]), min(b, pts[-1][0])
+    if a > b:   # the stretch is past the line's ends: the nearest point
+        a = b = min(max(a, pts[0][0]), pts[-1][0])
+    def at(x):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            if x0 <= x <= x1:
+                return y0 if x1 == x0 else y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        return pts[-1][1]
+    return min([at(a), at(b)] + [py for px, py in pts if a <= px <= b])
+
+
+def _spark_mid(lo, hi):
+    """D66: the scale's midpoint, rounded to the precision of the end labels (a
+    17.5 between 14 and 21 reads 18, a 17.05 between 14 and 20.1 reads 17.1, half
+    up). The gridline is drawn at the rounded value, so the label sits on its line."""
+    places = max(len(t.split(".")[1]) if "." in t else 0 for t in (_label_num(lo), _label_num(hi)))
+    q = 10 ** places
+    return math.floor((lo + hi) / 2 * q + 0.5) / q
+
+
 def _spark_chart(b) -> str:
     """D62: the `spark` block's chart. A left axis with the low and high of the
     scale labelled at its two ends, a baseline, the line with its last point
@@ -247,20 +305,34 @@ def _spark_chart(b) -> str:
     "usual <value>" at its right end, and optional `x_start` / `x_end` labels under
     the ends. Every stroke is 2px or more and black or the tone colour; meaning
     rests on position and text, not colour. Numbers are formatted here; card text
-    reaches the SVG only as escaped text."""
+    reaches the SVG only as escaped text.
+    D66: a tinted area under the line and a hairline at the scale's midpoint with
+    its own label, always; and the optional `x_ticks` (marks on the bottom axis,
+    labels in the x row), `band` (a shaded, dash-edged x range) and `mark` (a solid
+    vertical rule), each with a label in the overlay or the x row. Text still never
+    sits in the stretched plot."""
     vals = list(b.values)
     scale = vals + ([b.usual] if b.usual is not None else [])
     lo, hi = min(scale), max(scale)
     span = (hi - lo) or 1.0
     top, bottom = SPARK_TOP, SPARK_BOTTOM
     lo_t, hi_t, last_t = _label_num(lo), _label_num(hi), _label_num(vals[-1])
+    mid = _spark_mid(lo, hi)
+    mid_t = _label_num(mid)
+    # One test for the line, the tick and the label: the rounded midpoint must sit
+    # strictly inside the scale (a sub-precision span rounds it outside) and say
+    # something the end labels do not.
+    # A `usual` line is the chart's reference; a second, arbitrary level beside it
+    # reads as two references (design gate 2026-12-13), so no midpoint then.
+    show_mid = b.usual is None and lo < mid < hi and mid_t not in (hi_t, lo_t)
     y = lambda v: (top + bottom) / 2 if hi == lo else top + (bottom - top) * (1 - (v - lo) / span)
     n = len(vals)
-    pts = [(4 + (SPARK_VW - 8) * i / (n - 1), y(v)) for i, v in enumerate(vals)]
+    pts = [(_spark_px(i, n), y(v)) for i, v in enumerate(vals)]
     line = " ".join(f"{_n(px)},{_n(py)}" for px, py in pts)
+    area = f"{line} {_n(pts[-1][0])},{bottom} {_n(pts[0][0])},{bottom}"
     lx, ly = pts[-1]
     # left strip: tick marks and the scale's ends (percent y, 5px down to the baseline)
-    lw = 10 * max(len(lo_t), len(hi_t)) + 14
+    lw = 10 * max(len(lo_t), len(hi_t), len(mid_t) if show_mid else 0) + 14
     left = []
     if hi == lo:   # a flat series has one level: one label, on the line
         left.append(f'<text class="spark-tick" x="{lw - 8}" y="50%" dy="5" text-anchor="end">{_e(hi_t)}</text>')
@@ -268,9 +340,35 @@ def _spark_chart(b) -> str:
         for yy, t in ((top, hi_t), (bottom, lo_t)):
             left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{yy}%" x2="{lw}" y2="{yy}%"/>')
             left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy}%" dy="5" text-anchor="end">{_e(t)}</text>')
-    plot = [f'<line class="spark-axis" x1="1" y1="{top}" x2="1" y2="{bottom}"/>',
-            f'<line class="spark-axis" x1="0" y1="{bottom}" x2="{SPARK_VW}" y2="{bottom}"/>']
-    over = ""
+        my = y(mid)   # the rounded midpoint, a hair off the plot's middle at most
+        if show_mid:
+            left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{_n(my)}%" x2="{lw}" y2="{_n(my)}%"/>')
+            left.append(f'<text class="spark-tick" x="{lw - 8}" y="{_n(my)}%" dy="5" '
+                        f'text-anchor="end">{_e(mid_t)}</text>')
+    # plot, bottom to top: gridline, band, area, axes, usual, ticks, mark, line, dot
+    plot = []
+    if show_mid:
+        plot.append(f'<line class="spark-grid" x1="0" y1="{_n(y(mid))}" '
+                    f'x2="{SPARK_VW}" y2="{_n(y(mid))}"/>')
+    over = []   # overlay text, positioned by percent
+    band, mark = b.band, b.mark
+    if band:
+        x1, x2 = _spark_px(band["from"], n), _spark_px(band["to"], n)
+        plot.append(f'<rect class="spark-band" x="{_n(x1)}" y="0" width="{_n(x2 - x1)}" height="{bottom}"/>')
+        plot.append(f'<line class="spark-band-edge" x1="{_n(x1)}" y1="0" x2="{_n(x1)}" y2="{bottom}"/>')
+        plot.append(f'<line class="spark-band-edge" x1="{_n(x2)}" y1="0" x2="{_n(x2)}" y2="{bottom}"/>')
+    plot.append(f'<polygon class="spark-area" points="{area}"/>')
+    hatch = ""
+    if band:   # D66: a hatch under the plot, in px (the plot is stretched, so it cannot hold one)
+        hid = "spark-hatch-" + hashlib.sha1(repr((b.values, band, n)).encode()).hexdigest()[:8]
+        h1, h2 = _spark_pct(band["from"], n), _spark_pct(band["to"], n)
+        hatch = ('<svg class="spark-hatch" aria-hidden="true" focusable="false">'
+                 f'<defs><pattern id="{hid}" width="{SPARK_HATCH}" height="{SPARK_HATCH}" '
+                 f'patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+                 f'<line class="spark-hatch-line" x1="0" y1="0" x2="0" y2="{SPARK_HATCH}"/></pattern></defs>'
+                 f'<rect x="{_n(h1)}%" y="0" width="{_n(h2 - h1)}%" height="{bottom}%" fill="url(#{hid})"/></svg>')
+    plot += [f'<line class="spark-axis" x1="1" y1="{top}" x2="1" y2="{bottom}"/>',
+             f'<line class="spark-axis" x1="0" y1="{bottom}" x2="{SPARK_VW}" y2="{bottom}"/>']
     if b.usual is not None:
         uy = y(b.usual)
         plot.append(f'<line class="spark-usual" x1="0" y1="{_n(uy)}" x2="{SPARK_VW}" y2="{_n(uy)}"/>')
@@ -281,30 +379,93 @@ def _spark_chart(b) -> str:
         below = sum(py for _, py in tail) / len(tail) > uy
         above = below if not (uy < 14 or uy > 86) else uy > 86
         dy = -6 if above else 19
-        over = ('<svg class="spark-over" aria-hidden="true" focusable="false">'
-                f'<text class="spark-note" x="100%" y="{_n(uy)}%" dy="{dy}" text-anchor="end">'
-                f'usual {_e(_label_num(b.usual))}</text></svg>')
+        over.append(f'<text class="spark-note" x="100%" y="{_n(uy)}%" dy="{dy}" text-anchor="end">'
+                    f'usual {_e(_label_num(b.usual))}</text>')
+    for t in b.x_ticks or ():
+        tx = _n(_spark_px(t["at"], n))
+        plot.append(f'<line class="spark-xtick" x1="{tx}" y1="{bottom - SPARK_TICK_LEN}" x2="{tx}" y2="{bottom}"/>')
+    if mark:
+        mx = _n(_spark_px(mark["at"], n))
+        plot.append(f'<line class="spark-mark" x1="{mx}" y1="0" x2="{mx}" y2="{bottom}"/>')
     plot.append(f'<polyline class="spark-line" points="{line}"/>')
     # a zero-length line with a round cap is a dot that no stretching can squash
     plot.append(f'<line class="spark-dot" x1="{_n(lx)}" y1="{_n(ly)}" x2="{_n(lx)}" y2="{_n(ly)}"/>')
+    # band and mark labels sit inside the plot, in the overlay. D66: a mark label
+    # hangs off its rule on the side with room; a band label is centred on its band
+    # but kept inside the plot. Each goes at the top, or at the bottom just above the
+    # axis when the line runs through the top SPARK_HIGH_PCT of the plot anywhere
+    # under the label (a label on the line is unreadable). A band label is dropped
+    # when the mark label is on the same side and within 25% of the width or would
+    # overlap it (estimated extents).
+    def note(x_attr, text, anchor, high, dx=0):
+        yy = f'y="{100 - SPARK_NOTE_LOW}%" dy="-4"' if high else 'y="4%" dy="12"'
+        dxa = f' dx="{dx}"' if dx else ""
+        return (f'<text class="spark-note" x="{x_attr}%" {yy}{dxa} text-anchor="{anchor}">'
+                f'{_e(text)}</text>')
+    mark_pct = _spark_pct(mark["at"], n) if mark else None
+    mark_ext = mark_high = None
+    if mark:
+        mw = len(mark["label"]) * SPARK_CHAR_PCT
+        right_side = mark_pct > 70 or mark_pct + SPARK_PAD_PCT + mw > 100
+        mark_ext = ((mark_pct - SPARK_PAD_PCT - mw, mark_pct) if right_side
+                    else (mark_pct, mark_pct + SPARK_PAD_PCT + mw))
+        mark_high = _spark_line_top(pts, *mark_ext) < SPARK_HIGH_PCT
+    if band and band.get("label"):
+        bw = min(len(band["label"]) * SPARK_CHAR_PCT, 100)
+        centre = (_spark_pct(band["from"], n) + _spark_pct(band["to"], n)) / 2
+        centre = min(max(centre, bw / 2), 100 - bw / 2)
+        band_high = _spark_line_top(pts, centre - bw / 2, centre + bw / 2) < SPARK_HIGH_PCT
+        clash = mark and band_high == mark_high and (
+            abs(centre - mark_pct) <= SPARK_NOTE_GAP
+            or (centre - bw / 2 < mark_ext[1] + SPARK_PAD_PCT
+                and centre + bw / 2 > mark_ext[0] - SPARK_PAD_PCT))
+        if not clash:
+            over.append(note(_n(centre), band["label"], "middle", band_high))
+    if mark:
+        over.append(note(_n(mark_pct), mark["label"], "end" if right_side else "start", mark_high,
+                         -4 if right_side else 4))
+    over = ('<svg class="spark-over" aria-hidden="true" focusable="false">' + "".join(over) + '</svg>'
+            if over else "")
     rw = 10 * len(last_t) + 16
     right = f'<text class="spark-last" x="6" y="{_n(ly)}%" dy="5">{_e(last_t)}</text>'
     xrow = ""
-    if b.x_start or b.x_end:
+    if b.x_start or b.x_end or b.x_ticks:
         xs = f'<text class="spark-x" x="0" y="17">{_e(b.x_start)}</text>' if b.x_start else ""
         xe = (f'<text class="spark-x" x="100%" y="17" text-anchor="end">{_e(b.x_end)}</text>'
               if b.x_end else "")
+        # A tick label keeps clear of the end labels and of the one before it (the
+        # tick mark itself stays, it is in the plot). D66: at least 18% of the width
+        # from each, and never overlapping their estimated extent: a 7-character end
+        # label is about a third of a 360px phone's plot.
+        ext = lambda label: len(label) * SPARK_CHAR_PCT
+        kept, xt = [], ""
+        for t in sorted(b.x_ticks or (), key=lambda t: t["at"]):
+            half = ext(t["label"]) / 2
+            # the label's centre keeps its estimated extent inside the plot (a tick
+            # at either end of the series would otherwise hang off the chart)
+            c = min(max(_spark_pct(t["at"], n), half), 100 - half) if half < 50 else 50
+            if b.x_start and (c < SPARK_LABEL_GAP or c - half < ext(b.x_start) + SPARK_PAD_PCT):
+                continue
+            if b.x_end and (100 - c < SPARK_LABEL_GAP or c + half > 100 - ext(b.x_end) - SPARK_PAD_PCT):
+                continue
+            if any(c - k < max(SPARK_LABEL_GAP, half + kh + SPARK_PAD_PCT) for k, kh in kept):
+                continue
+            kept.append((c, half))
+            xt += f'<text class="spark-x" x="{_n(c)}%" y="17" text-anchor="middle">{_e(t["label"])}</text>'
         xrow = (f'<svg class="spark-xrow" height="{SPARK_XROW}" aria-hidden="true" '
-                f'focusable="false">{xs}{xe}</svg>')
+                f'focusable="false">{xs}{xt}{xe}</svg>')
     aria = (f"{b.label}: from {_label_num(vals[0])} to {_label_num(vals[-1])}, "
             f"low {lo_t}, high {hi_t}"
             + (f", usual {_label_num(b.usual)}" if b.usual is not None else "")
-            + (f", {b.x_start} to {b.x_end}" if b.x_start and b.x_end else ""))
+            + (f", {b.x_start} to {b.x_end}" if b.x_start and b.x_end else "")
+            + (f", band {band['label']}" if band and band.get("label") else "")
+            + (f", mark {mark['label']}" if mark else ""))
     cls = f"spark spark-big {_ct(b.tone)} {_dir_cls(b.dir or _trend(vals))}"
     svg = lambda cls_, inner, extra="": (f'<svg class="{cls_}"{extra} aria-hidden="true" '
                                          f'focusable="false">{inner}</svg>')
     return (f'<div class="{cls}" role="img" aria-label="{_e(aria)}">'
             + svg("spark-strip spark-left", "".join(left), f' width="{lw}"')
+            + hatch
             + svg("spark-plot", "".join(plot),
                   f' viewBox="0 0 {SPARK_VW} {SPARK_VH}" preserveAspectRatio="none"')
             + over
@@ -698,11 +859,90 @@ def _row_fact(title, fact) -> str:
     return rest[:1].upper() + rest[1:]
 
 
+# D66: the front page's mini trends (tile.trend): w, h, pad of the viewBox.
+ROW_SPARK = (72, 26, 4)
+ROW_SPARK_PX, ROW_COMPACT_SPARK_PX = 72, 62   # the cell widths the stylesheet gives them
+LEAD_SPARK = (96, 34, 4)
+
+
+# D66: does a row's text fit beside its mini sparkline? The renderer cannot measure
+# text, so it estimates it: a per-character width in em of the font size, in a few
+# classes, for the theme's text at its two sizes. The constants are the widest member
+# of each class measured in headless Chrome with the default theme (system-ui falling
+# back to Noto Sans, the widest of the common Android and desktop UI fonts) and
+# calibrated against 120 name and fact strings at 412px (6 to 35% over): the estimate was never
+# below the rendered width (tests.test_edition.TestRowFit pins this when Chrome is
+# present). It errs toward dropping the spark: the fact is the content.
+_FACT_EM = ((" ", .27), ("ijl'.,:;!`\u2019\u00b7", .37), ("frt()[]-/\\{}\"_IJ\u2013\u2191\u2193\u00b0|", .55),
+            ("mwMW@%\u2014&", 1.0), ("0123456789#$+<=>^~*?\u00d7", .65), ("ABCDEFGHKLNOPQRSTUVXYZ", .82),
+            ("abcdeghknopqsuvxyz\u00e9", .66))
+_NAME_EM = ((" ", .32), ("IJ'.,:;!`\u2019\u00b7()[]{}", .45), ("\"-/_?\u2013\u2191\u2193\u00b0|", .56),
+            ("MW@%\u2014&", 1.06), ("0123456789#$+<=>^~*\u00d7", .70), ("ABCDEFGHKLNOPQRSTUVXYZ\u00c9", .87))
+_EM_DEFAULT = 1.06   # a character in no class (CJK, emoji) is taken as wide
+
+
+def _em_map(classes) -> dict:
+    return {ch: em for chars, em in classes for ch in chars}
+
+
+_FACT_MAP, _NAME_MAP = _em_map(_FACT_EM), _em_map(_NAME_EM)
+ROW_NAME_PX, ROW_FACT_PX, ROW_MIN_PX = 16, 17, 16   # --size-small, the row fact, --size-small
+ROW_STAMP_PX = 32          # the attention stamp before a name: 2px borders, 4px padding, a glyph, 6px margin
+ROW_GAP_PX = 10            # the row grid's column gap
+ROW_BAR_PX = 8
+ROW_FIT_SLACK_PX = 8       # kept clear on top of the estimate
+INDEX_WIDTH_PX = 412 - 2 * 22   # the page's content width at 412 (--side is 22px)
+ROW_COMPACT_GAP_PX = 8     # between a compact row's name and fact
+ROW_LINES = 2              # the roomy fact's clamp
+
+
+def _text_px(text, table, size) -> float:
+    return size * sum(table.get(ch, _EM_DEFAULT) for ch in text)
+
+
+def _wrap_lines(text, width, table, size) -> int:
+    """Lines a roomy fact takes at `width`px, breaking at spaces (a word wider than
+    the line is broken anywhere, as `overflow-wrap: anywhere` does)."""
+    width = max(width, 1.0)   # a non-positive width would never finish breaking a word
+    space = _text_px(" ", table, size)
+    lines, x = 1, 0.0
+    for word in text.split():
+        w = _text_px(word, table, size)
+        if x and x + space + w > width:
+            lines, x = lines + 1, 0.0
+        elif x:
+            x += space
+        while w > width:
+            lines, w = lines + 1, w - width
+        x += w
+    return lines
+
+
+def _spark_fits(title, fact, stamp, mins_text, compact) -> bool:
+    """D66: whether the row's mini sparkline may be drawn: only when the name and the
+    fact still fit beside it at 412px as they fit without it. Compact rows put the name
+    and the fact on one line; roomy rows give the fact ROW_LINES lines, and the spark
+    may not add one."""
+    cell = ROW_COMPACT_SPARK_PX if compact else ROW_SPARK_PX
+    minw = ROW_GAP_PX + _text_px(mins_text, _FACT_MAP, ROW_MIN_PX) if mins_text else 0
+    avail = INDEX_WIDTH_PX - ROW_BAR_PX - ROW_GAP_PX - ROW_GAP_PX - cell - minw - ROW_FIT_SLACK_PX
+    name = _text_px(title.upper(), _NAME_MAP, ROW_NAME_PX) + (ROW_STAMP_PX if stamp else 0)
+    if compact:
+        return name + ROW_COMPACT_GAP_PX + _text_px(fact, _FACT_MAP, ROW_FACT_PX) <= avail
+    bare = avail + ROW_GAP_PX + cell
+    return (name <= avail
+            and _wrap_lines(fact, avail, _FACT_MAP, ROW_FACT_PX)
+            <= min(_wrap_lines(fact, bare, _FACT_MAP, ROW_FACT_PX), ROW_LINES))
+
+
 def _lead_block(e, cards) -> str:
     """D64: the day's headline as one bordered block, one link to the channel's
-    first page. A tone adds a stamp to the tag, nothing else."""
+    first page. A tone adds a stamp to the tag, nothing else. D66: a tile `trend`
+    adds a mini sparkline at the right of the dek line."""
     c = cards[e["id"]]
     cls = f"lead tile-{_e(_accent(e))}" + (_tone(c.tile.tone) if c.tile.tone in STAMPS else "")
+    if c.tile.trend:
+        cls += " lead--spark"
     mins = read_minutes(c)
     tag = _e(e["title"]) + (f" \u00b7 {mins} min" if mins >= SHOW_MINUTES_FROM else "")
     inner = (f'<span class="lead-tag">{tag}</span>'
@@ -712,13 +952,16 @@ def _lead_block(e, cards) -> str:
         inner += f'<span class="lead-detail">{_e(_dek(c))}</span>'
     if e["status"] == "stale":
         inner += f'<span class="lead-note">Not updated since {_e(e["stale_since"])}</span>'
+    if c.tile.trend:   # D66: decoration of the stated fact, so hidden from readers
+        inner += _spark_svg(c.tile.trend, *LEAD_SPARK, "spark lead-spark", None, dot=4, decor=True)
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
 
 
-def _index_row(e, cards) -> str:
+def _index_row(e, cards, compact=False) -> str:
     """D64: one channel as one row: accent bar, name over fact, read minutes.
     Attention is a stamp on the name. An unavailable channel is a dashed row
-    with a note and no minutes; a stale one keeps its note (D56 warn treatment)."""
+    with a note and no minutes; a stale one keeps its note (D56 warn treatment).
+    D66: a tile `trend` adds a mini sparkline cell before the minutes."""
     cls = f"row tile-{_e(_accent(e))}"
     name = f'<span class="row-name">{_e(e["title"])}</span>'
     bar = '<span class="row-bar" aria-hidden="true"></span>'
@@ -733,8 +976,14 @@ def _index_row(e, cards) -> str:
         body += f'<span class="row-note">Not updated since {_e(e["stale_since"])}</span>'
     mins = read_minutes(c)
     cell = f'<span class="row-min">{mins} m</span>' if mins >= SHOW_MINUTES_FROM else ""
+    spark = ""
+    # D66: a mini trend between the text and the minutes, only where the text fits beside it
+    if c.tile.trend and _spark_fits(e["title"], _row_fact(e["title"], c.tile.fact),
+                                    c.tile.tone in STAMPS, f"{mins} m" if cell else "", compact):
+        cls += " row--spark" + (" row--min" if cell else "")
+        spark = _spark_svg(c.tile.trend, *ROW_SPARK, "spark row-spark", None, dot=3.5, decor=True)
     return (f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{bar}'
-            f'<span class="row-body">{body}</span>{cell}</a>')
+            f'<span class="row-body">{body}</span>{spark}{cell}</a>')
 
 
 # D65: the most index rows the roomy two-line layout holds under a lead block at
@@ -749,8 +998,10 @@ def _front(chans, cards) -> str:
     the index gets `index--compact` (one line per row, set here, no script)."""
     lead = _lead(chans, cards)
     out = _lead_block(lead, cards) if lead else ""
-    rows = [_index_row(e, cards) for e in chans if e is not lead]
-    cls = "index" + (" index--compact" if len(rows) > COMPACT_INDEX_ABOVE else "")
+    others = [e for e in chans if e is not lead]
+    compact = len(others) > COMPACT_INDEX_ABOVE
+    rows = [_index_row(e, cards, compact) for e in others]
+    cls = "index" + (" index--compact" if compact else "")
     return out + (f'<div class="{cls}">{"".join(rows)}</div>' if rows else "")
 
 

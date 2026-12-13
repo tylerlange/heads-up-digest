@@ -208,6 +208,9 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
         raise cardmod.CardError(f"reply is not valid JSON: {e}") from e
     if not isinstance(obj, dict) or set(obj) != {"tile", "screens"}:
         raise cardmod.CardError("reply must be an object with exactly tile and screens")
+    if isinstance(obj["tile"], dict) and "trend" in obj["tile"]:
+        # D66: a tile's mini sparkline is a data graphic, deterministic-only (D53).
+        raise cardmod.CardError("tile trend is not allowed")
     for sc in obj["screens"] if isinstance(obj["screens"], list) else []:
         for b in sc.get("blocks", []) if isinstance(sc, dict) and isinstance(
                 sc.get("blocks"), list) else []:
