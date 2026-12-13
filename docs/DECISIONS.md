@@ -1498,3 +1498,6 @@ below 16px. One line per row keeps the type size and drops only the second line.
 twelve-row case then overflows (the budget has about 25px spare), a day needs more
 than twelve rows, or the 38px rows prove too small to hit on the device.
 *2026-12-13*
+- **A good tone gets no stamp.** The boxed `+` on a good-tone row or lead read as an
+  expand button in the design gate; the stamp exists for attention (`!`, `x`), and the
+  row's own fact already says the state. Good-tone rows and leads render plain.

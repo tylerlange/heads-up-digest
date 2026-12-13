@@ -642,7 +642,7 @@ READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
 _NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id"})   # fields that are not read aloud
 SHOW_MINUTES_FROM = 3   # D64: a shorter read shows no minutes (a column of "1 m" says nothing)
-STAMPS = {"warn": "!", "bad": "\u00d7", "good": "+"}          # D64: the attention stamp
+STAMPS = {"warn": "!", "bad": "\u00d7"}   # D64: the attention stamp; D65: a good tone gets none (a boxed "+" read as an expand button)
 
 
 def _words(node) -> int:

@@ -1178,7 +1178,7 @@ class TestSite(EditionCase):
                 if "::before" not in m.group(1) and re.search(r"\.(row|lead)\b", m.group(1)):
                     self.assertNotIn("background", m.group(2))
                     self.assertNotIn("border", m.group(2))
-        stamp = re.search(r"\.tone-good \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
+        stamp = re.search(r"\.tone-warn \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
         for want in ("background: var(--paper)", "color: var(--ink)", "padding: 1px 4px", "line-height: 1", "font-weight: 900"):
             self.assertIn(want, stamp)
         self.assertNotIn("--attention-border", css)
@@ -1814,12 +1814,12 @@ class TestFrontPage(EditionCase):
                 d["tile"]["tone"] = tone
             cards.append((cid, d, {}))
         idx = self.front(cards)["index.html"]
-        self.assertIn("row tile-blue tone-good", idx)
+        self.assertNotIn("tone-good", idx)            # D65: good is not attention, no stamp
         self.assertIn("row tile-teal tone-bad", idx)
-        self.assertEqual(idx.count("tone-"), 2)
+        self.assertEqual(idx.count("tone-"), 1)
         css = self.site_files("2026-01-02")["theme.css"]
         self.assertIn('.tone-bad .row-name::before, .lead.tone-bad .lead-tag::before { content: "\\00d7"; }', css)
-        self.assertIn('.tone-good .row-name::before, .lead.tone-good .lead-tag::before { content: "+"; }', css)
+        self.assertNotIn('content: "+"', css)
 
     def test_card_text_is_escaped_on_the_front_page(self):
         d = good("a")
@@ -1917,7 +1917,7 @@ class TestFrontPage(EditionCase):
         self.assertIn("white-space: nowrap", rule(".row-min"))
         self.assertIn("border-bottom: var(--rule)", rule(".index"))     # closes the last row
         self.assertIn("--target: 56px", css)
-        stamp = re.search(r"(?s)\.tone-good \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
+        stamp = re.search(r"(?s)\.tone-warn \.row-name::before[^{]*\{([^}]*)\}", css).group(1)
         self.assertIn("line-height: 1", stamp)
         self.assertNotIn(".tile {", css)
 

@@ -181,14 +181,13 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .row-unavailable .row-note { font-weight: 400; font-size: 18px; }
 /* Attention: a stamp, a white chip with black ink, before the name (the lead's
    tag). It survives a reader that flattens the accent. */
-.tone-good .row-name::before, .tone-warn .row-name::before, .tone-bad .row-name::before,
-.lead.tone-good .lead-tag::before, .lead.tone-warn .lead-tag::before, .lead.tone-bad .lead-tag::before {
+.tone-warn .row-name::before, .tone-bad .row-name::before,
+.lead.tone-warn .lead-tag::before, .lead.tone-bad .lead-tag::before {
   display: inline-block; border: 2px solid var(--ink); padding: 1px 4px; margin-right: 6px; line-height: 1;
   background: var(--paper); color: var(--ink); font-weight: 900; letter-spacing: 0;
 }
 .tone-warn .row-name::before, .lead.tone-warn .lead-tag::before { content: "!"; }
 .tone-bad .row-name::before, .lead.tone-bad .lead-tag::before { content: "\00d7"; }
-.tone-good .row-name::before, .lead.tone-good .lead-tag::before { content: "+"; }
 @media (max-width: 380px) {
   .lead { padding: 8px 10px 9px; }
 }
