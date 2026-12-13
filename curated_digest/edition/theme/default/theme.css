@@ -192,6 +192,20 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 @media (max-width: 380px) {
   .lead { padding: 8px 10px 9px; }
 }
+/* Compact index (D65): past eight rows the index drops to one line per row, the
+   name then the fact (cut with an ellipsis), so twelve rows and a lead fit
+   412 x 714. A stale or unavailable row keeps its note on a second line. Rows
+   are under the 56px target here by design; the whole row is still one anchor. */
+.index--compact .row { min-height: 38px; padding: 0; }
+.index--compact .row-bar { margin: 4px 0; }
+.index--compact .row-body { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 3px 0; }
+.index--compact .row-body span { display: inline-block; }
+.index--compact .row-name { flex: 0 1 auto; max-width: 45%; }
+.index--compact .row-body .row-fact {   /* beats `.row-body span`; one line */
+  display: block; flex: 1 1 0; min-width: 0; -webkit-line-clamp: unset;
+  line-height: 1.2; white-space: nowrap; text-overflow: ellipsis;
+}
+.index--compact .row-body .row-note { flex: 0 0 100%; margin-top: 0; }
 
 /* Screen header: one slim band filled with the channel accent. */
 .screen-head {

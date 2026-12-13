@@ -1763,6 +1763,20 @@ class TestFrontPage(EditionCase):
         idx = self.front([("a", self.words(500, "a"), {"lead": True}), ("b", good("b"), {})])["index.html"]
         self.assertIn('<span class="lead-tag">A \u00b7 3 min</span>', idx)
 
+    def test_compact_class_applies_above_the_threshold_only(self):
+        """D65: eight index rows keep the roomy index; nine switch to compact."""
+        self.assertEqual(site.COMPACT_INDEX_ABOVE, 8)
+        for n, compact in ((1, False), (8, False), (9, True), (12, True)):
+            chans = [("lead", good("lead"), {"lead": True})] + [(f"c{i}", good(f"c{i}"), {}) for i in range(n)]
+            idx = self.front(chans)["index.html"]
+            self.assertEqual(idx.count('<a class="row '), n)
+            self.assertEqual('class="index index--compact"' in idx, compact, n)
+            self.assertEqual(idx.count('class="index'), 1)
+            self.assertEqual(idx.count('class="lead '), 1)
+        # No lead block: the rows alone count.
+        idx = self.front([(f"c{i}", good(f"c{i}"), {}) for i in range(9)])["index.html"]
+        self.assertIn('class="index index--compact"', idx)
+
     def test_no_lead_flag_means_no_lead_block(self):
         idx = self.front([("a", good("a"), {}), ("b", good("b"), {})])["index.html"]
         self.assertNotIn('class="lead', idx)
@@ -1926,7 +1940,7 @@ d.querySelectorAll(".row").forEach(function(el){
 });
 var ix=d.querySelector(".index"); if(ix) bottom=ix.getBoundingClientRect().bottom;
 var lead=d.querySelector(".lead"), tag=d.querySelector(".lead-tag"), lf=d.querySelector(".lead-fact");
-parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, over:over, rows:rows, bottom:bottom,
+parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, sh:de.scrollHeight, over:over, rows:rows, bottom:bottom,
   lead:lead&&lead.getBoundingClientRect().height, tag:tag&&tag.getBoundingClientRect().height,
   leadfact:lf&&lf.getBoundingClientRect().height}),"*");
 })();
@@ -1938,7 +1952,7 @@ class TestFrontFit(EditionCase):
     screen, no label wrapped letter by letter, rows 56px or more, and nine
     channels need no scrolling at 412 x 714. Skipped when no Chrome is installed."""
     NAMES = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
-             "House and gear", "Long reads", "Night", "Radar"]
+             "House and gear", "Long reads", "Night", "Radar", "Garden", "Mail"]
     WIDTHS = ((360, 740), (412, 714), (480, 800))
 
     SHORT = "All quiet here today"
@@ -1989,19 +2003,22 @@ class TestFrontFit(EditionCase):
         self.assertIsNotNone(m, "the page did not report its measurements")
         return json.loads(html.unescape(m.group(1)))
 
-    def check_layout(self, files, size, rows, lead=True):
+    def check_layout(self, files, size, rows, lead=True, compact=False):
         r = self.measure(files, size)
         self.assertEqual(r["iw"], size[0])
         self.assertLessEqual(r["sw"], size[0], "horizontal overflow")
         self.assertEqual(r["over"], [], "elements past the screen edge")
         self.assertEqual(len(r["rows"]), rows)
         for row in r["rows"]:
-            self.assertGreaterEqual(row["h"], 56)
+            self.assertGreaterEqual(row["h"], 30 if compact else 56)
+            if compact:
+                self.assertLessEqual(row["h"], 40, "compact row over one line")
+                self.assertLessEqual(row["fact"], 21, "compact fact over one line")   # 17px x 1.2
             if row["min"] is not None:                                     # long rows only
                 self.assertLessEqual(row["min"], 24, "minutes wrapped")    # one 16px line
                 self.assertGreaterEqual(row["minw"], 24)
             self.assertLessEqual(row["name"], 24, "channel name wrapped")
-            self.assertLessEqual(row["fact"], 45, "fact over two lines")   # 2 x 17px x 1.2
+            self.assertLessEqual(row["fact"], 21 if compact else 45, "fact over its line limit")
         if lead:
             self.assertLessEqual(r["tag"], 24, "lead tag wrapped")
             self.assertLessEqual(r["leadfact"], 3 * 26 * 1.12 + 2, "lead headline over three lines")
@@ -2020,7 +2037,33 @@ class TestFrontFit(EditionCase):
         files = self.build(11)
         for size in self.WIDTHS:
             with self.subTest(size=size):
-                self.check_layout(files, size, 10)
+                self.check_layout(files, size, 10, compact=True)
+
+    def test_compact_index_fits_up_to_twelve_rows_without_scrolling(self):
+        """D65: 9 to 12 index rows (a lead plus 10 to 13 channels) fit 412 x 714;
+        the page does not scroll and no row wraps."""
+        for count in (10, 11, 12, 13):
+            files = self.build(count)
+            self.assertIn('class="index index--compact"', files["index.html"])
+            with self.subTest(index_rows=count - 1):
+                r = self.check_layout(files, (412, 714), count - 1, compact=True)
+                self.assertLessEqual(r["bottom"], 714 - 24)
+                # A short frame makes scrollHeight the content height (a taller one floors it).
+                self.assertLessEqual(self.measure(files, (412, 300))["sh"], 714, "page scrolls")
+
+    def test_compact_long_facts_stay_on_one_line(self):
+        files = self.build(13, fact=self.LONG)
+        for size in self.WIDTHS:
+            with self.subTest(size=size):
+                self.check_layout(files, size, 12, compact=True)
+
+    def test_five_and_eight_rows_keep_the_roomy_layout(self):
+        for count in (6, 9):
+            files = self.build(count)
+            self.assertIn('class="index"', files["index.html"])
+            with self.subTest(index_rows=count - 1):
+                r = self.check_layout(files, (412, 714), count - 1)
+                self.assertTrue(all(row["h"] >= 56 for row in r["rows"]))
 
     def test_two_line_facts_keep_rows_inside_the_screen_width(self):
         files = self.build(9, fact=self.LONG)

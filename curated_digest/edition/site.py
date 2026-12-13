@@ -737,13 +737,21 @@ def _index_row(e, cards) -> str:
             f'<span class="row-body">{body}</span>{cell}</a>')
 
 
+# D65: the most index rows the roomy two-line layout holds under a lead block at
+# 412 x 714 without scrolling (measured: eight fit, nine overflow by 19px). One
+# more row and the index switches to single-line rows.
+COMPACT_INDEX_ABOVE = 8
+
+
 def _front(chans, cards) -> str:
     """D64: the front page: the lead block (when there is one), then an index
-    of every other channel, in edition order."""
+    of every other channel, in edition order. D65: above COMPACT_INDEX_ABOVE rows
+    the index gets `index--compact` (one line per row, set here, no script)."""
     lead = _lead(chans, cards)
     out = _lead_block(lead, cards) if lead else ""
-    rows = "".join(_index_row(e, cards) for e in chans if e is not lead)
-    return out + (f'<div class="index">{rows}</div>' if rows else "")
+    rows = [_index_row(e, cards) for e in chans if e is not lead]
+    cls = "index" + (" index--compact" if len(rows) > COMPACT_INDEX_ABOVE else "")
+    return out + (f'<div class="{cls}">{"".join(rows)}</div>' if rows else "")
 
 
 GENERIC_TITLE_WORDS = ("today",)
