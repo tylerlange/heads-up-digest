@@ -1364,6 +1364,15 @@ shown as such. A sit-out is the opposite signal, explicit and validated: the wri
 ran, produced a well-formed card and said there is nothing. Silence, an empty
 output or a malformed card cannot become a sit-out.
 
+**A sit-out must be fresh.** A writer stuck replaying an old sit-out card would
+otherwise hide a channel indefinitely, a quiet day it never earned. `build.build`
+accepts a sit-out only when its `generated_at` is from this build: at most 26 hours
+before the build's `now` and at most 10 minutes after it (a naive stamp is UTC).
+Otherwise it raises "sit_out generated_at is not from this build" and the channel
+takes the stale or unavailable path like any other failure. The page re-checks the
+other half: a manifest entry that says `sat_out` needs a stored card that is a
+sit-out with the same reason, or the channel shows as unavailable.
+
 What the build does. The manifest entry gets status `sat_out` and a `reason`; the
 build summary gains a `sat_out` list and `sat_out_reasons` (id to reason), so the
 operator log shows who sat out and why. The card is stored as `<id>.json` like any

@@ -14,7 +14,10 @@ reason is plain text on one line (at most TILE_LINE_MAX characters), for the
 build log and the manifest; the edition shows nothing for that channel. It is
 an explicit, validated declaration, so it is not a failure: a writer that
 errors, or a card that does not validate, is still stale or unavailable (R36).
-`validate` and `loads` return a `SitOut` for it and a `Card` otherwise.
+`validate` and `loads` return a `SitOut` for it and a `Card` otherwise. A
+sit-out must also be fresh: build.build accepts one only when its `generated_at`
+is from this build (within 26 hours before it, 10 minutes after), so an old
+sit-out replayed by a stuck writer is a failure, not a quiet day (R36).
 
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
 spark (BLOCK_KEYS below is the whole schema). D53: `quotes`, `bars` and `spark`
@@ -37,7 +40,7 @@ import json
 import math
 import re
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .. import actions
 from ..textclean import STRIP_RE
@@ -539,6 +542,12 @@ def _size(block) -> int:
                 + len(block.x_start or "") + len(block.x_end or ""))
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
+
+
+def stamp_time(stamp: str) -> datetime:
+    """A validated `generated_at` as an aware datetime; a naive one is UTC."""
+    t = datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def _header(obj, channel_id) -> str:

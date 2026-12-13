@@ -17,7 +17,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import date as _date, datetime
+from datetime import date as _date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import card as cardmod
@@ -98,6 +98,22 @@ def _last_good(cfg, channel, before, limits):
     return None
 
 
+SIT_OUT_MAX_AGE = timedelta(hours=26)       # a daily build, with slack
+SIT_OUT_MAX_AHEAD = timedelta(minutes=10)   # clock skew
+
+
+def _check_sit_out_fresh(c, now):
+    """D63, R36: a sit-out is accepted only if it was written for this build. A
+    writer that is stuck replaying an old sit-out card (or a clock that is wrong)
+    must not turn into a quiet day, so a stale or future stamp is a failure and
+    takes the stale/unavailable path. A naive stamp or `now` is UTC."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    age = now - cardmod.stamp_time(c.generated_at)
+    if age > SIT_OUT_MAX_AGE or age < -SIT_OUT_MAX_AHEAD:
+        raise cardmod.CardError("sit_out generated_at is not from this build")
+
+
 def build(date, *, cfg=None, now=None) -> dict:
     if cfg is None:
         cfg, errors = chan.load()
@@ -122,6 +138,8 @@ def build(date, *, cfg=None, now=None) -> dict:
                                                          channel=ch, limits=limits)
             c = cardmod.loads(text, channel_id=ch.id, max_screens=ch.max_screens,
                               **limits)
+            if isinstance(c, cardmod.SitOut):
+                _check_sit_out_fresh(c, now)
             atomic_write(out / f"{ch.id}.json", cardmod.to_json(c))
             if isinstance(c, cardmod.SitOut):   # D63: wins over a D56 placeholder
                 entry.update(status="sat_out", reason=c.reason)

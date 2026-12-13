@@ -28,9 +28,9 @@ from curated_digest import callbacks
 from curated_digest.edition import answers, build, card, channels, serve
 
 try:                                    # discover -s tests, or unittest tests.test_...
-    from test_edition import EVIL, EditionCase, check, good, one, sit
+    from test_edition import EVIL, EditionCase, check, good, one, fresh_sit
 except ImportError:
-    from tests.test_edition import EVIL, EditionCase, check, good, one, sit
+    from tests.test_edition import EVIL, EditionCase, check, good, one, fresh_sit
 
 DAY = "2026-01-05"
 BASE = "/m/a"
@@ -482,7 +482,7 @@ class TestEndFeedback(AnswersCase):
         """D63: nothing of it is on the edition, so nothing to call not worth it;
         a build mints no token for it and the end page has no button for it."""
         self.setup_feedback()
-        self.file_channel("b", sit("b"))
+        self.file_channel("b", fresh_sit("b"))
         self.assertEqual(self.build()[0], 0)
         self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
         cfg, _ = channels.load()
@@ -493,7 +493,7 @@ class TestEndFeedback(AnswersCase):
 
     def test_every_channel_sitting_out_leaves_no_feedback_ask(self):
         self.setup_feedback(ids=("a",))
-        self.file_channel("a", sit("a"))
+        self.file_channel("a", fresh_sit("a"))
         rc, summary, _ = self.build()
         self.assertEqual((rc, summary["sat_out"]), (0, ["a"]))
         self.assertNotIn("ask-grid", self.page("end.html"))
@@ -501,7 +501,7 @@ class TestEndFeedback(AnswersCase):
         self.assertIsNone(answers.feedback_ask([{"id": "a", "title": "A", "status": "sat_out"}]))
 
     def test_a_sit_out_card_carries_no_ask_to_mint(self):
-        self.setup_edition(sit("a"))
+        self.setup_edition(fresh_sit("a"))
         cfg, _ = channels.load()
         build.build(DAY, cfg=cfg)
         self.assertEqual(answers.mint_for_build(cfg, DAY, ["a"]),

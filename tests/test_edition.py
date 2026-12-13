@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -123,6 +123,16 @@ def sit(cid="a", reason="No events today", **over):
     d = {"channel": cid, "generated_at": "2026-01-01T06:00:00Z", "sit_out": reason}
     d.update(over)
     return d
+
+
+BUILD_AT = datetime(2026, 1, 2, 5, 30)    # the fixed `now` several build tests pass
+
+
+def fresh_sit(cid="a", reason="No events today", now=None):
+    """D63: a sit-out stamped as written for the build running at `now`
+    (default: the real clock, which is what build.build uses without `now`)."""
+    at = now or datetime.now(timezone.utc)
+    return sit(cid, reason, generated_at=at.isoformat(timespec="seconds"))
 
 
 class TestSitOutCard(unittest.TestCase):
@@ -761,7 +771,7 @@ class TestBuild(EditionCase):
         self.edition(list(ids))
         paths = {}
         for cid in ids:
-            paths[cid] = self.file_channel(cid, sit(cid, reason) if cid in out else good(cid))
+            paths[cid] = self.file_channel(cid, fresh_sit(cid, reason) if cid in out else good(cid))
         return paths
 
     def test_sit_out_is_its_own_status_with_a_reason(self):
@@ -777,11 +787,51 @@ class TestBuild(EditionCase):
         self.assertEqual((a["status"], a["reason"], a["error"]), ("sat_out", "No events today", None))
         self.assertNotIn("reason", m["channels"][1])
         # The decision is stored as the channel's card, so a re-render reads it.
-        self.assertEqual(json.loads((day / "a.json").read_text()), sit("a"))
+        stored = json.loads((day / "a.json").read_text())
+        self.assertEqual(set(stored), {"channel", "generated_at", "sit_out"})
+        self.assertEqual((stored["channel"], stored["sit_out"]), ("a", "No events today"))
+
+    def test_a_stale_or_future_sit_out_is_a_failure_not_a_quiet_day(self):
+        """R36: a writer stuck on an old sit-out card must not look like a quiet
+        day. The stamp must be from this build (26h back, 10 min ahead)."""
+        now = datetime(2026, 1, 2, 5, 30, tzinfo=timezone.utc)
+        self.edition(["a"])
+        path = self.file_channel("a", good("a"))
+        build.build("2026-01-01", now=now - timedelta(days=1))          # a real card
+        for label, delta, ok in (("26h old", timedelta(hours=-26), True),
+                                 ("over 26h old", timedelta(hours=-26, minutes=-1), False),
+                                 ("10 min ahead", timedelta(minutes=10), True),
+                                 ("over 10 min ahead", timedelta(minutes=11), False),
+                                 ("days old", timedelta(days=-30), False)):
+            with self.subTest(label):
+                path.write_text(json.dumps(fresh_sit("a", now=now + delta)))
+                s = build.build("2026-01-02", now=now)
+                if ok:
+                    self.assertEqual((s["sat_out"], s["stale"]), (["a"], []))
+                else:
+                    self.assertEqual((s["sat_out"], s["stale"]), ([], ["a"]))
+                    self.assertIn("not from this build", s["errors"]["a"])
+                    m = json.loads((self.state / "edition/editions/2026-01-02/edition.json").read_text())
+                    self.assertEqual(m["channels"][0]["status"], "stale")
+                    self.assertNotIn("reason", m["channels"][0])
+                    stored = json.loads((self.state / "edition/editions/2026-01-02/a.json").read_text())
+                    self.assertIn("tile", stored)           # yesterday's real card
+
+    def test_a_stale_sit_out_with_no_earlier_card_is_unavailable(self):
+        self.edition(["a"])
+        self.file_channel("a", sit("a"))                    # stamped 2026-01-01
+        s = build.build("2026-01-02", now=datetime(2026, 1, 3, 12, 0))
+        self.assertEqual((s["unavailable"], s["sat_out"]), (["a"], []))
+
+    def test_sit_out_freshness_treats_naive_stamps_as_utc(self):
+        self.edition(["a"])
+        self.file_channel("a", sit("a", generated_at="2026-01-02T05:00:00"))
+        s = build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30, tzinfo=timezone.utc))
+        self.assertEqual(s["sat_out"], ["a"])
 
     def test_sit_out_wins_over_a_placeholder(self):
         self.edition(["a"])
-        self.file_channel("a", sit("a"), placeholder=True)
+        self.file_channel("a", fresh_sit("a"), placeholder=True)
         build.build("2026-01-02")
         a = json.loads((self.state / "edition/editions/2026-01-02/edition.json").read_text())["channels"][0]
         self.assertEqual(a["status"], "sat_out")
@@ -790,7 +840,7 @@ class TestBuild(EditionCase):
     def test_a_failure_after_a_sit_out_falls_back_to_the_last_real_card(self):
         paths = self.sit_out_edition(out=())
         build.build("2026-01-01")                                    # real card
-        paths["a"].write_text(json.dumps(sit("a")))
+        paths["a"].write_text(json.dumps(fresh_sit("a")))
         s = build.build("2026-01-02")                                # sat out
         self.assertEqual(s["sat_out"], ["a"])
         paths["a"].write_text("{broken")
@@ -1143,7 +1193,7 @@ class TestSite(EditionCase):
         is not counted as broken or in the denominator."""
         self.edition(["a", "s", "b"], answers_url="/m/a", end={"feedback": True})
         self.file_channel("a", good("a", screens=1))
-        self.file_channel("s", sit("s"))
+        self.file_channel("s", fresh_sit("s", now=BUILD_AT))
         self.file_channel("b", good("b", screens=1))
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         cfg, _ = channels.load()
@@ -1165,7 +1215,7 @@ class TestSite(EditionCase):
 
     def test_sat_out_is_not_a_broken_card(self):
         self.edition(["a", "b"])
-        self.file_channel("a", sit("a"))
+        self.file_channel("a", fresh_sit("a", now=BUILD_AT))
         self.file_channel("b")
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         self.assertEqual(self.fresh(), ("freshness", "Built Fri 05:30 \u00b7 1 of 1 cards OK"))
@@ -1175,7 +1225,7 @@ class TestSite(EditionCase):
     def test_a_real_failure_is_counted_beside_a_sit_out(self):
         self.edition(["a", "s", "b"])
         self.file_channel("a")
-        self.file_channel("s", sit("s"))
+        self.file_channel("s", fresh_sit("s", now=BUILD_AT))
         self.channel("b", {"type": "file", "path": "missing.json"})
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         self.assertEqual(self.fresh()[1], "B failed \u00b7 built Fri 05:30")
@@ -1194,7 +1244,7 @@ class TestSite(EditionCase):
 
     def test_lead_channel_may_sit_out(self):
         self.edition(["a", "b"])
-        self.file_channel("a", sit("a"), lead=True)
+        self.file_channel("a", fresh_sit("a"), lead=True)
         self.file_channel("b")
         build.build("2026-01-02")
         idx = self.site_files("2026-01-02")["index.html"]
@@ -1204,8 +1254,8 @@ class TestSite(EditionCase):
 
     def test_all_channels_sitting_out_still_renders(self):
         self.edition(["a", "b"])
-        self.file_channel("a", sit("a"))
-        self.file_channel("b", sit("b"))
+        self.file_channel("a", fresh_sit("a", now=BUILD_AT))
+        self.file_channel("b", fresh_sit("b", now=BUILD_AT))
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         files = self.site_files("2026-01-02")
         self.assertEqual(set(files), {"index.html", "end.html", "theme.css",
@@ -1216,6 +1266,28 @@ class TestSite(EditionCase):
         self.assertIn("Built Fri 05:30", idx)
         self.assertNotIn("0 of 0", idx)
 
+    def test_sat_out_manifest_needs_its_card(self):
+        """R36: the manifest alone cannot hide a channel; the stored card must be
+        a sit-out with the same reason, or the channel shows as unavailable."""
+        for label, change in (("deleted", lambda p: p.unlink()),
+                              ("a real card", lambda p: p.write_text(json.dumps(good("a")))),
+                              ("another reason", lambda p: p.write_text(
+                                  json.dumps(fresh_sit("a", "Different", now=BUILD_AT)))),
+                              ("garbage", lambda p: p.write_text("{broken"))):
+            with self.subTest(label):
+                self.edition(["a", "b"])
+                self.file_channel("a", fresh_sit("a", now=BUILD_AT))
+                self.file_channel("b")
+                build.build("2026-01-02", now=BUILD_AT)
+                cfg, _ = channels.load()
+                day = build.editions_root(cfg) / "2026-01-02"
+                self.assertNotIn("Unavailable", self.site_files("2026-01-02")["index.html"])
+                change(day / "a.json")
+                files = site.render(day, channels.DEFAULT_THEME)
+                self.assertIn("Unavailable", files["index.html"])
+                self.assertIn("A failed", files["index.html"])
+                self.assertNotIn("a-1.html", files)
+
     def test_a_card_that_says_sit_out_under_an_ok_manifest_is_unavailable(self):
         """R36: the manifest and the card must agree; a mismatch never looks quiet."""
         self.edition(["a", "b"])
@@ -1224,7 +1296,7 @@ class TestSite(EditionCase):
         build.build("2026-01-02")
         cfg, _ = channels.load()
         day = build.editions_root(cfg) / "2026-01-02"
-        (day / "a.json").write_text(json.dumps(sit("a")))
+        (day / "a.json").write_text(json.dumps(fresh_sit("a")))
         files = site.render(day, channels.DEFAULT_THEME)
         self.assertIn("Unavailable", files["index.html"])
         self.assertNotIn("a-1.html", files)
@@ -1696,7 +1768,7 @@ class TestCli(EditionCase):
 
     def test_sat_out_is_success_and_logged_with_its_reason(self):
         self.edition(["a", "b"])
-        self.file_channel("a", sit("a", "Nothing on the calendar"))
+        self.file_channel("a", fresh_sit("a", "Nothing on the calendar"))
         self.file_channel("b")
         rc, out, err = self.run_cli("build", "--date", "2026-01-05")
         self.assertEqual(rc, 0)
@@ -1706,9 +1778,10 @@ class TestCli(EditionCase):
         site_dir = self.state / "edition/site"
         self.assertTrue((site_dir / "b-1.html").is_file())
         self.assertFalse((site_dir / "a-1.html").exists())
-        # A real failure beside a sit-out still exits 1.
+        # A stale channel beside a sit-out exits 1 as well.
         self.channel("b", {"type": "file", "path": "missing.json"})
-        self.assertEqual(self.run_cli("build", "--date", "2026-01-06")[0], 1)
+        rc, out, _ = self.run_cli("build", "--date", "2026-01-06")
+        self.assertEqual((rc, json.loads(out)["stale"], json.loads(out)["sat_out"]), (1, ["b"], ["a"]))
         # A re-render reads the same decision from the stored card.
         self.assertEqual(self.run_cli("render", "--date", "2026-01-05")[0], 0)
         self.assertFalse((site_dir / "a-1.html").exists())

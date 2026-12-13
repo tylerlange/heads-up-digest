@@ -605,13 +605,20 @@ def _load(edition_dir: Path):
     manifest["_stored_channels"] = [dict(e) for e in manifest["channels"]]
     cards = {}
     for e in manifest["channels"]:
-        if e["status"] in ("unavailable", "sat_out"):   # D63: a sit-out has no card to draw
+        if e["status"] == "unavailable":
             continue
         try:
             c = cardmod.loads(
                 (edition_dir / f"{e['id']}.json").read_text("utf-8"),
                 channel_id=e["id"], **READ_LIMITS)
-            if isinstance(c, cardmod.SitOut):   # the manifest did not say so: R36
+            # D63, R36: the manifest and the stored card must agree, in both
+            # directions. A sat_out entry needs a sit-out card with the same
+            # reason; anything else never looks quiet.
+            if e["status"] == "sat_out":
+                if not isinstance(c, cardmod.SitOut) or c.reason != e.get("reason"):
+                    raise cardmod.CardError("manifest says sat_out but the card does not")
+                continue
+            if isinstance(c, cardmod.SitOut):
                 raise cardmod.CardError("stored card is a sit-out but the manifest says "
                                         + e["status"])
             cards[e["id"]] = c
@@ -702,7 +709,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     # D63: a channel that sat out is left off the edition entirely, so every
     # list below (grid, page order, counts) is built from the rest.
     chans = [e for e in manifest["channels"] if not _sat_out(e)]
-    manifest["channels"] = chans
+    manifest["channels"] = chans   # freshness() filters sat_out itself too: defence in depth
     stored_channels = manifest.pop("_stored_channels")
     title, day = _e(manifest["title"]), _e(manifest["date"])
     files = {"theme.css": css, MANIFEST: _manifest(manifest["title"]),
