@@ -397,7 +397,6 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .q-compact .q-value { font-size: 24px; line-height: 1.05; justify-self: end; align-self: baseline; }
 .q-compact .q-changes { margin-top: 0; }
 .q-compact .q-changes { column-gap: 10px; }
-.q-compact .chip { font-size: 15px; }
 .q-compact .q-spark { width: 90px; height: 40px; }
 /* A screen that carries a compact panel gives the prose and the source row less
    air so a paragraph fits beside five rows. */
