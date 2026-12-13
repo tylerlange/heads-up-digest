@@ -381,7 +381,8 @@ a.src::after { content: "\203a"; font-size: 24px; }
 /* "All good" is set apart from the channels, and carries no check mark: a tick
    would read as already chosen. */
 .ask-grid > li:last-child { margin-top: 16px; }
-.ask-grid .ask-answer.tone-good { border-width: 2px; }
+.ask-grid .ask-answer.tone-good { border-width: 3px; font-weight: 800; }   /* D56: the default reads as the default */
+.ask-grid .ask-answer.tone-good.ask-answer-off { border-width: 2px; font-weight: 400; }
 .ask-grid .ask-answer.tone-good::before { content: none; }
 .end-feedback .ask-text { text-align: left; font-size: 20px; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
@@ -396,6 +397,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .ask-answer.tone-bad::before { content: "\00d7  "; }
 /* Closed state (D56) is said in the question line, at 18px. */
 .ask-status { font-size: var(--size-row); font-weight: 700; }
+.ask-text .ask-status { font-size: 18px; }
 
 /* Short viewports (412 x 714 with the address bar): compact the home page so
    eight tiles fit without scrolling. Plain tiles stay at 48px or more. */
@@ -467,3 +469,5 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
+/* D56: a failed tile's note is a sentence, not a label: full reading size. */
+.tile-unavailable .tile-note, .tiles-n-9 .tile-unavailable .tile-note, .tiles-n-10 .tile-unavailable .tile-note, .tiles-n-11 .tile-unavailable .tile-note, .tiles-n-12 .tile-unavailable .tile-note { font-size: 18px; font-weight: 400; }
