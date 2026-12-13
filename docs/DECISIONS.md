@@ -1315,7 +1315,11 @@ optional.
   (%)"), every bar is the same height, and the value is a text cell in a third
   column instead of SVG text at the bar end, so a value cannot collide with a bar.
   Strokes are 2px or more and black, tone colour or the accent; labels carry a
-  white halo; meaning rests on position, arrows, stripes and text, not colour.
+  white halo (bar strokes do not scale below 2px: `vector-effect: non-scaling-stroke`).
+  Direction rests on position, arrows, stripes and text. Tone colour on chips and
+  sparklines is reinforcement only: dark green and dark red can both read as black
+  on a low-contrast reader, so a card states good or bad in its words ("lower is
+  better", "vs usual"), never in the colour alone.
 - **Tab titles.** `$doc_title` is "Screen - Channel - Edition" with a segment
   dropped when it repeats the one before it (case-insensitive), so a screen named
   like its channel no longer reads "Desk - Desk - Morning edition". `$screen`,

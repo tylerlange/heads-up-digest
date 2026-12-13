@@ -272,7 +272,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .bar-label { font-size: var(--size-small); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-value { font-size: var(--size-small); font-weight: 800; line-height: 1.2; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bar-svg { display: block; width: 100%; height: auto; }
-.bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
+.bar-rect { fill: var(--accent); stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .bar-rect.tone-good { fill: var(--bar-good); }
 .bar-rect.tone-warn { fill: var(--bar-warn); }
 .bar-rect.tone-bad { fill: var(--bar-bad); }
@@ -280,8 +280,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .bar-rect.tone-neutral { fill: var(--ink); }
 .bar-neg { stroke-dasharray: none; }
 .bar-gap { fill: var(--paper); }
-.bar-zero { stroke: var(--ink); stroke-width: 2; }
-.bar-base { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; }
+.bar-zero { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.bar-base { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .bar-axis-text { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); }
 
 /* Spark (D62): one trend line with a left axis (low and high labelled at its
