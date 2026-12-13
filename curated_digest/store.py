@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS reported (
   source_id    TEXT NOT NULL,
   item_id      TEXT NOT NULL,
   reported_at  INTEGER NOT NULL,
-  reason       TEXT NOT NULL DEFAULT 'delivered',   -- delivered | watermark
+  reason       TEXT NOT NULL DEFAULT 'delivered',   -- delivered | watermark | judged | withheld
   PRIMARY KEY (task_id, source_id, item_id)
 );
 
@@ -314,6 +314,16 @@ def mark_judged(conn, task_id, rows) -> int:
     Kept items still wait for a confirmed send.
     """
     return _record(conn, task_id, rows, "judged")
+
+
+def mark_withheld(conn, task_id, rows) -> int:
+    """D51: FYI findings a bundle with `show: act` chose not to show.
+
+    Settled like a rejection (R22, no re-judging, no pile-up) and never sent
+    later. Not a delivery, so it is kept apart from `delivered`, and the caller
+    records it only once the run is complete (the shown part confirmed, or
+    nothing to send)."""
+    return _record(conn, task_id, rows, "withheld")
 
 
 def _record(conn, task_id, rows, reason) -> int:

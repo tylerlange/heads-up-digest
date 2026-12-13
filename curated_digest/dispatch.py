@@ -7,6 +7,7 @@ most. Two in particular:
     costs a delay rather than a permanently lost finding
   - a source that has broken is reported, never silently treated as empty (R36)
 """
+import dataclasses
 import time
 
 from . import actions, store
@@ -206,6 +207,8 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
     out = {"task": bundle.id, "dry_run": dry_run, "kind": "bundle",
            "members": {}, "reported": 0, "delivered": False, "outcome": "ok"}
     sections, walls, shown = [], {}, set()
+    act_only = getattr(bundle, "show", "all") == "act"
+    withheld = {}                # member id -> rows of FYI-only items (D51)
     rmod = RENDERERS[bundle.renderer]
     for m in members:
         mout = _new_out(m, dry_run)
@@ -231,6 +234,14 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
         shown |= set(failed)
         broken = tuple(_failed_line(conn, m, sid) for sid in failed)
         judged, by_id = (prepared[0], prepared[2]) if prepared else ((), {})
+        if act_only and prepared:
+            # D51: an FYI finding is not shown. Its item is withheld only if no
+            # kept finding of it is `act`; an item with an act finding is shown
+            # (and settled) whole, as R14 has it. Injection flags still count.
+            judged, rows = _act_only(prepared[0], by_id, prepared[3])
+            if rows:
+                withheld[m.id] = rows
+                mout["withheld"] = len(rows)
         sections.append(rmod.Section(
             key=m.id, title=rmod.section_title(m.heading),
             judgments=tuple(judged), items_by_id=by_id,
@@ -248,6 +259,8 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
                         if b["source_id"] not in shown])
     if artifact is None:
         out["outcome"] = "silent"        # R26: every member empty, no message
+        if not dry_run:
+            _settle_withheld(conn, withheld, out)      # nothing to send, so done
         return out, walls
     out["artifact"] = artifact.body
     out["buttons"] = artifact.buttons
@@ -272,12 +285,35 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
             store.mark_reported(conn, mid, reported)
             out["members"][mid]["reported"] = len(reported)
             out["reported"] += len(reported)
+        _settle_withheld(conn, withheld, out)
         conn.execute("RELEASE bundle_delivered")
     except Exception:
         conn.execute("ROLLBACK TO bundle_delivered")
         conn.execute("RELEASE bundle_delivered")
         raise
     return out, walls
+
+
+def _act_only(judged, by_id, rows_by_id):
+    """D51: the judgments a `show: act` bundle hands its renderer, and the rows
+    of items it withholds. FYI findings become `keep=False` (so the renderer and
+    its verdict never see them); an item is withheld when it has kept findings,
+    all FYI, and is present."""
+    acting = {j.item_id for j in judged if j.keep and j.tier == "act"}
+    fyi = [j.item_id for j in judged if j.keep and j.tier != "act"]
+    rows = [rows_by_id[i] for i in dict.fromkeys(fyi)
+            if i not in acting and i in by_id and i in rows_by_id]
+    shown = tuple(dataclasses.replace(j, keep=False) if j.keep and j.tier != "act" else j
+                  for j in judged)
+    return shown, rows
+
+
+def _settle_withheld(conn, withheld, out):
+    """D51/R14: record withheld items only once the run is complete: after the
+    send of the shown part was confirmed, or when there was nothing to send."""
+    for mid, rows in withheld.items():
+        store.mark_withheld(conn, mid, rows)
+    out["withheld"] = sum(len(r) for r in withheld.values())
 
 
 def _failed_line(conn, task, source_id) -> str:

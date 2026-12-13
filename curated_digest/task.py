@@ -48,7 +48,10 @@ KNOWN_KEYS = set(REQUIRED) | set(OPTIONAL)
 KINDS = ("task", "bundle")
 BUNDLE_REQUIRED = ("id", "kind", "members", "schedule", "renderer", "channel",
                    "urgency", "heading")
-BUNDLE_OPTIONAL = ("window",)
+BUNDLE_OPTIONAL = ("window", "show")
+# D51: what a bundle shows. `act` drops FYI findings for an operator who reads
+# them elsewhere; they are settled, not held (D51).
+SHOWS = ("all", "act")
 # A member's schedule. It is never due by itself; its bundle runs it.
 BUNDLED = "bundled"
 
@@ -108,6 +111,7 @@ class Task:
     path: str = ""               # file it came from
     kind: str = "task"           # task | bundle (D45)
     members: tuple = ()          # bundle only: member task ids, display order
+    show: str = "all"            # bundle only: all | act (D51)
 
 
 class TaskError(Exception):
@@ -319,11 +323,15 @@ def _load_bundle(path, d) -> Task:
             parse_window(window)
         except TaskError as e:
             raise TaskError(path, e.reason)
+    show = d.get("show", "all")
+    if show not in SHOWS:
+        raise TaskError(path, f"show {show!r} must be one of: {', '.join(SHOWS)} (D51)")
 
     return Task(id=task_id, sources=(), criteria="", schedule=schedule, model="",
                 renderer=str(d["renderer"]), channel=str(d["channel"]),
                 urgency="digest", heading=str(d["heading"]), window=window,
-                path=str(path), kind="bundle", members=tuple(members))
+                path=str(path), kind="bundle", members=tuple(members),
+                show=show)
 
 
 def _bundles(tasks) -> list:
