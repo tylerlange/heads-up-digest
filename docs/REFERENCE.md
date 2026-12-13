@@ -167,3 +167,13 @@ Path overrides and defaults are in [.env.example](../.env.example). Rate-limit s
 - **A channel or renderer** (`dispatch.CHANNELS` / `RENDERERS`): channels send and return confirmed success only (R14). Renderers turn judgments into an artifact and report which item ids they showed (R28).
 
 Add a fixture test for every new parser and an injection case for every new path model text can take (R47, R48).
+
+### Edition sit-out card (D63)
+
+An event-only channel may print this instead of a tile and screens when it has nothing worth the reader's time:
+
+```json
+{"channel": "<id>", "generated_at": "<ISO 8601>", "sit_out": "<one line reason>"}
+```
+
+`sit_out` is plain text, one line, 1 to 160 characters. `tile` or `screens` beside it rejects the card. The channel is left off the edition (no tile, pages or end-page chip; it is not counted in the freshness line). The manifest entry is `status: "sat_out"` with the `reason`, and `edition build` lists it in `sat_out` and `sat_out_reasons` without changing the exit code. A failed writer or an invalid card is still stale or unavailable (R36). The `model` writer cannot sit out.

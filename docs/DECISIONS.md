@@ -1344,3 +1344,50 @@ trend; an instance that relied on that sets `tone` on the row.
 the 16px freshness line is hard to read on the device, or bars with long labels
 want the label column wider than 92px.
 *2026-12-12*
+
+### D63. A card may sit out a day
+Some channels are event-only: they matter on the day something happens and say the
+same thing on most others. A daily tile reading "Nothing today" spends a slot and a
+glance on every quiet day, so such a channel has to earn its place by appearing only
+when it has something.
+
+A card may therefore be `{"channel": "<id>", "generated_at": "<ISO 8601>",
+"sit_out": "<reason>"}`. The reason is plain text on one line, 1 to 160 characters
+(`TILE_LINE_MAX`), and validated like any untrusted string (R31). `tile` and
+`screens` are not allowed beside it: the card stays strict and closed, and mixing
+the two rejects it. The same channel id and `generated_at` checks apply. The
+validator returns a `SitOut` instead of a `Card`.
+
+**Sitting out is not failing (R36).** R36 says a broken channel must never look
+quiet, so a failed writer or an invalid card stays `stale` or `unavailable` and is
+shown as such. A sit-out is the opposite signal, explicit and validated: the writer
+ran, produced a well-formed card and said there is nothing. Silence, an empty
+output or a malformed card cannot become a sit-out.
+
+What the build does. The manifest entry gets status `sat_out` and a `reason`; the
+build summary gains a `sat_out` list and `sat_out_reasons` (id to reason), so the
+operator log shows who sat out and why. The card is stored as `<id>.json` like any
+other, so a re-render reads the same decision. A sit-out is a decision for its day,
+not content: the last-good lookup skips it, so a later failure falls back to the
+last real card, never to a sit-out, and a channel with no real card before it is
+`unavailable`. A channel that sat out is not a failure for `edition build`, whose
+exit code counts only `stale` and `unavailable` (a D56 `placeholder` on a channel
+that sat out is dropped; the sit-out wins).
+
+What the page does. The channel is left off the edition entirely: no home tile, no
+pages, no prev/next link into it, no end-page chip (the D56 ask has no slot for it
+and mints no token for it). It is not counted in the freshness line: D56's "N of M
+cards OK" uses only channels that are on the edition, and a sit-out is never "not
+OK". If the lead channel (D53) sits out the home page simply has no lead tile; if
+every channel sits out it renders with no tiles and no count. A manifest that says
+`ok` over a stored card that says `sit_out` is a mismatch and shows the channel as
+unavailable (R36).
+
+Not covered: the `model` writer cannot sit out (it returns only `tile` and
+`screens`; a model must not decide to remove a channel, R31). A deterministic
+`shell` or `file` writer prints the card.
+
+**Revisit if:** a model-written channel needs to decline a day, or the reader wants
+a quiet channel's absence mentioned somewhere (D7 and R26 say no heartbeat, so this
+decision adds none).
+*2026-12-12*

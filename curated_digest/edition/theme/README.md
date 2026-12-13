@@ -121,7 +121,10 @@ failed · built Sat 05:16` for two or more. The build time always stays. The sty
 white with a 2px dashed black border and a `!`, like an unavailable tile, not the
 attention border (that means "needs you"). One line at 412px: a single name is shown only
 while the line is 40 characters or fewer, else it is counted; the default CSS also
-sets `nowrap`.
+sets `nowrap`. A channel whose card sat out (D63, manifest status `sat_out`) is
+not on the edition at all, so a theme never sees it: it is not a tile, not a page
+and not counted in `N of M`; with no channels left `$tiles` is empty and the line
+is the build time alone.
 
 Home capacity: `tiles-n-9` to `tiles-n-12` use one compact layout (4px gaps, 19px
 titles, 18px facts, detail lines dropped from 11 tiles), so 11 tiles with a two-line

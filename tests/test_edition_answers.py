@@ -25,12 +25,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from curated_digest import callbacks
-from curated_digest.edition import answers, card, channels, serve
+from curated_digest.edition import answers, build, card, channels, serve
 
 try:                                    # discover -s tests, or unittest tests.test_...
-    from test_edition import EVIL, EditionCase, check, good, one
+    from test_edition import EVIL, EditionCase, check, good, one, sit
 except ImportError:
-    from tests.test_edition import EVIL, EditionCase, check, good, one
+    from tests.test_edition import EVIL, EditionCase, check, good, one, sit
 
 DAY = "2026-01-05"
 BASE = "/m/a"
@@ -477,6 +477,35 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.req(srv, "POST", self.url(tok["all-good"], "all-good"))[0], 200)
         cfg, _ = channels.load()
         self.assertEqual([r["answer"] for r in answers.listing(cfg, DAY)], ["all-good"])
+
+    def test_a_channel_that_sat_out_has_no_answer_slot(self):
+        """D63: nothing of it is on the edition, so nothing to call not worth it;
+        a build mints no token for it and the end page has no button for it."""
+        self.setup_feedback()
+        self.file_channel("b", sit("b"))
+        self.assertEqual(self.build()[0], 0)
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
+        cfg, _ = channels.load()
+        fb = answers.feedback_ask(build.read_manifest(cfg, DAY)["channels"])
+        self.assertEqual([a.id for a in fb.answers], ["a", "c", "all-good"])
+        self.assertEqual(self.db().execute(
+            "SELECT COUNT(*) FROM answer_tokens WHERE channel='b'").fetchone()[0], 0)
+
+    def test_every_channel_sitting_out_leaves_no_feedback_ask(self):
+        self.setup_feedback(ids=("a",))
+        self.file_channel("a", sit("a"))
+        rc, summary, _ = self.build()
+        self.assertEqual((rc, summary["sat_out"]), (0, ["a"]))
+        self.assertNotIn("ask-grid", self.page("end.html"))
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 0)
+        self.assertIsNone(answers.feedback_ask([{"id": "a", "title": "A", "status": "sat_out"}]))
+
+    def test_a_sit_out_card_carries_no_ask_to_mint(self):
+        self.setup_edition(sit("a"))
+        cfg, _ = channels.load()
+        build.build(DAY, cfg=cfg)
+        self.assertEqual(answers.mint_for_build(cfg, DAY, ["a"]),
+                         {"minted": 0, "reused": 0, "retired": 0, "answered": 0})
 
     def test_another_day_gets_a_fresh_ask(self):
         self.setup_feedback()

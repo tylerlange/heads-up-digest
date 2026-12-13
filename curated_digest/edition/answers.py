@@ -119,7 +119,8 @@ def connect(cfg, *, create=True):
 
 def feedback_ask(channels):
     """D56: the end-page ask for these manifest channel entries, in edition
-    order: one answer per channel that has a card (not `unavailable`), then
+    order: one answer per channel that has a card (not `unavailable`, and D63 not
+    `sat_out`: there is nothing on the edition to call not worth it), then
     "All good". The same function mints and renders, so the page finds the
     token the build minted. A channel id that is not a valid answer id is
     left out (config load refuses such ids when the feedback is on). Returns
@@ -127,7 +128,7 @@ def feedback_ask(channels):
     out = []
     for e in channels:
         cid, title = e.get("id"), e.get("title")
-        if (e.get("status") == "unavailable" or not isinstance(cid, str)
+        if (e.get("status") in ("unavailable", "sat_out") or not isinstance(cid, str)
                 or not isinstance(title, str) or not title.strip()
                 or not actions.ACTION_ID_RE.fullmatch(cid) or cid == FEEDBACK_ALL_GOOD):
             continue
@@ -204,6 +205,8 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
         path = cfg.root / "editions" / date / f"{ch.id}.json"
         c = cardmod.loads(path.read_text("utf-8"), channel_id=ch.id,
                           max_screens=ch.max_screens, **cfg.limits)
+        if isinstance(c, cardmod.SitOut):   # D63: no card, so no asks
+            continue
         wanted += [(ch.id, b) for s in c.screens for b in s.blocks
                    if isinstance(b, cardmod.Ask)]
     if getattr(cfg, "end_feedback", False):

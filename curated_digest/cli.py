@@ -377,9 +377,10 @@ def _edition_config():
 
 
 def cmd_edition_build(a):
-    """D47: write, store, render, publish. Exit 0 only if every channel is
-    ok; a stale or unavailable channel still publishes (R36: shown on the
-    page, and here)."""
+    """D47: write, store, render, publish. Exit 0 only if no channel is stale
+    or unavailable; those still publish (R36: shown on the page, and here). A
+    channel that sat out (D63) is an explicit decision, not a failure: it is
+    listed with its reason in the summary and does not change the exit code."""
     from .edition import answers, build, publish, site
     cfg, errors = _edition_config()
     if cfg is None or errors:

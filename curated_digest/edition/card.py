@@ -7,6 +7,15 @@ A card is JSON, all text plain and never HTML:
             "tone": "<optional: good | warn | bad | info>"},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
+D63: an event-only channel may sit out a day instead. Its card is
+`{"channel": "<id>", "generated_at": "<ISO 8601>", "sit_out": "<one line reason>"}`
+and nothing else: a `tile` or `screens` beside `sit_out` rejects the card. The
+reason is plain text on one line (at most TILE_LINE_MAX characters), for the
+build log and the manifest; the edition shows nothing for that channel. It is
+an explicit, validated declaration, so it is not a failure: a writer that
+errors, or a card that does not validate, is still stale or unavailable (R36).
+`validate` and `loads` return a `SitOut` for it and a `Card` otherwise.
+
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
 spark (BLOCK_KEYS below is the whole schema). D53: `quotes`, `bars` and `spark`
 are data graphics (an instrument panel, bars, one trend line). Like `ask` they
@@ -245,6 +254,15 @@ class Card:
     generated_at: str
     tile: Tile
     screens: tuple
+
+
+@dataclass(frozen=True)
+class SitOut:
+    """D63: a valid card that says the channel has nothing worth the reader's
+    time today. Not a Card: it has no tile and no screens."""
+    channel: str
+    generated_at: str
+    reason: str
 
 
 def _fail(where, why):
@@ -523,17 +541,27 @@ def _size(block) -> int:
             + sum(len(c) for r in block.rows for c in r))
 
 
-def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
-             max_chars_per_screen=1400) -> Card:
-    _obj(obj, "card", {"channel", "generated_at", "tile", "screens"})
+def _header(obj, channel_id) -> str:
+    """The channel id and timestamp checks every card shares, sit-out or not."""
     if obj["channel"] != channel_id:
         _fail("card.channel", f"is {obj['channel']!r}, expected {channel_id!r}")
-
     stamp = _str(obj["generated_at"], "card.generated_at", limit=64)
     try:
         datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
     except ValueError:
         _fail("card.generated_at", "not an ISO 8601 timestamp")
+    return stamp
+
+
+def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
+             max_chars_per_screen=1400) -> "Card | SitOut":
+    if isinstance(obj, dict) and "sit_out" in obj:   # D63: closed, no tile or screens
+        _obj(obj, "card", {"channel", "generated_at", "sit_out"})
+        stamp = _header(obj, channel_id)
+        return SitOut(channel_id, stamp,
+                      _str(obj["sit_out"], "card.sit_out", limit=TILE_LINE_MAX))
+    _obj(obj, "card", {"channel", "generated_at", "tile", "screens"})
+    stamp = _header(obj, channel_id)
 
     t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone"})
     detail = t.get("detail")
@@ -568,7 +596,7 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
     return Card(channel_id, stamp, tile, tuple(screens))
 
 
-def loads(text, **kw) -> Card:
+def loads(text, **kw) -> "Card | SitOut":
     try:
         obj = json.loads(text)
     except (ValueError, TypeError) as e:
@@ -584,5 +612,10 @@ def _clean(v):
     return v
 
 
-def to_json(card: Card) -> str:
-    return json.dumps(_clean(asdict(card)), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+def to_json(card: "Card | SitOut") -> str:
+    if isinstance(card, SitOut):   # D63: the stored form is the wire form
+        card = {"channel": card.channel, "generated_at": card.generated_at,
+                "sit_out": card.reason}
+    else:
+        card = asdict(card)
+    return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
