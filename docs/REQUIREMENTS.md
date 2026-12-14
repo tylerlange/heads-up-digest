@@ -214,7 +214,9 @@ configuration, none tested behaviour, and three failures shipped looking correct
 
 - **R55.** An edition is a paged static site built from per-channel cards (D47): a home
   of tiles, one to six screens per channel, an "end of edition" screen. One HTML file per
-  screen, plain links, no script, no external request.
+  screen, plain links, no external request. Every page works without script; D71: one
+  first-party `edition.js` (same origin, no inline script) enhances interaction and a
+  `script-src 'self'` policy in a meta tag keeps it the only script.
 - **R56.** Write, store and render are separate stages with a file between each; the
   renderer reads only stored cards and a theme, and a theme change needs no writer run
   and no model call (R3).
@@ -239,12 +241,23 @@ configuration, none tested behaviour, and three failures shipped looking correct
   same-origin, and carry an allowed `Tailscale-User-Login` when `allowed_logins` is
   set. No query parameters, no body, no free text. D68: an open answer on the page is a
   one-button POST form to the same URL, so one tap records; the GET confirm page remains
-  for any other arrival.
+  for any other arrival. D71: `edition.js` sends that POST with `fetch` and
+  `Accept: application/json`, and a POST that passed the same-origin check gets a JSON
+  result (`recorded`, `already`, `failed`, `may_have_run`, `closed`, and `cleared` for an
+  end-page toggle) instead of the
+  result page, so the reader stays on the page; with no script, or on any reply it does not
+  understand, the form posts the ordinary way. Nothing is framed.
 - **R62.** A token takes one answer, ever, and its handler runs at most once: the token
   is reserved in the database before the handler runs. Only a clean non-zero exit
   releases it; a timeout, crash or failed result write leaves it spent and the page
   says it may have run. An answered ask (date, channel, ask id) is never reopened by a
   rebuild; a changed unanswered ask retires its old token.
+  D71 exception: the end page's per-channel asks (`_end`, `not-worth-it:<channel id>`) are
+  toggles. A tap on a settled flag clears it (no handler runs; the token is open again;
+  a `cleared` row is logged), and a later tap flags it again and runs the handler again,
+  once. `answers list` reports the effective state. A plain (non-JSON) POST on a flag shows a
+  confirm page first; only the confirm's `/unmark` POST clears, and two racing clears never
+  re-flag it.
 - **R63.** The handler is the operator's action handler run as in R53 (argv, no
   shell, scrubbed environment R32, timeout), given `edition:<channel>`, the answer id
   and the ask id. No model is in the path. With no handler the answer is recorded only.

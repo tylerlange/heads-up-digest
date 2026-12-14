@@ -442,7 +442,7 @@ class TestCharts(unittest.TestCase):
         blocks[1].update(unit=EVIL[:12])
         blocks[2].update(label=EVIL[:40], text=EVIL[:20])
         h = self.html(*blocks)
-        self.assertNotIn("<script", h.lower())
+        self.assertNotIn("<script", _no_script(h).lower())
         self.assertNotIn("foreignObject", h)
         self.assertNotIn(" style=", h)
         self.assertNotIn("href=", h)
@@ -873,7 +873,7 @@ class TestSourceChips(unittest.TestCase):
 
     def test_hostile_label_is_escaped(self):
         h = self.page(self.T1, {"type": "link", "text": EVIL[:40], "url": "https://example.com/1"})
-        self.assertNotIn("<script", h.lower())
+        self.assertNotIn("<script", _no_script(h).lower())
         self.assertIn("&lt;script&gt;", h)
 
     def test_strip_prefix_only_when_leading(self):
@@ -1251,8 +1251,8 @@ class TestSite(EditionCase):
         self.assertRegex(idx, r'<a class="row tile-blue" href="a-1.html">')
         self.assertIn('name="viewport"', idx)
         self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
-                                      "end.html", "theme.css", "manifest.webmanifest",
-                                      "icon.svg"})
+                                      "end.html", "theme.css", "edition.js",
+                                      "manifest.webmanifest", "icon.svg"})
 
     def test_nav_chain_is_complete(self):
         files = self.make()
@@ -1312,7 +1312,7 @@ class TestSite(EditionCase):
         for name, body in files.items():
             if name.endswith(".html"):
                 with self.subTest(name):
-                    self.assertNotIn("<script", body.lower())
+                    self.assertNotIn("<script", _no_script(body).lower())
         self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", files["a-1.html"])
         self.assertNotIn('"onmouseover="', files["a-1.html"])
 
@@ -1364,8 +1364,10 @@ class TestSite(EditionCase):
         for name, body in files.items():
             # The SVG namespace uri is an identifier, not a request.
             body = body.replace('xmlns="http://www.w3.org/2000/svg"', "")
+            if name == "edition.js":     # D71: its own checks, in TestScript
+                continue
             self.assertNotRegex(body, r"(?i)https?://|@import|url\(")
-            self.assertNotIn("<script", body.lower())
+            self.assertNotIn("<script", _no_script(body).lower())
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         for banned in ("transition", "animation", "gradient", "shadow", ":hover"):
             self.assertNotIn(banned, css)
@@ -1401,7 +1403,7 @@ class TestSite(EditionCase):
 
     def test_ask_answers_are_one_row_list(self):
         for n in (1, 2, 4):
-            answers = [{"id": f"a{i}", "label": f"Answer {i}"} for i in range(n)]
+            answers = [{"id": f"a{i}", "label": f"A{i}"} for i in range(n)]
             c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
                                            "answers": answers})),
                            channel_id="a", max_screens=3)
@@ -1411,6 +1413,141 @@ class TestSite(EditionCase):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
                 self.assertEqual(out.count('<li><form method="post" action="/a/'), n)
                 self.assertEqual(out.count('<button class="ask-answer" type="submit">'), n)
+
+    def test_long_labels_wrap_whole_buttons_onto_a_second_row(self):
+        """D71: labels that cannot sit side by side at 360 without breaking
+        mid-phrase wrap as whole buttons: two to a row when each is short
+        (`ask-rows`), one to a row otherwise (`ask-stack`); short ones stay in
+        one row."""
+        def ul(labels):
+            answers = [{"id": f"a{i}", "label": x} for i, x in enumerate(labels)]
+            c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
+                                           "answers": answers})),
+                           channel_id="a", max_screens=3)
+            return site.render_block(c.screens[0].blocks[0], answers_base="/a",
+                                     state=("open", "0" * 32))
+        self.assertNotIn("ask-rows", ul(["Yes", "No"]))
+        self.assertNotIn("ask-rows", ul(["Yes", "No", "Later", "Skip"]))
+        for labels in (["Quote A", "Quote B", "Neither", "Ask again"],
+                       ["Yes", "Later", "Not sure", "Ask me again"]):
+            with self.subTest(labels):
+                self.assertIn(f'ask-n-{len(labels)} ask-rows">', ul(labels))
+        for labels in (["Approve quote A", "Approve quote B", "Ask the vendor", "Do nothing"],
+                       ["Northwind Supply", "Another Vendor!"]):
+            with self.subTest(labels):
+                self.assertIn(f'ask-n-{len(labels)} ask-stack">', ul(labels))
+        css = (channels.DEFAULT_THEME / "theme.css").read_text()
+        self.assertRegex(css, r"\.ask-rows \{[^}]*repeat\(2, minmax\(0, 1fr\)\)")
+        self.assertRegex(css, r"\.ask-stack \{[^}]*grid-template-columns: minmax\(0, 1fr\)")
+        self.assertRegex(css, r"not\(\.ask-rows\):not\(\.ask-stack\):not\(\.ask-grid\) \.ask-answer \{ white-space: nowrap")
+
+    def test_a_check_means_chosen_and_nothing_else(self):
+        """D71: an open ask has no check anywhere; the recommended answer is said
+        in a line under the question. Once answered, only the chosen answer has
+        a check, joined to its label by a no-break space."""
+        c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
+            {"id": "a", "label": "Quote A", "tone": "good"}, {"id": "b", "label": "Quote B"}]})),
+            channel_id="a", max_screens=3)
+        blk = c.screens[0].blocks[0]
+        out = site.render_block(blk, answers_base="/a", state=("open", "0" * 32))
+        self.assertNotIn("\u2713", out)
+        self.assertIn('<p class="ask-slot" aria-live="polite">Recommended: <b>Quote A</b></p>', out)
+        self.assertLess(out.index("ask-slot"), out.index("ask-answers"))   # slot sits above the buttons
+        css = (channels.DEFAULT_THEME / "theme.css").read_text()
+        self.assertNotIn("2713", css)                       # no check drawn by the theme
+        self.assertRegex(css, r"button\.ask-answer\.tone-good")   # recommended style: open buttons only
+        done = site.render_block(blk, answers_base="/a", state=("answered", "Quote B"))
+        self.assertEqual(done.count("\u2713"), 1)
+        self.assertIn('<span class="ask-answer ask-answer-chosen">\u2713\u00a0Quote B</span>', done)
+        self.assertIn('<span class="ask-answer tone-good ask-answer-off">Quote A</span>', done)
+        self.assertIn('<p class="ask-slot" aria-live="polite"><b>Answered</b></p>', done)
+        self.assertNotIn("Recommended", done)
+
+    # Labels a real consumer might send, plus the awkward ones. Each is asked
+    # alone with a short partner so the layout is decided by it.
+    FIT_CORPUS = [
+        "Yes", "No", "Later", "Skip", "Not sure", "Ask me again", "Quote A", "Neither",
+        "Ask again", "Approve quote A", "Hold both quotes", "Ask for a third",
+        "Northwind Supply", "Another Vendor!", "Remind me later", "Mark as done",
+        "WWWWWWWW", "Maybe next week", "Looks right", "Not today",
+        "WWWWWWWWWWWWWWWW",
+    ]
+
+    def test_layout_rule_never_lets_a_label_break_in_chrome(self):
+        """D71 r3: the width rule that picks single row, two per row or stacked
+        is measured, not a character count. In headless Chrome at 360px (316px of
+        content) no label, open or as the chosen answer with its check, wraps
+        inside its button; a label that fits half width is never stacked."""
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        blocks, expect = [], []
+        groups = [[x, "No"] for x in self.FIT_CORPUS] + [
+            ["Yes", "Later", "Not sure", "Ask me again"],
+            ["Quote A", "Quote B", "Neither", "Ask again"],
+            ["Approve quote A", "Approve quote B", "Hold both quotes", "Ask for a third"],
+            ["Yes", "Later", "Skip"], ["Northwind Supply", "Another Vendor!", "Neither"]]
+        for i, labels in enumerate(groups):
+            answers = [{"id": f"a{j}", "label": x} for j, x in enumerate(labels)]
+            c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
+                                           "answers": answers})), channel_id="a", max_screens=3)
+            blk = c.screens[0].blocks[0]
+            blocks.append(site.render_block(blk, answers_base="/a", state=("open", "0" * 32)))
+            blocks.append(site.render_block(blk, answers_base="/a",
+                                            state=("answered", labels[-1])))
+            expect.append(site._ask_layout(labels))
+        d = Path(self.tmp.name) / "fitcorpus"
+        d.mkdir(exist_ok=True)
+        (d / "theme.css").write_text(site_css())
+        (d / "probe.html").write_text(
+            '<html><head><link rel="stylesheet" href="theme.css"></head>'
+            '<body><div style="width:316px;margin:0 auto">' + "".join(blocks) + '</div>'
+            '<script>var bad=[];document.querySelectorAll(".ask-answer").forEach(function(b){'
+            'var r=document.createRange();r.selectNodeContents(b);'
+            'var lines={};Array.from(r.getClientRects()).forEach(function(q){lines[Math.round(q.top)]=1});'
+            'var br=b.getBoundingClientRect();'
+            'if(Object.keys(lines).length>1||b.scrollWidth>b.clientWidth+0.5)'
+            'bad.push(b.textContent+" "+br.width.toFixed(1)+" "+b.scrollWidth)});'
+            'document.body.setAttribute("data-bad",JSON.stringify(bad))</script></body></html>')
+        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--dump-dom",
+                              "--window-size=360,2400", "--virtual-time-budget=2000",
+                              (d / "probe.html").as_uri()],
+                             capture_output=True, text=True, timeout=90).stdout
+        m = re.search(r'data-bad="([^"]*)"', out)
+        self.assertIsNotNone(m, out[-400:])
+        self.assertEqual(json.loads(html.unescape(m.group(1))), [])
+        # The threshold, recorded: with its check a label needs at most 147px less
+        # the 6% margin (about 138px of text at 16px, roughly 15 average letters).
+        # These fit half width and are two to a row, never stacked.
+        for x in ("Ask for a third", "Ask me again"):
+            self.assertEqual(site._ask_layout([x, "No"]), " ask-rows", x)
+        for x in ("Mark as done", "Looks right"):
+            self.assertNotEqual(site._ask_layout([x, "No"]), " ask-stack", x)
+        # These come within a few px of the edge or over it and stack whole.
+        for x in ("Approve quote A", "Hold both quotes", "Maybe next week", "Northwind Supply"):
+            self.assertEqual(site._ask_layout([x, "No"]), " ask-stack", x)
+        self.assertEqual(site._ask_layout(["Yes", "Later"]), "")
+        self.assertEqual(site._ask_layout(["WWWWWWWWWWWWWWWW", "No"]), " ask-stack")
+
+    def test_every_ask_reserves_one_status_slot_above_the_buttons(self):
+        """D71 r3: the slot is in the markup in every state, so the page is the
+        same height before and after a tap."""
+        c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
+            {"id": "a", "label": "Yes"}, {"id": "b", "label": "No"}]})),
+            channel_id="a", max_screens=3)
+        blk = c.screens[0].blocks[0]
+        for state in (("open", "0" * 32), ("answered", "No"), ("closed", None)):
+            with self.subTest(state=state):
+                out = site.render_block(blk, answers_base="/a", state=state)
+                self.assertEqual(out.count('class="ask-slot"'), 1)
+                self.assertLess(out.index("ask-slot"), out.index("ask-answers"))
+        # No recommendation: the slot is still there, empty.
+        out = site.render_block(blk, answers_base="/a", state=("open", "0" * 32))
+        self.assertIn('<p class="ask-slot" aria-live="polite"></p>', out)
+        css = (channels.DEFAULT_THEME / "theme.css").read_text()
+        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")
+        self.assertNotRegex(css, r"\.ask-(status|rec|note)\b")
 
     # D52: theme v3.
     def test_linked_list_row_is_one_anchor_around_the_whole_row(self):
@@ -1542,7 +1679,8 @@ class TestSite(EditionCase):
                             token_for=lambda d, c, ask: ("open", "0" * 32))
         idx = files["index.html"]
         self.assertEqual(set(files), {"index.html", "a-1.html", "b-1.html", "end.html",
-                                      "theme.css", "manifest.webmanifest", "icon.svg"})
+                                      "theme.css", "edition.js", "manifest.webmanifest",
+                                      "icon.svg"})
         self.assertNotIn("s-1.html", idx)
         self.assertNotIn(">S<", idx)
         self.assertIn("2 of 2 cards OK", idx)
@@ -1598,7 +1736,7 @@ class TestSite(EditionCase):
         self.file_channel("b", fresh_sit("b", now=BUILD_AT))
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         files = self.site_files("2026-01-02")
-        self.assertEqual(set(files), {"index.html", "end.html", "theme.css",
+        self.assertEqual(set(files), {"index.html", "end.html", "theme.css", "edition.js",
                                       "manifest.webmanifest", "icon.svg"})
         idx = files["index.html"]
         self.assertNotIn('class="row', idx)
@@ -1836,6 +1974,25 @@ class TestSite(EditionCase):
             self.assertIn(f"var({name})", css, name)  # used, not just declared
 
 
+def cid_token(ask_id):
+    """A distinct 32-hex token for an ask id, for fixtures that need one per ask."""
+    import hashlib
+    return hashlib.sha256(ask_id.encode()).hexdigest()[:32]
+
+
+def _no_script(page):
+    """A rendered page with its one first-party script tag (D71) removed, for
+    tests that assert nothing else puts script in a page."""
+    return re.sub(r'<script src="edition\.js\?v=[0-9a-f]{10}" defer></script>\n?', "", page)
+
+
+def _probe_copy(page, script):
+    """A copy of a rendered page for a measuring probe: the page's own CSP (D71:
+    scripts from this origin only) is dropped so the test's inline script runs."""
+    page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>\n?', "", page)
+    return page.replace("</body>", script + "</body>")
+
+
 def _chrome():
     import shutil
     for c in (os.environ.get("CHROME"), "/opt/google/chrome/chrome",
@@ -1944,7 +2101,7 @@ class TestHomeFit(EditionCase):
         self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
 
 
-    def end_page_bottom(self, n, answered):
+    def end_page_bottom(self, n, answered, size=(412, 714)):
         """Content bottom of the end page with `n` channel buttons plus "All good",
         open or with the ask answered (the status line adds a row of height)."""
         import subprocess
@@ -1957,9 +2114,10 @@ class TestHomeFit(EditionCase):
             self.file_channel(cid, good(cid), title=self.NAMES[i % len(self.NAMES)])
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
         cfg, _ = channels.load()
+        # D71: one ask (and token) per channel; "answered" is every channel flagged.
         state = (lambda day, cid, ask: ("answered", ask.answers[0].label)) if answered \
-            else (lambda day, cid, ask: ("open", "a" * 32))
-        d = Path(self.tmp.name) / f"end{n}{answered}"
+            else (lambda day, cid, ask: ("open", cid_token(ask.id)))
+        d = Path(self.tmp.name) / f"end{n}{answered}{size[0]}"
         d.mkdir()
         for name, text in site.render(build.editions_root(cfg) / "2026-01-02",
                                       channels.DEFAULT_THEME, answers_base="/m/a",
@@ -1967,16 +2125,17 @@ class TestHomeFit(EditionCase):
             (d / name).write_text(text)
         png = d / "end.png"
         subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
-                        "--window-size=412,714", f"--screenshot={png}",
+                        f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
                         (d / "end.html").as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
 
     def test_end_page_with_twelve_channels_fits_open_and_answered(self):
-        """D70: twelve channel buttons and "All good" fit 412 x 714, open (the
-        answered state was 2px over before the spacing was tightened)."""
-        for answered in (False, True):
-            with self.subTest(answered=answered):
-                self.assertLessEqual(self.end_page_bottom(12, answered), 714 - 24)
+        """D70, D71: twelve channel buttons (no "All good" row now) fit 412 x 714
+        and 360 x 740, open and with every channel flagged."""
+        for size in ((412, 714), (360, 740)):
+            for answered in (False, True):
+                with self.subTest(size=size, answered=answered):
+                    self.assertLessEqual(self.end_page_bottom(12, answered, size), size[1] - 24)
 
 
 class TestPhoneFit(EditionCase):
@@ -2514,7 +2673,7 @@ class TestFrontFit(EditionCase):
         d.mkdir(exist_ok=True)
         for n, text in files.items():
             (d / n).write_text(text)
-        (d / "probe.html").write_text(files["index.html"].replace("</body>", _MEASURE_JS + "</body>"))
+        (d / "probe.html").write_text(_probe_copy(files["index.html"], _MEASURE_JS))
         (d / "harness.html").write_text(
             f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
             'style="border:0"></iframe><script>addEventListener("message",function(e){'
@@ -2895,7 +3054,7 @@ class TestInBrief(EditionCase):
             ("d", self.fyi("d", "Only a fact"), {"title": "Desk", "accent": "purple"}),
             ("e", self.fyi("e", "Desk ready: all clear"), {"title": "Desk"})])
         page = files["brief.html"]
-        self.assertNotIn("<script", page.lower())
+        self.assertNotIn("<script", _no_script(page).lower())
         self.assertIn("&lt;script&gt;", page)
         self.assertEqual(page.count('class="brief-item '), 4)
         self.assertLess(page.index("b-1.html"), page.index("c-1.html"))
@@ -3013,7 +3172,7 @@ class TestBriefFit(EditionCase):
         d.mkdir(exist_ok=True)
         for n, text in files.items():
             (d / n).write_text(text)
-        (d / "probe.html").write_text(files["brief.html"].replace("</body>", _BRIEF_JS + "</body>"))
+        (d / "probe.html").write_text(_probe_copy(files["brief.html"], _BRIEF_JS))
         (d / "harness.html").write_text(
             f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
             'style="border:0"></iframe><script>addEventListener("message",function(e){'

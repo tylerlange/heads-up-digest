@@ -4,15 +4,23 @@ R3: a renderer must not fetch, judge or deliver. This reads the manifest and
 the stored cards from one edition directory and nothing else: no writer runs,
 no network is touched, no file is written. publish.py delivers the result.
 
-One HTML file per screen, plain links, no script (a paper-like display's browser repaints
+One HTML file per screen, plain links (a paper-like display's browser repaints
 whole pages cleanly and scrolls badly). Block markup is generated here with
-stable class names; a theme supplies page skeletons (string.Template files)
-and theme.css. See theme/README.md for the contract.
+stable class names; a theme supplies page skeletons (string.Template files),
+theme.css and, optionally, edition.js. See theme/README.md for the contract.
+
+D71: the pages work with no script at all (D47 still holds for content). One
+first-party file, edition.js, is an enhancement: it records an answer in place.
+Every page names it with a script tag and a meta Content-Security-Policy that
+allows scripts from this origin only, both added to the finished page here, so a
+theme needs no placeholder. No page has inline script or an event handler attribute, and
+nothing from a card is ever put in script.
 
 D48: an `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
 when a live token exists, and as plain text otherwise. D68: a live answer is a
 one-button POST form, so one tap records (a link would need a second page load
 on the confirm page). The renderer never mints; it is handed a lookup function.
+D71: the end page's feedback is one toggle ask per channel (see `_feedback`).
 
 D69: with answers enabled, every page ends with a decorative 1x1 image that
 reports the page load to `<answers_base>/v/<edition date>/<page slug>`.
@@ -488,18 +496,75 @@ def _spark_block(b) -> str:
             f'{_spark_chart(b)}</figure>')
 
 
-def _ask(b, base, state, grid=False) -> str:
+CHOSEN_GLYPH = "\u2713"     # D71: a check means "chosen", nothing else
+MARKED_GLYPH = "\u2717"     # D71: the end page's marked button
+NBSP = "\u00a0"
+ROW_PX = 316                # 360 less the 22px side padding on both sides
+BUTTON_GAP_PX = 6
+BUTTON_CHROME_PX = 12       # 2px border and 4px padding each side
+ROWS_CHROME_PX = 8          # two to a row: 2px border and 2px padding each side
+GLYPH_EM = 1.116            # the check and the no-break space after it, in ems
+FIT_MARGIN = 1.06           # headroom for a font a little wider than the one measured
+
+# Advance widths in 1/1000 em of Liberation Sans Bold (Arial Bold's metrics) for
+# ASCII 32 to 126, measured in headless Chrome. Roboto, the device's face, is no
+# wider. Used only to decide a layout, never to size anything.
+_BOLD_WIDTHS = (
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+    975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+    333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+    611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+)
+_BOLD_OTHER = 650           # any other character, in 1/1000 em
+
+
+def _label_px(label, px) -> float:
+    """The estimated width of `label` in bold type of `px` px, with the
+    check mark and its space (the chosen answer is the widest state)."""
+    units = sum(_BOLD_WIDTHS[ord(c) - 32] if 32 <= ord(c) < 127 else _BOLD_OTHER
+                for c in label)
+    return (units / 1000 + GLYPH_EM) * px * FIT_MARGIN
+
+
+def _fits(labels, column, px, chrome=BUTTON_CHROME_PX) -> bool:
+    return all(_label_px(x, px) <= column - chrome for x in labels)
+
+
+def _ask_layout(labels) -> str:
+    """D71: a class for how the answers lay out at 360px so no label is ever
+    broken mid-phrase ("Ask / again"), from the measured widths above. Side by
+    side when every label, as the chosen answer with its check, fits its
+    equal-width column (16px type in four, 18px in fewer); otherwise whole
+    buttons wrap two to a row (`ask-rows`, 16px, an odd last one across both)
+    when every label fits half the width; only labels that do not fit even there
+    stack one to a row (`ask-stack`)."""
+    n = len(labels)
+    column = (ROW_PX - BUTTON_GAP_PX * (n - 1)) / n
+    if _fits(labels, column, 16 if n == 4 else 18):
+        return ""
+    if _fits(labels, (ROW_PX - BUTTON_GAP_PX) / 2, 16, ROWS_CHROME_PX):
+        return " ask-rows"
+    return " ask-stack"
+
+
+def _ask(b, base, state) -> str:
     """D48. `state` is ("open", token), ("answered", label) or None; `base` is
     the configured answers url or None (answers disabled). Only a validated
     token (32 hex) and a validated answer id are ever put in a form action, and
     both are escaped. D68: an open answer is a form with one submit button
-    (a native button, so it is focusable and announced as one)."""
+    (a native button, so it is focusable and announced as one).
+
+    D71: a check mark is the chosen answer and nothing else. A recommended
+    answer (tone good) is said in a line under the question while the ask is
+    open, and is not marked in the button; once the ask is answered the chosen
+    answer is "check, no-break space, label" and every other is closed. The
+    status slot above the buttons (`ask-slot`) has the same height in every
+    state."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
-    if grid and base and not live and answered is None:
-        # D62: a closed end-page ask is one line, not a question with dead buttons.
-        return '<p class="ask-closed">Answers closed for this edition.</p>'
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
@@ -510,18 +575,67 @@ def _ask(b, base, state, grid=False) -> str:
                          '</form></li>')
         elif answered is not None and a.label == answered:
             answered = None   # the first match is the one that was chosen
-            items.append(f'<li><span class="{cls} ask-answer-chosen">{_e(a.label)}</span></li>')
+            items.append(f'<li><span class="{cls} ask-answer-chosen">'
+                         f'{CHOSEN_GLYPH}{NBSP}{_e(a.label)}</span></li>')
         else:
             items.append(f'<li><span class="{cls} ask-answer-off">{_e(a.label)}</span></li>')
-    # D56: the closed state is said in the question line, not in a line of its own.
-    status = ""
-    if base and not live:
-        status = (f' <span class="ask-status">Answered: {_e(state[1])}</span>'
-                  if state and state[0] == "answered"
-                  else ' <span class="ask-status">No longer open</span>')
-    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}{status}</p>'
-            f'<ul class="ask-answers ask-n-{len(items)}{" ask-grid" if grid else ""}">'
+    # D71: one status slot between the question and the buttons, reserved on every
+    # ask, so a tap changes no height. Open: the recommendation, or empty.
+    # Closed: "Answered" or "No longer open" (the chosen button names the answer).
+    slot = ""
+    if base:
+        if live:
+            rec = [a.label for a in b.answers if a.tone == "good"]
+            if rec:
+                slot = "Recommended: <b>" + _e(", ".join(rec)) + "</b>"
+        else:
+            slot = "<b>Answered</b>" if state and state[0] == "answered" else "<b>No longer open</b>"
+        slot = f'<p class="ask-slot" aria-live="polite">{slot}</p>'
+    layout = _ask_layout([a.label for a in b.answers])
+    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>{slot}'
+            f'<ul class="ask-answers ask-n-{len(items)}{layout}">'
             f'{"".join(items)}</ul></section>')
+
+
+def _feedback(asks, base, token_for, date) -> str:
+    """D56, D71: the end page's "not useful today" block. `asks` is
+    answers.feedback_asks: one ask per channel, each with one answer. Each
+    channel is its own form (its own token), so any number can be tapped. These
+    asks are toggles: a flagged channel is a filled button "X label" that is
+    still a form (a second tap clears it; `aria-pressed` says which state it is
+    in). A flag whose token has expired, or whose handler may have run, is the
+    same filled button with no form. With nothing open and nothing flagged it is
+    one line (D62)."""
+    items, live, done = [], 0, 0
+    for _cid, ask in asks:
+        st = token_for(date, answersmod.FEEDBACK_CHANNEL, ask) if token_for else None
+        a = ask.answers[0]
+        kind = st[0] if st else None
+        token = st[1] if st and kind in ("open", "marked") and TOKEN_RE.fullmatch(st[1]) else None
+        if token:
+            live += 1
+            done += kind == "marked"
+            action = _e(f"{base}/{token}/{a.id}")
+            marked = kind == "marked"
+            cls = "ask-answer ask-answer-chosen" if marked else "ask-answer"
+            text = f"{MARKED_GLYPH}{NBSP}{_e(a.label)}" if marked else _e(a.label)
+            items.append(f'<li><form method="post" action="{action}" class="ask-form">'
+                         f'<button class="{cls}" type="submit" '
+                         f'aria-pressed="{"true" if marked else "false"}">{text}</button>'
+                         '</form></li>')
+        elif kind in ("marked", "answered"):
+            done += 1
+            items.append(f'<li><span class="ask-answer ask-answer-chosen">'
+                         f'{MARKED_GLYPH}{NBSP}{_e(a.label)}</span></li>')
+        else:
+            items.append(f'<li><span class="ask-answer ask-answer-off">{_e(a.label)}</span></li>')
+    if not live and not done:
+        # D62: a closed end-page ask is one line, not a question with dead buttons.
+        return '<p class="ask-closed">Answers closed for this edition.</p>'
+    hint = f'<p class="ask-hint">{_e(answersmod.FEEDBACK_HINT)}</p>' if live else ""
+    return (f'<section class="b-ask b-feedback"><p class="ask-text">'
+            f'{_e(answersmod.FEEDBACK_HEADING)}</p>{hint}'
+            f'<ul class="ask-answers ask-grid">{"".join(items)}</ul></section>')
 
 
 SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)
@@ -703,6 +817,23 @@ def _fill(template: Template, name, **values) -> str:
 
 
 DATE_RE = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+SCRIPT = "edition.js"
+DEFAULT_SCRIPT = Path(__file__).resolve().parent / "theme" / "default" / SCRIPT
+# D71: scripts from this origin only, no plugins, no <base>. Nothing else is
+# restricted, so the stylesheet, inline svg, the view beacon image, links and
+# form posts (no form-action) behave as before.
+CSP = "script-src 'self'; object-src 'none'; base-uri 'none'"
+
+
+def _with_script(page, href) -> str:
+    """D71: the policy and the one script, last in the head so the policy
+    precedes the script. Added here, not through a placeholder, so every theme
+    gets them. A page with no `</head>` is left alone."""
+    tags = (f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
+            f'<script src="{_e(href)}" defer></script>\n')
+    return page.replace("</head>", tags + "</head>", 1)
 
 
 def _with_seen(page, base, date, slug) -> str:
@@ -1115,17 +1246,22 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
     `views` (D69) adds the view beacon to every page; it needs `answers_base`.
     `token_for(date, channel id, ask)` returns ("open", token),
-    ("answered", label) or None (answers.ask_state); it
+    ("marked", token) (an end-page flag), ("answered", label) or None
+    (answers.ask_state); it
     is not consulted for a stale channel, whose asks are never open (D48)."""
     edition_dir, theme_dir = Path(edition_dir), Path(theme_dir)
     try:
         skel = {n: Template((theme_dir / n).read_text("utf-8")) for n in SKELETONS}
         css = (theme_dir / "theme.css").read_text("utf-8")
+        # D71: a theme may bring its own edition.js; one without it gets the default's.
+        js_path = theme_dir / SCRIPT
+        js = (js_path if js_path.is_file() else DEFAULT_SCRIPT).read_text("utf-8")
     except OSError as e:
         raise ThemeError(f"theme {theme_dir}: {e}") from e
     # D62: the stylesheet URL carries its content hash, so a reader that cached an
     # older theme.css never pairs new pages with old styles (seen on a phone).
     css_href = "theme.css?v=" + hashlib.sha256(css.encode("utf-8")).hexdigest()[:10]
+    js_href = f"{SCRIPT}?v=" + hashlib.sha256(js.encode("utf-8")).hexdigest()[:10]
     manifest, cards = _load(edition_dir)
     # D63: a channel that sat out is left off the edition entirely, so every
     # list below (grid, page order, counts) is built from the rest.
@@ -1133,7 +1269,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     manifest["channels"] = chans   # freshness() filters sat_out itself too: defence in depth
     stored_channels = manifest.pop("_stored_channels")
     title, day = _e(manifest["title"]), _e(manifest["date"])
-    files = {"theme.css": css, MANIFEST: _manifest(manifest["title"]),
+    files = {"theme.css": css, SCRIPT: js, MANIFEST: _manifest(manifest["title"]),
              ICON: ICON_SVG}
     head = _head()
 
@@ -1230,11 +1366,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
 
     feedback = ""
     if end_feedback and answers_base:
-        fb = answersmod.feedback_ask(stored_channels)
-        if fb:
-            st = (token_for(manifest["date"], answersmod.FEEDBACK_CHANNEL, fb)
-                  if token_for else None)
-            feedback = _ask(fb, answers_base, st, grid=True)
+        fbs = answersmod.feedback_asks(stored_channels)
+        if fbs:
+            feedback = _feedback(fbs, answers_base, token_for, manifest["date"])
     files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
                               date_long=_e(_long_date(manifest["date"])), head=head,
                               feedback=feedback,
@@ -1246,4 +1380,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             if name.endswith(".html"):
                 files[name] = _with_seen(files[name], answers_base,
                                          manifest["date"], name[:-len(".html")])
+    for name in list(files):               # D71: every page, answers or not
+        if name.endswith(".html"):
+            files[name] = _with_script(files[name], js_href)
     return files

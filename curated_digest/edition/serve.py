@@ -31,6 +31,23 @@ for links that arrive any other way. The same-origin rule is unchanged (see
 `_same_origin`): a form POST from the edition's own page carries
 `Sec-Fetch-Site: same-origin`, and an Origin that is the host or "null".
 
+D71: edition.js (the page's one first-party script) submits the same POST with
+fetch and `Accept: application/json`. A POST that passes `_same_origin` and
+asks for JSON gets `{"result", "answer", "label"}` instead of a page, with the
+same status codes; `result` is one of recorded, already, failed, may_have_run,
+closed, cleared (end-page asks only, below). Everything else about the POST is unchanged, and every response keeps the
+DENY framing headers. One more read-only route, `<prefix>/s/<token>[/<token>...]`
+(up to 16), tells a page which of the tokens it holds are already answered, so a
+page opened later can show them; it reveals only the answer id and label of
+tokens the caller names, under the same host and login checks.
+
+D71, toggles: the end page's per-channel asks (see answers.is_toggle) are the one
+exception to "one answer per token". A JSON POST on a flagged one clears
+it (200, result "cleared"; no handler runs; the token is open again), and a later tap
+flags it again and runs the handler again. A plain form POST on a flagged one shows the
+confirm page, whose form posts to `<token>/<answer>/unmark`, so a resubmit or a stale
+page never flips a flag silently. Every other ask stays one-use.
+
 D69: one more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
 target of the page's view beacon (an image). A GET by an allowed login appends
 one row to `views` (deduped, capped; see answers.record_view) and answers 204.
@@ -65,6 +82,7 @@ DRAIN_MAX = 1 << 20                # unread request body discarded after a respo
 DRAIN_SECONDS = 2.0
 REQUEST_DEADLINE = 15.0            # wall clock to receive a request, headers included
 MAX_CONNECTIONS = 16               # beyond this, 503
+MAX_STATE_TOKENS = 16              # D71: tokens one state request may name
 MAYBE_RAN = "This may have run. Check before trying again."
 PREFIX_RE = re.compile(r"(/[A-Za-z0-9._~-]+)*")
 TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
@@ -88,10 +106,10 @@ SECURITY_HEADERS = {
 # Black on white, big targets: the default theme's look, self-contained.
 CSS = """\
 *{box-sizing:border-box}
-body{margin:0;padding:14px;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#000;background:#fff}
+body{margin:0;padding:14px 22px;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#000;background:#fff}
 main{max-width:34em;margin:0 auto}
 h1{font-size:28px;line-height:1.2;margin:0 0 12px}
-p{margin:0 0 12px}
+p{margin:0 0 12px;font-size:18px}
 .ask{border:2px solid #000;padding:14px;margin-bottom:12px}
 .chosen{font-size:24px}
 .status{border:2px solid #000;padding:8px 14px;font-weight:bold}
@@ -147,6 +165,15 @@ def _prefix_from(cfg, prefix) -> str:
     return prefix
 
 
+def _end_page_url(back) -> str:
+    """`end.html` beside wherever back_url points (the site's pages are siblings).
+    By hand: urljoin collapses a relative "../../" to nothing."""
+    last = back.rsplit("/", 1)[-1]
+    if (urlsplit(back).scheme and not urlsplit(back).path) or last in (".", ".."):
+        return back + "/end.html"
+    return back.rsplit("/", 1)[0] + "/end.html" if "/" in back else "end.html"
+
+
 def _stamp(at) -> str:
     return f"{datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M}"
 
@@ -162,7 +189,9 @@ class AnswerServer(ThreadingHTTPServer):
         self.runner, self.clock, self.logfile = runner, clock, logfile
         self.allowed = tuple(cfg.allowed_logins) if cfg.allowed_logins else None
         self.route_re = re.compile(
-            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})")
+            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})(/unmark)?")
+        self.state_re = re.compile(
+            re.escape(prefix) + r"/s/([0-9a-f]{32}(?:/[0-9a-f]{32}){0,%d})" % (MAX_STATE_TOKENS - 1))
         self.view_re = (re.compile(re.escape(prefix) + rf"/v/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})")
                         if getattr(cfg, "views", True) else None)
         self.hosts = tuple(cfg.allowed_hosts) if cfg.allowed_hosts else None
@@ -204,6 +233,8 @@ class Handler(BaseHTTPRequestHandler):
     # Set before any request line is parsed, so an error page for an overlong
     # line can be written (send_response and log_request read these).
     command, requestline, request_version = None, "", "HTTP/1.0"
+    _json = False        # D71: set per request, only after the same-origin check
+    _end = False         # D71: the token on this request is an end-page ask
 
     # -- plumbing ---------------------------------------------------------
 
@@ -224,6 +255,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _request_received(self):
         self._deadline.cancel()
+        self._json = False      # per-request state starts clean on every request
+        self._end = False
 
     def handle(self):
         try:
@@ -291,8 +324,38 @@ class Handler(BaseHTTPRequestHandler):
                 + self._back_link())
         self._page(status, title, body)
 
+    def _wants_json(self) -> bool:
+        accept = self.headers.get("Accept") or ""
+        return any(part.split(";")[0].strip().lower() == "application/json"
+                   for part in accept.split(","))
+
+    def _send_json(self, status, obj):
+        doc = (json.dumps(obj, sort_keys=True) + "\n").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(doc)))
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if getattr(self, "command", None) != "HEAD":
+            self.wfile.write(doc)
+
+    def _reply(self, status, result, answer, label, title, *lines):
+        """D71: the JSON reply when the page's script asked for one, else the
+        result page. Same status either way."""
+        if self._json:
+            return self._send_json(status, {"result": result, "answer": answer,
+                                            "label": label})
+        self._message(status, title, *lines)
+
     def _back_link(self, label="Back to the edition"):
-        return f'<a class="link" href="{_e(self.server.cfg.back_url)}">{_e(label)}</a>'
+        """D71: an end-page ask goes back to the end page (`end.html` beside
+        wherever `back_url` points), anything else to `back_url`."""
+        href = self.server.cfg.back_url
+        if self._end:
+            label, href = "Back to end of edition", _end_page_url(href)
+        return f'<a class="link" href="{_e(href)}">{_e(label)}</a>'
 
     # -- methods ----------------------------------------------------------
 
@@ -342,10 +405,13 @@ class Handler(BaseHTTPRequestHandler):
         vm = srv.view_re.fullmatch(self.path) if srv.view_re else None
         if vm:                                     # D69
             return self._view(method, *vm.groups())
+        sm = srv.state_re.fullmatch(self.path)
+        if sm:                                     # D71
+            return self._states(method, sm.group(1).split("/"))
         m = srv.route_re.fullmatch(self.path)
         if not m:                                  # before the database is touched
             return self.send_error(404)
-        token, ans = m.groups()
+        token, ans, unmark = m.groups()
         now = int(srv.clock())
         login = self.headers.get("Tailscale-User-Login")
         if srv.allowed is not None and login not in srv.allowed:
@@ -359,6 +425,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("unknown token")
                 return self._message(404, "Not found", "This link is not recognised.")
 
+            self._end = row["channel"] == answers.FEEDBACK_CHANNEL
+
             def log(outcome, detail=None):
                 answers.record(conn, outcome, token=token, row=row, answer_id=ans,
                                login=login, detail=detail, now=now)
@@ -370,18 +438,44 @@ class Handler(BaseHTTPRequestHandler):
                     log("refused", "cross-origin request: site=%.20r origin=%.80r" % (
                         self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")))
                     return self._message(403, "Not allowed", "Cross-site request refused.")
+                self._json = self._wants_json()     # D71: only after the origin check
                 cl = self.headers.get("Content-Length")
                 if cl is not None and not (cl.isascii() and cl.isdigit()):
                     log("invalid", "bad Content-Length")
                     return self._message(400, "Bad request", "Malformed request.")
             offered = {a["id"]: a for a in _loads_answers(row)}
             spent = answers.state(conn, token)
+            toggle = answers.is_toggle(row["channel"], row["ask_id"])
+            if unmark and not (toggle and ans in offered):
+                return self._message(404, "Not found", "That answer is not offered.")
+            if toggle and spent and spent["state"] in ("done", "recorded") and ans in offered:
+                # D71: the end page's asks are toggles. A tap on a flag clears it.
+                if row["retired_at"] is not None or now > row["expires_at"]:
+                    log("expired", "retired" if row["retired_at"] is not None else "expired")
+                    return self._reply(410, "closed", ans, offered[ans]["label"],
+                                       "Expired", "This question is no longer open.")
+                label = offered[ans]["label"]
+                # The script asks for JSON and toggles in one tap. A plain form POST
+                # (no script, a resubmit, a stale page) is asked to confirm first, so
+                # nothing flips a flag silently; the confirm form posts to /unmark.
+                if method != "POST" or not (self._json or unmark):
+                    return self._confirm(row, label, unmark=True)
+                if answers.clear(conn, token, ans, row, login, now=now):
+                    return self._reply(200, "cleared", ans, label, f"Unmarked: {label}")
+                spent = answers.state(conn, token)     # another tap got there first
+                if spent is None:                      # it cleared the flag: that is the state
+                    return self._reply(200, "cleared", ans, label, f"Unmarked: {label}")
+            elif unmark and method == "POST" and not spent:
+                return self._reply(200, "cleared", ans, offered[ans]["label"],   # nothing to clear
+                                   f"Unmarked: {offered[ans]['label']}")
             if spent:
                 log("duplicate")
                 return self._already(row, offered, spent)
             if row["retired_at"] is not None or now > row["expires_at"]:
                 log("expired", "retired" if row["retired_at"] is not None else "expired")
-                return self._message(410, "Expired", "This question is no longer open.")
+                return self._reply(410, "closed", ans,
+                                   offered.get(ans, {}).get("label", ans), "Expired",
+                                   "This question is no longer open.")
             if ans not in offered:
                 log("refused", "answer not offered")
                 return self._message(404, "Not found", "That answer is not offered.")
@@ -422,20 +516,52 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
 
-    def _confirm(self, row, label):
+    def _states(self, method, tokens):
+        """D71: which of these tokens are already answered. Read-only: nothing
+        is written or logged. Unknown and open tokens are left out, so the reply
+        says nothing about a token the caller does not hold; for a spent one it
+        gives the answer id and label, which the holder could learn by tapping."""
+        srv = self.server
+        if method == "POST":
+            return self.send_error(405)
+        login = self.headers.get("Tailscale-User-Login")
+        if srv.allowed is not None and login not in srv.allowed:
+            self.log_message("refused: login %r not allowed", login)
+            return self._message(403, "Not allowed", "This account cannot answer.")
+        out = {}
+        conn = answers.connect(srv.cfg)
+        try:
+            for token in dict.fromkeys(tokens):
+                row = conn.execute("SELECT * FROM answer_tokens WHERE token=?",
+                                   (token,)).fetchone()
+                spent = answers.state(conn, token) if row is not None else None
+                if spent:
+                    label = next((a["label"] for a in _loads_answers(row)
+                                  if a["id"] == spent["answer_id"]), spent["answer_id"])
+                    out[token] = {"answer": spent["answer_id"], "label": label,
+                                  "state": "started" if spent["state"] == "started" else "done"}
+        finally:
+            conn.close()
+        self._send_json(200, {"answered": out})
+
+    def _confirm(self, row, label, unmark=False):
+        chose = f"Unmark: {label}" if unmark else f"You chose: {label}"
+        base = self.path.removesuffix("/unmark")        # the route regex has vetted it
+        action = base + "/unmark" if unmark else base
+        href = _end_page_url(self.server.cfg.back_url) if self._end else self.server.cfg.back_url
         body = (f'<div class="ask"><h1>{_e(row["ask_text"])}</h1>'
-                f'<p class="chosen">You chose: {_e(label)}</p></div>'
-                '<form method="post"><button type="submit">Confirm</button></form>'
-                f'<a class="link" href="{_e(self.server.cfg.back_url)}">Cancel</a>')
+                f'<p class="chosen">{_e(chose)}</p></div>'
+                f'<form method="post" action="{_e(action)}"><button type="submit">Confirm</button></form>'
+                f'<a class="link" href="{_e(href)}">Cancel</a>')
         self._page(200, "Confirm", body)
 
     def _already(self, row, offered, spent):
         first = offered.get(spent["answer_id"], {}).get("label", spent["answer_id"])
         if spent["state"] == "started":
-            return self._message(410, "May have run", row["ask_text"],
-                                 f"You chose: {first}", MAYBE_RAN)
-        self._message(410, "Already answered", row["ask_text"],
-                      f"already answered: {first}", f"at {_stamp(spent['at'])}")
+            return self._reply(410, "may_have_run", spent["answer_id"], first, "May have run",
+                               row["ask_text"], f"You chose: {first}", MAYBE_RAN)
+        self._reply(410, "already", spent["answer_id"], first, "Already answered",
+                    row["ask_text"], f"already answered: {first}", f"at {_stamp(spent['at'])}")
 
     def _record(self, conn, row, token, ans, label, offered, login, log, now):
         """Reserve, run, settle. The reservation is the lock: whoever inserts the
@@ -454,7 +580,8 @@ class Handler(BaseHTTPRequestHandler):
                 return p
             try:
                 outcome, text = callbacks.run_handler(
-                    srv.argv, f"edition:{row['channel']}", ans, row["ask_id"],
+                    srv.argv, f"edition:{row['channel']}", ans,
+                    answers.handler_item(row["channel"], row["ask_id"]),
                     runner=spy)
             except Exception as e:              # not knowing is the safe reading
                 outcome, text = "uncertain", f"handler error: {type(e).__name__}"
@@ -467,18 +594,22 @@ class Handler(BaseHTTPRequestHandler):
             answers.settle(conn, outcome, token, ans, row, login, detail, now=now)
         except sqlite3.Error as e:
             self.log_message("could not write the result: %s", e)
-            return self._message(500, "May have run", row["ask_text"],
-                                 f"You chose: {label}", MAYBE_RAN)
+            return self._reply(500, "may_have_run", ans, label, "May have run",
+                               row["ask_text"], f"You chose: {label}", MAYBE_RAN)
         if outcome == "failed":
-            return self._message(500, "Failed", row["ask_text"], f"You chose: {label}",
-                                 text, "It did not happen. You can try again.")
+            return self._reply(500, "failed", ans, label, "Failed", row["ask_text"],
+                               f"You chose: {label}", text,
+                               "It did not happen. You can try again.")
         if outcome == "uncertain":
-            return self._message(500, "May have run", row["ask_text"],
-                                 f"You chose: {label}", text, MAYBE_RAN)
-        lines = [row["ask_text"], f"You chose: {label}"]
+            return self._reply(500, "may_have_run", ans, label, "May have run",
+                               row["ask_text"], f"You chose: {label}", text, MAYBE_RAN)
+        if self._end:                       # D71: "Marked not useful: <channel>"
+            return self._reply(200, "recorded", ans, label, f"Marked not useful: {label}",
+                               *([text] if outcome == "done" else []))
+        lines = [f"Recorded: {label}"]      # the question heads the page; the status is said once
         if outcome == "done":
             lines.append(text)
-        self._message(200, "Recorded" if outcome == "recorded" else "Done", *lines)
+        self._reply(200, "recorded", ans, label, row["ask_text"], *lines)
 
 
 def _loads_answers(row) -> list:

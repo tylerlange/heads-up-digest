@@ -405,11 +405,28 @@ def cmd_edition_build(a):
             finally:
                 lookup.close()
             publish.publish(files, cfg.site_dir)
+            _warn_feedback_cap(cfg, day)
     except (ValueError, OSError, publish.PublishError) as e:
         print(f"ERROR  {e}", file=sys.stderr)
         return 2
     print(json.dumps(summary))
     return 1 if summary["stale"] or summary["unavailable"] else 0
+
+
+def _warn_feedback_cap(cfg, day):
+    """D70/D71: the end page holds twelve channel buttons. More overflow the
+    screen, so say so (and carry on: the pages still work)."""
+    from .edition import answers, build
+    if not (cfg.end_feedback and cfg.answers_url):
+        return
+    channels = build.read_manifest(cfg, day).get("channels", [])
+    over = answers.feedback_overflow(channels)
+    if over:
+        n = over + answers.FEEDBACK_MAX_CHANNELS
+        print(f"WARN  the end page has {n} channel buttons, {over} more than the "
+              f"{answers.FEEDBACK_MAX_CHANNELS} that fit the screen (D70). Set "
+              "`end_feedback: false` in the channel file of any channel that should "
+              "not be an answer.", file=sys.stderr)
 
 
 def cmd_edition_render(a):
@@ -434,6 +451,7 @@ def cmd_edition_render(a):
         finally:
             lookup.close()
         publish.publish(files, out)
+        _warn_feedback_cap(cfg, day)
     except (ValueError, OSError, publish.PublishError) as e:
         print(f"ERROR  {e}", file=sys.stderr)
         return 2
@@ -489,7 +507,8 @@ def cmd_edition_answers_list(a):
     if cfg is None:
         return 2
     try:
-        rows = answers.listing(cfg, build.parse_date(a.date) if a.date else None)
+        rows = answers.listing(cfg, build.parse_date(a.date) if a.date else None,
+                               include_cleared=a.include_cleared)
     except ValueError as e:
         print(f"ERROR  {e}", file=sys.stderr)
         return 2
@@ -695,6 +714,8 @@ def main(argv=None):
     ls = eas.add_parser("list", help="print recorded answers")
     ls.add_argument("--date", metavar="YYYY-MM-DD")
     ls.add_argument("--json", action="store_true")
+    ls.add_argument("--include-cleared", action="store_true",
+                    help="D71: also list flags that were cleared, and the clears")
     ls.set_defaults(fn=cmd_edition_answers_list)
     vw = es.add_parser("views", help="recorded page views (D69)")
     evs = vw.add_subparsers(dest="viewscmd", required=True)
