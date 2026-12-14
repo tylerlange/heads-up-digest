@@ -307,6 +307,87 @@ def _spark_line_top(pts, a_pct, b_pct) -> float:
     return min([at(a), at(b)] + [py for px, py in pts if a <= px <= b])
 
 
+def _spark_line_span(pts, a_pct, b_pct):
+    """D76: the smallest and largest y (plot units, 0 at the top) the polyline
+    reaches between two x positions given as % of the width. The same walk as
+    `_spark_line_top`, with both ends of it."""
+    a, b = sorted((a_pct / 100 * SPARK_VW, b_pct / 100 * SPARK_VW))
+    a, b = max(a, pts[0][0]), min(b, pts[-1][0])
+    if a > b:
+        a = b = min(max(a, pts[0][0]), pts[-1][0])
+    def at(x):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            if x0 <= x <= x1:
+                return y0 if x1 == x0 else y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        return pts[-1][1]
+    ys = [at(a), at(b)] + [py for px, py in pts if a <= px <= b]
+    return min(ys), max(ys)
+
+
+# D76: where the "usual <value>" label goes. Boxes are in plot units, taken as
+# about 1px per unit (the plot is at least 96px tall, so a taller chart only adds
+# clearance): a 16px label is 13 above its baseline and 4 below it, plus a pad.
+SPARK_USUAL_ABOVE_DY, SPARK_USUAL_BELOW_DY = -6, 19   # baseline offsets from the usual line, px
+SPARK_TEXT_UP, SPARK_TEXT_DOWN, SPARK_TEXT_PAD = 13, 4, 2
+SPARK_USUAL_CLEAR = 6           # D76: the least gap, plot units, between the usual label and the data line to count as clear
+SPARK_LEFT_DX = 6               # D76: a left-end label's inset from the plot's left edge, px
+# D76: a left-end label's width, % of the plot width, is its text plus the inset; the
+# inset in % is taken as SPARK_LEFT_DX / 3 (a 360px phone's plot is about 300px wide
+# less the strips, so 6px is about 2%).
+SPARK_MARK_LINE_PCT = 1.5       # D76: half the width, % of the plot width, a mark's vertical rule keeps clear
+SPARK_GUTTER_LINES = 34         # D76: height, px, of the two-line "usual / value" label in the right strip
+# D66, D76: the y box of a band or mark label, plot units: [top, bottom] note, i.e. y="4%" dy="12"
+# (baseline 16) or y=86% dy="-4" (baseline 82, SPARK_NOTE_LOW 14 up from the plot's foot).
+SPARK_NOTE_Y = {False: (3, 20), True: (69, 86)}
+
+
+def _spark_usual_place(pts, uy, text, obstacles):
+    """D76: choose where the "usual" label goes, deterministically. Candidates, in
+    order, are above and below the dashed line at the plot's right end, then at its
+    left end. Each is scored by its gap to the data line over the label's x span (the
+    line's whole y-range there, so a line crossing the label counts as touching it)
+    and is valid only if it stays inside the plot (0 to SPARK_BOTTOM, above the x
+    labels), keeps SPARK_USUAL_CLEAR units from the line and clears `obstacles`
+    (x0, x1 in % of the width, y0, y1 in plot units: the mark and band labels, the
+    mark's rule and the band). The valid side with the larger gap wins, above on a
+    tie; the left end is tried only when neither right-end side is valid. When no
+    candidate is valid, returns None: the label goes in the right strip instead
+    (`_spark_usual_gutter`), which is outside the plot and so never out of bounds.
+    Returns (x, dx, anchor, dy) or None."""
+    w = len(text) * SPARK_CHAR_PCT
+    def cand(left, dy):
+        x0, x1 = (0, w + SPARK_LEFT_DX / 3) if left else (100 - w, 100)
+        y0, y1 = uy + dy - SPARK_TEXT_UP, uy + dy + SPARK_TEXT_DOWN
+        lo, hi = _spark_line_span(pts, x0, x1)
+        gap = max(y0 - hi, lo - y1)
+        ok = y0 >= 0 and y1 <= SPARK_BOTTOM and gap >= SPARK_USUAL_CLEAR and all(
+            not (x0 < ox1 and ox0 < x1) or y0 >= oy1 + SPARK_TEXT_PAD or y1 <= oy0 - SPARK_TEXT_PAD
+            for ox0, ox1, oy0, oy1 in obstacles)
+        return ok, gap, (("0", SPARK_LEFT_DX, "start") if left else ("100", 0, "end")), dy
+    for left in (False, True):
+        good = [c for c in (cand(left, dy) for dy in (SPARK_USUAL_ABOVE_DY, SPARK_USUAL_BELOW_DY)) if c[0]]
+        if good:
+            c = max(good, key=lambda c: c[1])   # max keeps the first (above) on a tie
+            return c[2][0], c[2][1], c[2][2], c[3]
+    return None
+
+
+def _spark_usual_gutter(uy, ly):
+    """D76: the offset (px from the usual line to the top of the two-line label) in
+    the right strip that keeps the label off the last value's own text (`ly`, plot
+    units): centred on the line if that clears, else above, else below, else the one
+    with the most room. Every option is first clamped so the whole box stays inside
+    the chart (0 to 100), so the result is never out of bounds."""
+    lo_t, hi_t = math.ceil(-uy), math.floor(100 - SPARK_GUTTER_LINES - uy)   # whole px
+    def gap(t):
+        return max(uy + t - (ly + 9), (ly - 9) - (uy + t + SPARK_GUTTER_LINES))
+    opts = [min(max(t, lo_t), hi_t) for t in (-SPARK_GUTTER_LINES // 2, -SPARK_GUTTER_LINES - 4, 4)]
+    for t in opts:
+        if gap(t) >= SPARK_TEXT_PAD:
+            return t
+    return max(opts, key=gap)
+
+
 def _spark_mid(lo, hi):
     """D66: the scale's midpoint, rounded to the precision of the end labels (a
     17.5 between 14 and 21 reads 18, a 17.05 between 14 and 20.1 reads 17.1, half
@@ -373,7 +454,10 @@ def _spark_chart(b) -> str:
                     f'x2="{SPARK_VW}" y2="{_n(y(mid))}"/>')
     over = []   # overlay text, positioned by percent
     band, mark = b.band, b.mark
+    gutter = ""
+    obstacles = []   # D76: (x0 %, x1 %, y0, y1) the usual label must clear: band and mark labels, the band, the mark's rule
     if band:
+        obstacles.append((_spark_pct(band["from"], n), _spark_pct(band["to"], n), 0, bottom))
         x1, x2 = _spark_px(band["from"], n), _spark_px(band["to"], n)
         plot.append(f'<rect class="spark-band" x="{_n(x1)}" y="0" width="{_n(x2 - x1)}" height="{bottom}"/>')
         plot.append(f'<line class="spark-band-edge" x1="{_n(x1)}" y1="0" x2="{_n(x1)}" y2="{bottom}"/>')
@@ -393,15 +477,6 @@ def _spark_chart(b) -> str:
     if b.usual is not None:
         uy = y(b.usual)
         plot.append(f'<line class="spark-usual" x1="0" y1="{_n(uy)}" x2="{SPARK_VW}" y2="{_n(uy)}"/>')
-        # Pinned at the right end of the line, on the side the series is farther
-        # from there (the last third of the points): above if it runs below the
-        # line, below if it runs above it.
-        tail = pts[-max(2, n // 3):]
-        below = sum(py for _, py in tail) / len(tail) > uy
-        above = below if not (uy < 14 or uy > 86) else uy > 86
-        dy = -6 if above else 19
-        over.append(f'<text class="spark-note" x="100%" y="{_n(uy)}%" dy="{dy}" text-anchor="end">'
-                    f'usual {_e(_label_num(b.usual))}</text>')
     for t in b.x_ticks or ():
         tx = _n(_spark_px(t["at"], n))
         plot.append(f'<line class="spark-xtick" x1="{tx}" y1="{bottom - SPARK_TICK_LEN}" x2="{tx}" y2="{bottom}"/>')
@@ -442,13 +517,33 @@ def _spark_chart(b) -> str:
                 and centre + bw / 2 > mark_ext[0] - SPARK_PAD_PCT))
         if not clash:
             over.append(note(_n(centre), band["label"], "middle", band_high))
+            obstacles.append((centre - bw / 2, centre + bw / 2) + SPARK_NOTE_Y[band_high])
     if mark:
         over.append(note(_n(mark_pct), mark["label"], "end" if right_side else "start", mark_high,
                          -4 if right_side else 4))
+        obstacles.append(mark_ext + SPARK_NOTE_Y[mark_high])
+        obstacles.append((mark_pct - SPARK_MARK_LINE_PCT, mark_pct + SPARK_MARK_LINE_PCT, 0, bottom))
+    if b.usual is not None:
+        # D76: above or below the dashed line, at its right end unless that is crowded
+        # (it used to sit on the side the series' last third was farther from, which put
+        # it on the data line when the line crossed there).
+        utext = f"usual {_label_num(b.usual)}"
+        uyv = y(b.usual)
+        place = _spark_usual_place(pts, uyv, utext, obstacles)
+        if place:
+            ux, udx, uanchor, udy = place
+            udxa = f' dx="{udx}"' if udx else ""
+            over.insert(0, f'<text class="spark-note" x="{ux}%" y="{_n(uyv)}%" dy="{udy}"{udxa} '
+                           f'text-anchor="{uanchor}">{_e(utext)}</text>')
+        else:   # crowded everywhere in the plot: two lines in the right strip, beside the line's end
+            gt = _spark_usual_gutter(uyv, ly)
+            gutter = (f'<text class="spark-note spark-usual-gutter" x="6" y="{_n(uyv)}%" dy="{gt + 13}">usual</text>'
+                      f'<text class="spark-note spark-usual-gutter" x="6" y="{_n(uyv)}%" dy="{gt + 30}">'
+                      f'{_e(_label_num(b.usual))}</text>')
     over = ('<svg class="spark-over" aria-hidden="true" focusable="false">' + "".join(over) + '</svg>'
             if over else "")
-    rw = 10 * len(last_t) + 16
-    right = f'<text class="spark-last" x="6" y="{_n(ly)}%" dy="5">{_e(last_t)}</text>'
+    rw = 10 * max(len(last_t), len(_label_num(b.usual)) if gutter else 0, 5 if gutter else 0) + 16
+    right = f'<text class="spark-last" x="6" y="{_n(ly)}%" dy="5">{_e(last_t)}</text>' + gutter
     xrow = ""
     if b.x_start or b.x_end or b.x_ticks:
         xs = f'<text class="spark-x" x="0" y="17">{_e(b.x_start)}</text>' if b.x_start else ""
