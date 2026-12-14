@@ -295,7 +295,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .b-list li.tone-bad .row::before { content: "\00d7  "; font-weight: 800; }
 
 /* Figures: a block with a big number, small sentence-case label and an optional
-   delta chip (D53). A tone gives a thick left bar and a coloured number, no fill. */
+   delta chip (D53). A tone gives a thick left bar, no fill; the number and label stay
+   black (D76): amber and green text read muddy on a colour paper display and in greyscale. */
 .b-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .b-figures .fig:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .b-figures .fig { border: var(--rule-thick); border-top: 4px solid var(--accent); padding: 8px 12px 10px; min-width: 0; }   /* D66: the accent top ties a figure to its channel */
@@ -304,12 +305,22 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .fig-value { font-size: var(--size-figure); line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .fig-delta { margin-top: 4px !important; }
 .fig-context { font-size: var(--size-small); }
+/* D76: the tone is the left bar, and each tone has its own pattern so greyscale keeps
+   them apart (a flat grey bar made warn, the lightest amber, read weaker than info):
+   good solid, warn amber and white hard-edged stripes (as the bars' warn), bad red and black
+   stripes, info a thin 4px bar (it needs no action). The border is transparent and the
+   background paints the bar into it. */
 .fig.tone-good { border-left: 10px solid var(--bar-good); }
-.fig.tone-warn { border-left: 10px solid var(--bar-warn); }
-.fig.tone-bad { border-left: 10px solid var(--bar-bad); }
-.fig.tone-good .fig-value { color: var(--num-good); }
-.fig.tone-warn .fig-value { color: var(--num-warn); }
-.fig.tone-bad .fig-value { color: var(--num-bad); }
+.fig.tone-warn, .fig.tone-bad { border-left: 10px solid transparent; background-repeat: no-repeat; background-size: 10px 100%; background-position: left top; background-origin: border-box; }
+.fig.tone-warn { background-image: repeating-linear-gradient(180deg, var(--num-warn) 0 5px, #fff 5px 8px); }
+.fig.tone-bad { background-image: repeating-linear-gradient(180deg, var(--bar-bad) 0 5px, #000 5px 8px); }
+.fig.tone-info { border-left: 4px solid var(--bar-info); }
+.fig.tone-good .fig-value, .fig.tone-warn .fig-value, .fig.tone-bad .fig-value,
+.fig.tone-info .fig-value { color: #000; }   /* D76: toned values are black; the bar is the tone */
+.fig-label { color: #000; }
+/* D76: the stamp before a warn or bad label is black, as heavy as the value, and larger than the label */
+.fig.tone-warn .fig-label::before, .fig.tone-bad .fig-label::before { color: #000; font-weight: 800; font-size: 1.2em; line-height: 1; }
+.fig.tone-bad .fig-label::before { font-size: 1.45em; }   /* D76: the multiplication sign is drawn lighter than "!" at one size */
 .fig.tone-warn .fig-label::before { content: "! "; }
 .fig.tone-bad .fig-label::before { content: "\00d7  "; }
 
@@ -323,8 +334,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .ct-good { --ct: var(--num-good); }
 .ct-bad { --ct: var(--num-bad); }
 .ct-neutral { --ct: var(--num-neutral); }
-.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--ct, var(--ink)); }
-.chip-arrow { font-size: 0.85em; }
+.chip { display: inline-block; white-space: nowrap; font-size: var(--size-small); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: #000; }   /* D76: chip text is black; the tone shows on the arrow */
+.chip-arrow { font-size: 0.85em; color: var(--ct, var(--ink)); }
 .chip-label { font-weight: 600; color: var(--ink); }
 .chart-title { margin: 0 0 4px; font-size: var(--size-small); font-weight: 800; }
 .chart-unit { font-weight: 600; font-size: var(--size-small); }

@@ -2219,3 +2219,47 @@ wherever it sits. `warn`, `good` and `info` beside an ask stay neutral, so the
 "Against" row of a recommendation still reads as part of the argument. The rule
 that a tone every row shares is drawn on none now skips `bad`: two failures are
 both drawn red, anywhere on the page.
+
+*2026-12-14*
+
+### D76. Chart text stays legible: toned values are black; the usual label never sits on the line
+
+Two defects from reading the edition on a colour paper display and in greyscale.
+
+**Toned text.** A figure with a tone drew its value in the tone colour (D52, D53).
+Amber (`--num-warn`) on a reflective colour panel, or run through greyscale, reads as
+muddy brown. Now a figure's value and label are always black (#000) and the tone shows
+only on the mark: the left bar. A chip's text (D53, D62) is black as well, and the tone
+colours only its arrow. Rules changed in the default theme: `.fig.tone-good|warn|bad
+.fig-value` (was `--num-*`, now #000), `.fig-label` (#000), `.chip` (was `--ct`, now
+#000), `.chip-arrow` (now `--ct`). No other rule colours text by tone; a test asserts
+that no `color:` takes `--num-*` or `--bar-*`.
+
+The bar has a pattern per tone, so greyscale keeps them apart (a flat bar made warn,
+the lightest amber, read weaker than info): good a solid 10px bar; warn 10px amber and
+white stripes, as the bars' warn (D62); bad 10px red and black stripes; info a thin 4px
+bar (it needs no action; before, it had none). The stripes are hard-edged
+`repeating-linear-gradient`s, the one gradient the theme allows (the no-gradient test
+now permits exactly those two). The "!" and "\u00d7" stamps before a warn or bad
+label are black, weight 800 and 1.2em, so they are not lighter than the value.
+
+**The usual label.** The "usual <value>" label of a big spark (D62) was pinned at the
+right end on the side the last third of the series was farther from, so a line that
+crossed the usual level near the right edge ran through it. `_spark_usual_place` now
+tries above and below the dashed line at the right end, then at the left end. A
+candidate is valid only if it stays inside the plot (above the x labels), is at least
+`SPARK_USUAL_CLEAR` (6) plot units from the data line over its x span (the line's whole
+y-range there, so a crossing counts as touching) and clears the other things in the
+plot: the mark and band labels (D66), the mark's vertical rule and the band's rect and
+hatch. The side with the larger gap wins, above on a tie. When no candidate is valid
+the label goes outside the plot, in two lines ("usual", the value) in the right strip
+beside the end value, moved above or below the line's end if it would sit on the last
+value's own text; the strip widens to fit. A label is never returned out of bounds.
+Boxes are estimated in plot units as about 1px per unit (the plot is at least 96px
+tall, so a taller chart only adds room) and the text width as `SPARK_CHAR_PCT` (D66,
+a percentage of the plot width) per character.
+
+**Revisit if:** a theme wants a toned number back (it can restyle `.fig-value`, but
+should check it in greyscale first); the text-width estimate is wrong on a face wider
+than Noto Sans (the same remedy as D74's margin); the right strip's extra width costs
+a chart too much plot (then shorten the label to the value).

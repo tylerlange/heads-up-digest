@@ -335,8 +335,11 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(ticks, ["1"])                           # the last point is the high: its own label says 5; high at the top, low at the bottom; no D66 midpoint beside `usual`
         self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
         self.assertRegex(h, r'<line class="spark-usual"')
-        self.assertRegex(h, r'<text class="spark-note"[^>]*>usual 2.5</text>')   # the value is printed on the line
-        self.assertIn('x="100%"', re.search(r'<text class="spark-note"[^>]*>', h).group(0))   # pinned at the right end
+        # D76: this series crosses `usual` at both ends, so the label goes to the right strip, in two lines
+        self.assertRegex(h, r'<svg class="spark-strip spark-right".*>usual</text><text[^>]*>2.5</text></svg>')
+        clean = self.html({"type": "spark", "label": "l", "values": [9, 9, 9, 3, 2, 1], "usual": 5})
+        self.assertRegex(clean, r'<text class="spark-note"[^>]*>usual 5</text>')   # the value is printed on the line
+        self.assertIn('x="100%"', re.search(r'<text class="spark-note"[^>]*>', clean).group(0))   # pinned at the right end
         self.assertIn("usual 2.5", h)                            # in the aria-label
         self.assertEqual(h.count('class="spark-axis"'), 4)       # axis, baseline, two ticks (no midpoint beside usual)
         plain = self.html(self.S)
@@ -367,6 +370,220 @@ class TestCharts(unittest.TestCase):
             return int(re.search(r'<text class="spark-note"[^>]* dy="(-?\d+)"', h).group(1))
         self.assertEqual(dy([1, 2, 3, 9, 9, 9], 5), 19)     # ends above the line: label below it
         self.assertEqual(dy([9, 9, 9, 3, 2, 1], 5), -6)     # ends below the line: label above it
+
+    def usual_box(self, values, usual, **extra):
+        """D76: the usual label's box (x0, x1 in % of the width; y0, y1 in plot units,
+        about px), the data points and the polyline, read back from the markup."""
+        h = self.html(dict({"type": "spark", "label": "l", "values": values, "usual": usual}, **extra))
+        tag = re.search(r'<text class="spark-note"[^>]*>usual [^<]*</text>', h).group(0)
+        attr = lambda k, d=0: float(re.search(rf' {k}="(-?[\d.]+)%?"', tag).group(1)) if f' {k}="' in tag else d
+        uy = attr("y") + attr("dy")
+        y0, y1 = uy - 13, uy + 4
+        w = len(re.search(r">(usual [^<]*)<", tag).group(1)) * site.SPARK_CHAR_PCT
+        x = attr("x")
+        x0, x1 = (x - w, x) if 'text-anchor="end"' in tag else (x, x + w + attr("dx") / 3)
+        poly = [tuple(map(float, p.split(","))) for p in
+                re.search(r'<polyline class="spark-line" points="([^"]+)"', h).group(1).split()]
+        return (x0, x1, y0, y1), poly
+
+    def assert_usual_clear(self, values, usual, **extra):
+        (x0, x1, y0, y1), poly = self.usual_box(values, usual, **extra)
+        self.assertGreaterEqual(y0, 0)
+        self.assertLessEqual(y1, site.SPARK_BOTTOM)             # inside the plot, above the x labels
+        self.assertGreaterEqual(x0, 0)
+        self.assertLessEqual(x1, 100)
+        for (ax, ay), (bx, by) in zip(poly, poly[1:]):          # sample the whole line, not only the vertices
+            for k in range(41):
+                px, py = ax + (bx - ax) * k / 40, ay + (by - ay) * k / 40
+                if x0 <= px / site.SPARK_VW * 100 <= x1:
+                    self.assertFalse(y0 <= py <= y1, f"line at y={py:.1f} runs through the label {y0:.1f}-{y1:.1f}")
+
+    def test_usual_label_clears_the_line_whether_it_ends_above_below_or_crossing(self):
+        """D76: the label never sits on the data line, wherever the line ends."""
+        self.assert_usual_clear([1, 2, 3, 9, 9, 9], 5)                    # ends above usual
+        self.assert_usual_clear([9, 9, 9, 3, 2, 1], 5)                    # ends below usual
+        kind, _, _ = self.usual_place([9, 8, 2, 1, 3, 7, 5, 5.2, 4.9, 5.1], 5)   # crosses usual at the right edge
+        self.assertEqual(kind, "gutter")                                  # nothing in the plot clears by 6 units
+
+    def test_usual_label_crossing_at_the_right_edge_moves_left_with_room(self):
+        """D76: neither right-end side clears by SPARK_USUAL_CLEAR; the left end does."""
+        values = [24, 24, 24, 24, 24, 10, 16.6, 16.5, 16.6, 16.6]
+        (x0, x1, y0, y1), poly = self.usual_box(values, 17)
+        self.assertEqual(x0, 0)
+        self.assertIn('text-anchor="start"', self.html({"type": "spark", "label": "l", "values": values, "usual": 17}))
+        self.assert_usual_clear(values, 17)
+        for px, py in poly:
+            if x0 <= px / site.SPARK_VW * 100 <= x1:
+                self.assertTrue(py <= y0 - site.SPARK_USUAL_CLEAR or py >= y1 + site.SPARK_USUAL_CLEAR)
+
+    def test_usual_label_goes_to_the_left_end_when_neither_side_clears_on_the_right(self):
+        """D76: a line filling the right end both above and below the label moves it left."""
+        values = [5, 5, 5, 5, 5, 5, 1, 9, 1, 9, 1, 9]
+        (x0, x1, y0, y1), poly = self.usual_box(values, 5)
+        self.assertLess(x0, 5)
+        self.assert_usual_clear(values, 5)
+
+    def usual_place(self, values, usual, **extra):
+        """D76: ("plot", box) when the usual label is in the overlay, ("gutter", box) when it
+        is in the right strip; box is (x0, x1 in %, y0, y1 in plot units; None x for the strip)."""
+        h = self.html(dict({"type": "spark", "label": "l", "values": values, "usual": usual}, **extra))
+        if "spark-usual-gutter" in h:
+            ys = [(float(m.group(1)), float(m.group(2))) for m in
+                  re.finditer(r'class="spark-note spark-usual-gutter" x="6" y="([\d.]+)%" dy="(-?\d+)"', h)]
+            self.assertEqual(len(ys), 2)
+            self.assertNotIn("usual", re.search(r'<svg class="spark-over".*?</svg>', h, re.S).group(0)
+                             if "spark-over" in h else "")
+            return "gutter", (None, None, min(y + d for y, d in ys) - 13, max(y + d for y, d in ys) + 4), h
+        return "plot", self.usual_box(values, usual, **extra)[0], h
+
+    def overlaps(self, a, b):
+        return a[0] < b[1] and b[0] < a[1] and a[2] < b[3] and b[2] < a[3]
+
+    def test_usual_label_never_goes_out_of_bounds_when_the_line_fills_the_plot(self):
+        """D76: a zigzag over the whole plot with usual near the top (uy about 10) or the
+        bottom (about 90) leaves no valid box in the plot; the label goes to the right strip
+        (never a clipped or off-plot box)."""
+        zig = [0, 100] * 6
+        for usual in (97, 3):
+            kind, box, h = self.usual_place(zig, usual)
+            self.assertEqual(kind, "gutter", usual)
+            self.assertGreaterEqual(box[2], 0)
+            self.assertLessEqual(box[3], 100)
+            self.assertRegex(h, r'<svg class="spark-strip spark-right" width="\d+"')
+        # the strip is wide enough for "usual" and the value
+        self.assertRegex(self.html({"type": "spark", "label": "l", "values": zig, "usual": 97}),
+                         r'spark-right" width="(6\d|[7-9]\d)"')
+
+    def test_usual_label_keeps_clear_of_the_mark_label(self):
+        """D76: the mark label is an obstacle. Mark at 5 of 10 puts its label (to the rule's
+        right) across the usual label's right-end span, and the line there is far enough below
+        that the label would otherwise go above the usual line and onto the mark label."""
+        values = [10, 1] + [5.7] * 8
+        kind, box, h = self.usual_place(values, 7.5, mark={"at": 5, "label": "plan"})
+        mx = re.search(r'<line class="spark-mark" x1="([\d.]+)"', h)
+        mark_pct = float(mx.group(1)) / site.SPARK_VW * 100
+        mark_box = (mark_pct, mark_pct + site.SPARK_PAD_PCT + 4 * site.SPARK_CHAR_PCT) + site.SPARK_NOTE_Y[False]
+        self.assertIn(">plan</text>", h)
+        if kind == "plot":
+            self.assertFalse(self.overlaps(box, mark_box))
+        else:
+            self.assertTrue(True)   # in the right strip: nothing in the plot to hit
+        # and without the obstacle code the same chart puts the label on the mark label
+        orig = site._spark_usual_place
+        with unittest.mock.patch.object(site, "_spark_usual_place", lambda pts, uy, t, ob: orig(pts, uy, t, [])):
+            kind0, box0, _ = self.usual_place(values, 7.5, mark={"at": 5, "label": "plan"})
+        self.assertEqual(kind0, "plot")
+        self.assertTrue(self.overlaps(box0, mark_box))
+
+    def rule_pct(self, h):
+        return float(re.search(r'<line class="spark-mark" x1="([\d.]+)"', h).group(1)) / site.SPARK_VW * 100
+
+    def test_usual_label_keeps_clear_of_the_mark_rule(self):
+        """D76 (design gate): a mark's vertical rule cut the label between its words. The line
+        is high on the left and low on the right, so the label can go to the plot's left end
+        and, without the obstacles, would sit across the rule at the right."""
+        values = [10, 10, 10, 10, 0] + [7.4] * 5
+        mark = {"at": 8, "label": "plan"}
+        kind, box, h = self.usual_place(values, 4, mark=mark)
+        self.assertEqual(kind, "plot")
+        self.assertEqual(box[0], 0)
+        self.assertFalse(box[0] <= self.rule_pct(h) <= box[1])
+        orig = site._spark_usual_place
+        with unittest.mock.patch.object(site, "_spark_usual_place", lambda pts, uy, t, ob: orig(pts, uy, t, [])):
+            kind0, box0, _ = self.usual_place(values, 4, mark=mark)
+        self.assertEqual(kind0, "plot")
+        self.assertTrue(box0[0] <= self.rule_pct(h) <= box0[1])
+        # and the rule alone (obstacles without the labels) is enough to move it
+        rule = (self.rule_pct(h) - site.SPARK_MARK_LINE_PCT, self.rule_pct(h) + site.SPARK_MARK_LINE_PCT, 0, site.SPARK_BOTTOM)
+        with unittest.mock.patch.object(site, "_spark_usual_place", lambda pts, uy, t, ob: orig(pts, uy, t, [rule])):
+            kind1, box1, _ = self.usual_place(values, 4, mark=mark)
+        self.assertEqual(kind1, "plot")
+        self.assertFalse(box1[0] <= self.rule_pct(h) <= box1[1])
+
+    def test_sample_usual_label_is_not_in_the_plot_where_the_mark_rule_is(self):
+        """D76: the sample's training chart (usual 17, band and mark) has no valid place in
+        the plot, so the label goes to the right strip; with no obstacles it would sit on the rule."""
+        blocks = sample.CARDS["numbers"]["screens"][-1]["blocks"]
+        spark = next(b for b in blocks if b["type"] == "spark")
+        args = (spark["values"], spark["usual"])
+        kw = {"mark": spark["mark"], "band": spark["band"]}
+        kind, box, h = self.usual_place(*args, **kw)
+        self.assertEqual(kind, "gutter")
+        orig = site._spark_usual_place
+        with unittest.mock.patch.object(site, "_spark_usual_place", lambda pts, uy, t, ob: orig(pts, uy, t, [])):
+            kind0, box0, _ = self.usual_place(*args, **kw)
+        self.assertEqual(kind0, "plot")
+        self.assertTrue(box0[0] <= self.rule_pct(h) <= box0[1])
+
+    def test_usual_label_in_the_strip_stays_inside_the_chart(self):
+        """D76: with the last value mid-plot and usual near the top or the bottom, the whole
+        two-line label box is inside the chart."""
+        for usual in (97, 3):
+            kind, box, h = self.usual_place([0, 100] * 6 + [50], usual)
+            self.assertEqual(kind, "gutter")
+            self.assertGreaterEqual(box[2], 0)
+            self.assertLessEqual(box[3], 100)
+
+    def test_usual_label_keeps_clear_of_the_band(self):
+        """D76: the band's rect and hatch are an obstacle too."""
+        values = [10, 1] + [5.7] * 8
+        band = {"from": 5, "to": 9, "label": "deload"}
+        kind, box, h = self.usual_place(values, 7.5, band=band)
+        bx0 = site._spark_pct(5, 10)
+        bx1 = site._spark_pct(9, 10)
+        if kind == "plot":
+            self.assertFalse(box[0] < bx1 and bx0 < box[1])
+        orig = site._spark_usual_place
+        with unittest.mock.patch.object(site, "_spark_usual_place", lambda pts, uy, t, ob: orig(pts, uy, t, [])):
+            kind0, box0, _ = self.usual_place(values, 7.5, band=band)
+        self.assertTrue(kind0 == "plot" and box0[0] < bx1 and bx0 < box0[1])   # it would sit on the band
+
+    def test_sample_usual_label_clears_the_mark_line(self):
+        """D76: the sample's training chart (usual 17, mark at 9) keeps the label off the rule."""
+        blocks = sample.CARDS["numbers"]["screens"][-1]["blocks"]
+        spark = next(b for b in blocks if b["type"] == "spark")
+        kind, box, h = self.usual_place(spark["values"], spark["usual"], mark=spark["mark"], band=spark["band"])
+        rule = float(re.search(r'<line class="spark-mark" x1="([\d.]+)"', h).group(1)) / site.SPARK_VW * 100
+        if kind == "plot":
+            self.assertFalse(box[0] <= rule <= box[1])
+
+    def test_toned_figure_values_and_labels_are_black(self):
+        """D76: a toned figure shows its tone on the left bar only; the value and
+        label are black (amber text reads muddy on a paper display and in greyscale),
+        and a chip's text is black with the tone on its arrow."""
+        items = [{"label": f"L{t}", "value": "42", "tone": t,
+                  "delta": {"text": "+1", "dir": "up", "tone": "good" if t != "bad" else "bad"}}
+                 for t in ("good", "warn", "bad", "info")]
+        h = self.html({"type": "figures", "items": items})
+        self.assertEqual(len(re.findall(r'<dd class="fig-value">42</dd>', h)), 4)   # no tone class on the value
+        css = re.sub(r"/\*.*?\*/", "", site_css(), flags=re.S)
+        def decl(selector_re):
+            out = []
+            for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+                if any(re.fullmatch(selector_re, s.strip()) for s in sel.split(",")):
+                    out += re.findall(r"(?<![-\w])color:\s*([^;]+)", body)
+            return out
+        for t in ("good", "warn", "bad", "info"):
+            self.assertIn(f'class="fig tone-{t}"', h)
+            self.assertEqual(decl(rf"\.fig\.tone-{t} \.fig-value"), ["#000"], t)
+        # D76: each tone's bar has its own pattern, so greyscale keeps them apart
+        self.assertRegex(css, r"\.fig\.tone-warn, \.fig\.tone-bad \{ border-left: 10px solid transparent;[^}]*background-size: 10px 100%")
+        self.assertRegex(css, r"\.fig\.tone-good \{ border-left: 10px solid var\(--bar-good\)")
+        self.assertRegex(css, r"\.fig\.tone-warn \{ background-image: repeating-linear-gradient\([^)]*var\(--num-warn\)[^)]*#fff")
+        self.assertRegex(css, r"\.fig\.tone-bad \{ background-image: repeating-linear-gradient\([^)]*var\(--bar-bad\)[^)]*#000")
+        self.assertRegex(css, r"\.fig\.tone-info \{ border-left: 4px solid")
+        stamp = re.search(r"\.fig\.tone-warn \.fig-label::before, \.fig\.tone-bad \.fig-label::before \{([^}]*)\}", css).group(1)
+        self.assertIn("color: #000", stamp)
+        self.assertIn("font-weight: 800", stamp)
+        self.assertRegex(stamp, r"font-size: 1\.[1-9]\d*em")
+        self.assertEqual(decl(r"\.fig-label"), ["#000"])
+        self.assertEqual(decl(r"\.chip"), ["#000"])
+        self.assertEqual(decl(r"\.chip-arrow"), ["var(--ct, var(--ink))"])
+        # no other rule colours text by tone
+        for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+            for v in re.findall(r"(?<![-\w])color:\s*([^;]+)", body):
+                if re.search(r"--(num|bar)-", v):
+                    self.fail(f"{sel.strip()} colours text by tone: {v}")
 
     def test_spark_x_labels_render_only_when_given(self):
         h = self.html(dict(self.S, x_start="12 wk ago", x_end="this wk"))
@@ -766,7 +983,7 @@ class TestRicherCharts(unittest.TestCase):
         self.assertIn("deload", self.over(far))
         self.assertIn("plan", self.over(far))
         usual = self.spark(usual=4, mark={"at": 8, "label": "plan"})
-        self.assertEqual(self.over(usual).count("<text"), 2)  # usual and mark share the overlay
+        self.assertEqual(self.over(usual).count("<text") + usual.count("spark-usual-gutter") // 2, 2)  # usual (overlay or D76 strip) and mark
 
     def test_new_labels_are_escaped(self):
         evil = "<b>&\"'<i>"
@@ -1369,8 +1586,11 @@ class TestSite(EditionCase):
             self.assertNotRegex(body, r"(?i)https?://|@import|url\(")
             self.assertNotIn("<script", _no_script(body).lower())
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
-        for banned in ("transition", "animation", "gradient", "shadow", ":hover"):
+        for banned in ("transition", "animation", "shadow", ":hover"):
             self.assertNotIn(banned, css)
+        # D76: no smooth gradient; the figure bars' warn and bad stripes are hard-edged
+        # repeating ones (each stop pair meets at the same length)
+        self.assertEqual(sorted(re.findall(r"[\w-]*gradient", css)), ["repeating-linear-gradient"] * 2)
 
 
     # D50 and the device rules of the default theme (a 412px portrait colour
