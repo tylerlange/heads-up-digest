@@ -40,6 +40,10 @@ Rules for an agent changing this code (humans: README.md).
   `.identifiers.local`. Instance files live in `~/.config/curated-digest`.
 - Never add a real person's details, accounts, hosts or schedules to code,
   tests, templates or docs. Fixtures and templates stay fictional.
+- Never write a decision, comment or fixture from an instance's own use: no
+  reader's words or picks, reading device or phone, channel lineup, build time,
+  real edition dates or numbers measured from them. State the engine decision in
+  neutral terms; the instance's story stays with the instance.
 - Never push without the scan passing: `python3 scripts/scan_identifiers.py`
   (also run by `make check` and the pre-push hook from `make hooks`).
 - Never put a secret in code, a fixture, a log line or `.env.example`.

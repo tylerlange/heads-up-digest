@@ -1,7 +1,7 @@
 """D74: no page scrolls, and every tap target is at least 56px.
 
 The card validator counts characters, which knows nothing about height, so a real
-fitness screen (charts) and a real prose screen at 360px both scrolled. The renderer
+figures screen (charts) and a real prose screen at 360px both scrolled. The renderer
 now estimates each block's height (site.paginate) and moves what does not fit onto a
 continuation page.
 
@@ -105,30 +105,30 @@ def card(cid, *screens, fyi=False):
             "screens": [{"title": t, "blocks": list(b)} for t, b in screens]}
 
 
-# The two real fitness screens: heading, short text, figures, a spark and bars, with
-# a list or a closing paragraph (the second), and the AI-practice shape: a two-line
+# Two real figures screens: heading, short text, figures, a spark and bars, with
+# a list or a closing paragraph (the second), and a reading shape: a two-line
 # title at 360 and three paragraphs of about 260, 250 and 160 characters under a
-# source. Lengths match what was measured; every word is invented.
-def fitness_a():
+# source. Lengths match what was measured; every word and number is invented.
+def figures_a():
     return card("gym", ("Today", [
         heading(21), text(74),
-        figures(("Sessions", "4", "last 7 days", "-67% vs avg"),
-                ("Volume", "18", "last 7 days", "-60% vs avg")),
-        spark("Resting heart rate", text="-6 bpm", dir="down", tone="neutral", usual=7,
+        figures(("Releases", "7", "last 7 days", "+12% vs avg"),
+                ("Builds", "25", "last 7 days", "+31% vs avg")),
+        spark("Average queue time", text="-6 min", dir="down", tone="neutral", usual=7,
               x_start="12 wk ago", x_end="this wk"),
-        bars("Change vs last week", "%", ("Squat", -82.6, "-82.6%"), ("Row", -8.9, "-8.9%"),
-             ("Bench", -20.5, "-20.5%"))]))
+        bars("Change vs last week", "%", ("North", -71.4, "-71.4%"), ("Map", -5.3, "-5.3%"),
+             ("South", -24.1, "-24.1%"))]))
 
 
-def fitness_b():
+def figures_b():
     return card("gym2", ("Today", [
         heading(44), text(13),
         {"type": "list", "items": [{"text": prose(31), "tone": "warn"}]},
-        figures(("Sessions", "1", "last 7 days", "-50% vs avg")),
-        spark("Resting heart rate", dir="down", tone="neutral", usual=7,
+        figures(("Releases", "3", "last 7 days", "+40% vs avg")),
+        spark("Average queue time", dir="down", tone="neutral", usual=7,
               x_start="12 wk ago", x_end="this wk"),
-        bars("Change vs last week", "%", ("Squat", -52.6, "-52.6%"), ("Row", -8.9, "-8.9%"),
-             ("Bench", -20.5, "-20.5%")),
+        bars("Change vs last week", "%", ("North", -41.7, "-41.7%"), ("Map", -5.3, "-5.3%"),
+             ("South", -24.1, "-24.1%")),
         text(57)]))
 
 
@@ -152,8 +152,8 @@ def fixtures():
     fits; C is the one with enough In brief items for three pages."""
     big = "q" * 90
     a = [
-        ("gym", "ok", fitness_a()),
-        ("gym2", "ok", fitness_b()),
+        ("gym", "ok", figures_a()),
+        ("gym2", "ok", figures_b()),
         ("prac", "ok", practice()),
         ("prac2", "ok", card("prac2", (prose(52).rstrip("."), [
             text(380), link("Example Daily Review", 1), text(340, 2), link("Another Source", 2),
@@ -231,7 +231,7 @@ def write_edition(root, entries):
                       "lead": False,
                       "stale_since": "2026-01-01" if status == "stale" else None})
     (d / "edition.json").write_text(json.dumps({
-        "title": "Test Edition", "date": DAY, "built_at": "2026-01-02T05:16:00-07:00",
+        "title": "Test Edition", "date": DAY, "built_at": "2026-01-02T06:00:00-07:00",
         "channels": chans}))
     return d
 
@@ -286,10 +286,10 @@ class TestPaginate(unittest.TestCase):
     def test_the_real_shapes_that_are_a_little_over_take_the_tight_tier(self):
         """The two reproduced shapes that scrolled by under 30px (D74) are one page in
         the tight tier; the two that were far over are split; a short card is untouched."""
-        for c in (fitness_a(), practice()):
+        for c in (figures_a(), practice()):
             page, = self.pages(c)
             self.assertTrue(page.tight)
-        self.assertEqual(len(self.pages(fitness_b())), 2)
+        self.assertEqual(len(self.pages(figures_b())), 2)
         self.assertEqual(len(self.pages(practice((330, 330, 330)))), 2)
         page, = self.pages(card("a", ("T", [text(240), text(240, 1)])))
         self.assertFalse(page.tight)
@@ -347,7 +347,7 @@ class TestPaginate(unittest.TestCase):
 
     def test_pages_are_numbered_through_and_chained(self):
         with tempfile.TemporaryDirectory() as t:
-            entries = [("gym2", "ok", fitness_b()), ("nxt", "ok", card("nxt", ("T", [text(100)])))]
+            entries = [("gym2", "ok", figures_b()), ("nxt", "ok", card("nxt", ("T", [text(100)])))]
             _, files = render(entries, t)
         self.assertTrue({"gym2-1.html", "gym2-2.html", "nxt-1.html"} <= set(files))
         p1, p2 = files["gym2-1.html"], files["gym2-2.html"]

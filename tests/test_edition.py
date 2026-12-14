@@ -1203,7 +1203,7 @@ class TestConfig(EditionCase):
         self.assertEqual([c.accent for c in cfg.channels], ["green", "magenta"])
 
     def test_long_date_is_locale_independent(self):
-        self.assertEqual(site._long_date("2026-12-12"), "Saturday 12 December")
+        self.assertEqual(site._long_date("2026-01-03"), "Saturday 3 January")
         self.assertEqual(site._long_date("2026-01-05"), "Monday 5 January")
 
     def test_link_block_is_compact_unless_short_and_last(self):
@@ -2062,27 +2062,27 @@ class TestSite(EditionCase):
         self.assertEqual(self.run_cli("check")[0], 1)
 
     def test_freshness_line_stays_short_and_is_escaped(self):
-        def m(*bad, built="2026-01-03T05:16:00+00:00"):
+        def m(*bad, built="2026-01-03T06:00:00+00:00"):
             chans = [{"id": f"c{i}", "title": t, "status": "stale" if t in bad else "ok"}
                      for i, t in enumerate(["Briefing", "Desk", "House & gear", "Long reads",
                                             "Markets", "Fitness"])]
             return {"channels": chans, "built_at": built}
         # One failure is named, two or more are counted; the build time always stays.
-        self.assertEqual(site.freshness(m("Desk")), ("Desk failed \u00b7 built Sat 05:16", False))
+        self.assertEqual(site.freshness(m("Desk")), ("Desk failed \u00b7 built Sat 06:00", False))
         self.assertEqual(site.freshness(m("Desk", "Fitness")),
-                         ("2 cards failed \u00b7 built Sat 05:16", False))
+                         ("2 cards failed \u00b7 built Sat 06:00", False))
         self.assertEqual(site.freshness(m("House & gear", "Long reads", "Markets"))[0],
-                         "3 cards failed \u00b7 built Sat 05:16")
+                         "3 cards failed \u00b7 built Sat 06:00")
         # A name too long for one line is counted instead.
         long = m("Desk")
         long["channels"][1]["title"] = "A very long channel title"
-        self.assertEqual(site.freshness(long)[0], "1 card failed \u00b7 built Sat 05:16")
+        self.assertEqual(site.freshness(long)[0], "1 card failed \u00b7 built Sat 06:00")
         for bad in (["Briefing"], ["House & gear"], ["Desk", "Fitness"]):
             self.assertLessEqual(len("! " + site.freshness(m(*bad))[0]), site.FRESH_MAX_CHARS)
         # No build stamp: just the count. Day names are fixed English.
         self.assertEqual(site.freshness(m(built=None)), ("6 of 6 cards OK", True))
         self.assertEqual(site.freshness(m("Desk", built=None)), ("Desk failed", False))
-        self.assertEqual(site.freshness(m())[0], "Built Sat 05:16 \u00b7 6 of 6 cards OK")
+        self.assertEqual(site.freshness(m())[0], "Built Sat 06:00 \u00b7 6 of 6 cards OK")
         evil = {"channels": [{"id": "x", "title": "<b>&", "status": "stale"}]}
         self.assertNotIn("<b>", self.page_home(evil))
 

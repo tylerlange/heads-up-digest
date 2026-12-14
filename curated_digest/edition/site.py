@@ -1032,7 +1032,7 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 
 
 def _built(stamp) -> str:
-    """"Built Sat 05:16", in the offset the build recorded; fixed English day
+    """"Built Sat 06:00", in the offset the build recorded; fixed English day
     names, so the page never depends on the host locale."""
     try:
         t = datetime.fromisoformat(stamp)
@@ -1060,9 +1060,9 @@ def _not_ok(e) -> bool:
 
 def freshness(manifest):
     """D56: (text, ok) for the home page's one-line trust header. All OK reads
-    "Built Sat 05:16 · 9 of 9 cards OK". With a failure the build time stays and
-    the count is dropped: "Fitness failed · built Sat 05:16", or "2 cards failed
-    · built Sat 05:16" for two or more (a single name that would not fit one
+    "Built Sat 06:00 · 9 of 9 cards OK". With a failure the build time stays and
+    the count is dropped: "Weather failed · built Sat 06:00", or "2 cards failed
+    · built Sat 06:00" for two or more (a single name that would not fit one
     line is counted too: "1 card failed")."""
     chans = [e for e in manifest["channels"] if not _sat_out(e)]   # D63
     bad = [e for e in chans if _not_ok(e)]
@@ -1085,7 +1085,7 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July",
 
 
 def _long_date(day) -> str:
-    """"Saturday 12 December" from an ISO date; the raw text if it is not one."""
+    """"Saturday 3 January" from an ISO date; the raw text if it is not one."""
     try:
         d = datetime.strptime(str(day), "%Y-%m-%d")
     except ValueError:
