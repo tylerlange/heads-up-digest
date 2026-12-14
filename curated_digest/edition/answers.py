@@ -61,6 +61,14 @@ D72: asks that no card declares (an operator tool's own page) are minted by
 `mint_external` under a channel id listed in `external_asks`, with the same rows,
 rules and handler call as a card's ask.
 
+D73: `dwell` is the reading time: one row per stretch a page was visible, written
+when the page's script sends its leaving beacon.
+
+  dwell          at (epoch seconds), login, edition date, page slug, seconds
+                 (an integer 0 to 600). Append-only by trigger. A row under 5
+                 seconds is kept: it reads as "opened and moved on". Read it with
+                 `edition dwell list --json`.
+
 An ask is identified by (edition date, channel, ask id). Once any token for
 that triple is spent, a build mints nothing for it and the page shows it as
 answered; a changed ask before any answer retires the old token (D48).
@@ -85,6 +93,9 @@ OUTCOMES = ("started", "done", "failed", "uncertain", "recorded", "duplicate",
 DETAIL_MAX = 500
 VIEW_DEDUPE_SECONDS = 10                   # D69: an identical view inside this is not a new row
 VIEWS_PER_HOUR_MAX = 600                   # D69: a flood stops growing the table (one reader makes dozens a day)
+DWELL_MAX_SECONDS = 600                    # D73: the longest stretch a row can claim
+DWELL_DEDUPE_SECONDS = 10                  # D73: an identical (login, date, slug, seconds) inside this is not a new row
+DWELLS_PER_HOUR_MAX = 600                  # D73: a flood stops growing the table
 
 FEEDBACK_CHANNEL = "_end"               # D56: the pseudo-channel the end page's ask lives under
 FEEDBACK_ASK_ID = "not-worth-it"        # the handler's third argument; the stored ask id is this + ":<channel id>"
@@ -143,6 +154,20 @@ CREATE TRIGGER IF NOT EXISTS views_no_update BEFORE UPDATE ON views
   BEGIN SELECT RAISE(ABORT, 'views is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS views_no_delete BEFORE DELETE ON views
   BEGIN SELECT RAISE(ABORT, 'views is append-only'); END;
+CREATE TABLE IF NOT EXISTS dwell (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  at       INTEGER NOT NULL,
+  login    TEXT,
+  date     TEXT NOT NULL,
+  slug     TEXT NOT NULL,
+  seconds  INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 600)
+);
+CREATE INDEX IF NOT EXISTS dwell_key ON dwell(login, date, slug, at);
+CREATE INDEX IF NOT EXISTS dwell_at ON dwell(at);
+CREATE TRIGGER IF NOT EXISTS dwell_no_update BEFORE UPDATE ON dwell
+  BEGIN SELECT RAISE(ABORT, 'dwell is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS dwell_no_delete BEFORE DELETE ON dwell
+  BEGIN SELECT RAISE(ABORT, 'dwell is append-only'); END;
 """
 
 
@@ -552,6 +577,61 @@ def views_listing(cfg, days=None, *, now=None) -> list:
         return [{"date": r["date"], "page": r["slug"], "login": r["login"],
                  "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
                      timespec="seconds")}
+                for r in conn.execute(q + " ORDER BY id", args)]
+    finally:
+        conn.close()
+
+
+def record_dwell(conn, *, login, date, slug, seconds, now=None) -> bool:
+    """D73: append one reading-time row. Returns False (and writes nothing) when
+    `seconds` is not an integer 0 to DWELL_MAX_SECONDS, when the same (login,
+    date, slug, seconds) was recorded within DWELL_DEDUPE_SECONDS (a beacon sent
+    twice), or when the table has taken DWELLS_PER_HOUR_MAX rows in the last
+    hour. The check and the insert are one transaction."""
+    if (isinstance(seconds, bool) or not isinstance(seconds, int)
+            or not 0 <= seconds <= DWELL_MAX_SECONDS):
+        return False
+    at = now if now is not None else _now()
+    login = None if login is None else (STRIP_RE.sub("", str(login))[:200] or None)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        dup = conn.execute(
+            "SELECT 1 FROM dwell WHERE login IS ? AND date=? AND slug=? AND seconds=? "
+            "AND at > ? LIMIT 1",
+            (login, date, slug, seconds, at - DWELL_DEDUPE_SECONDS)).fetchone()
+        recent = conn.execute("SELECT COUNT(*) FROM dwell WHERE at > ?",
+                              (at - 3600,)).fetchone()[0]
+        if dup or recent >= DWELLS_PER_HOUR_MAX:
+            conn.execute("ROLLBACK")
+            return False
+        conn.execute("INSERT INTO dwell(at, login, date, slug, seconds) VALUES (?,?,?,?,?)",
+                     (at, login, date, slug, seconds))
+        conn.execute("COMMIT")
+        return True
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def dwell_listing(cfg, days=None, *, now=None) -> list:
+    """Recorded reading time as plain dicts, oldest first; `days` keeps only the
+    last N days. Rows are `{date, page, login, at, seconds}`."""
+    if days is not None and (isinstance(days, bool) or not isinstance(days, int)
+                             or days < 1):
+        raise ValueError(f"days must be a positive integer, got {days!r}")
+    conn = connect(cfg, create=False)
+    if conn is None:
+        return []
+    try:
+        q, args = "SELECT at, login, date, slug, seconds FROM dwell", ()
+        if days is not None:
+            q, args = q + " WHERE at >= ?", ((now if now is not None else _now())
+                                             - days * 86400,)
+        return [{"date": r["date"], "page": r["slug"], "login": r["login"],
+                 "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
+                     timespec="seconds"),
+                 "seconds": r["seconds"]}
                 for r in conn.execute(q + " ORDER BY id", args)]
     finally:
         conn.close()

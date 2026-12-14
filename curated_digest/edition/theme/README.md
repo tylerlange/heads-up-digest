@@ -160,6 +160,23 @@ none). No placeholder is involved. The theme should give `.seen` no space and no
 target (the default: `position: absolute; width: 1px; height: 1px; opacity: 0;
 pointer-events: none`). The image is never visible content.
 
+## Page turns, stamp and dwell (D73)
+
+The renderer also writes `stamp.json` beside the pages and adds three data attributes
+(`data-edition-date`, `data-page`, `data-page-hash`) to the `<html>` tag of every page; a
+skeleton needs no placeholder for them, but must keep an `<html` tag. `edition.js` uses
+them. It prefetches the links `nav .nav-next` and `nav .nav-back` and turns the page on a
+swipe, so a theme that keeps its pager under those class names keeps both. When the stamp
+shows a newer edition it inserts `<p class="edition-ready" role="status"><a href="index.html">`
+as the first child of `<body>`; the default CSS takes it out of the flow (absolute, top left, inside the side margins, a black
+band-height pill with a 56px target, at most `100% - 80px` wide) and, because the script also
+sets class `edition-stale` on `<html>`, hides `.screen-head`, `.masthead` and the end page's
+`h1` under it. The link goes to `index.html?d=<stamp date>`. A theme without those rules shows a
+plain link in the flow; it should keep its own header out from under the pill the same way. The dwell beacon
+reads the answer service's address from the page's own `img.seen` (the D69 beacon), so it
+runs exactly when that image is present. A host that sends `Cache-Control: max-age=300`
+for the pages lets a prefetched page turn with no request at all.
+
 ## Freshness line (D56)
 
 `$freshness` sits in the home masthead on its own row under the long date (the

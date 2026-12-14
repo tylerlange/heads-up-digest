@@ -54,6 +54,12 @@ one row to `views` (deduped, capped; see answers.record_view) and answers 204.
 It runs no handler and touches no token. The slug is one of the site's own
 page names (SLUG_PATTERN), anything else is a 404 before the database. With
 `views: false` in the edition config the route does not exist.
+
+D73: one more anchored route, `<prefix>/d/<YYYY-MM-DD>/<page slug>/<seconds>`, the
+target of the page's leaving beacon (a POST with no body, `navigator.sendBeacon`).
+It must be same-origin, as an answer POST is, and appends one `dwell` row (see
+answers.record_dwell), answering 204. Seconds is an integer 0 to 600. It exists
+only when the `v` route does, so `views: false` removes it too.
 """
 import html
 import ipaddress
@@ -92,6 +98,8 @@ ANSWER_PATTERN = actions.ACTION_ID_RE.pattern.strip("^$")
 # D69: the site's own page names: index, brief, end, or <channel id>-<screen>
 # (channel ids are task.ID_RE, a channel has at most MAX_SCREENS_CEILING screens).
 SLUG_PATTERN = r"index|brief|end|[a-z0-9][a-z0-9._-]{0,62}-[1-6]"
+# D73: whole seconds 0 to 600, no leading zeros; the range is checked after the match.
+SECONDS_PATTERN = r"0|[1-9][0-9]{0,2}"
 
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -194,6 +202,9 @@ class AnswerServer(ThreadingHTTPServer):
             re.escape(prefix) + r"/s/([0-9a-f]{32}(?:/[0-9a-f]{32}){0,%d})" % (MAX_STATE_TOKENS - 1))
         self.view_re = (re.compile(re.escape(prefix) + rf"/v/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})")
                         if getattr(cfg, "views", True) else None)
+        self.dwell_re = (re.compile(
+            re.escape(prefix) + rf"/d/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})/({SECONDS_PATTERN})")
+            if getattr(cfg, "views", True) else None)
         self.hosts = tuple(cfg.allowed_hosts) if cfg.allowed_hosts else None
         if ":" in addr[0]:
             self.address_family = socket.AF_INET6
@@ -405,6 +416,9 @@ class Handler(BaseHTTPRequestHandler):
         vm = srv.view_re.fullmatch(self.path) if srv.view_re else None
         if vm:                                     # D69
             return self._view(method, *vm.groups())
+        dm = srv.dwell_re.fullmatch(self.path) if srv.dwell_re else None
+        if dm:                                     # D73
+            return self._dwell(method, *dm.groups())
         sm = srv.state_re.fullmatch(self.path)
         if sm:                                     # D71
             return self._states(method, sm.group(1).split("/"))
@@ -510,6 +524,42 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("could not record a view: %s", e)
             finally:
                 conn.close()
+        self.send_response(204)
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    def _dwell(self, method, day, slug, seconds):
+        """D73: record one reading-time row and answer 204. The checks all come
+        before the database: a real date, seconds 0 to 600, a POST (GET and HEAD
+        are 405), an allowed login, and the same-origin test an answer POST gets.
+        Nothing is read from the request but the path and those headers."""
+        srv = self.server
+        try:
+            date.fromisoformat(day)
+        except ValueError:                         # 2026-02-31 matches the pattern
+            return self.send_error(404)
+        if int(seconds) > answers.DWELL_MAX_SECONDS:
+            return self.send_error(404)
+        if method != "POST":
+            return self.send_error(405)
+        login = self.headers.get("Tailscale-User-Login")
+        if srv.allowed is not None and login not in srv.allowed:
+            self.log_message("refused: login %r not allowed", login)
+            return self._message(403, "Not allowed", "This account cannot answer.")
+        if not self._same_origin():
+            self.log_message("refused: cross-origin dwell: site=%.20r origin=%.80r",
+                             self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin"))
+            return self._message(403, "Not allowed", "Cross-site request refused.")
+        conn = answers.connect(srv.cfg)
+        try:
+            answers.record_dwell(conn, login=login, date=day, slug=slug,
+                                 seconds=int(seconds), now=int(srv.clock()))
+        except sqlite3.Error as e:                 # a lost reading is not worth an error
+            self.log_message("could not record a dwell: %s", e)
+        finally:
+            conn.close()
         self.send_response(204)
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)

@@ -311,6 +311,22 @@ configuration, none tested behaviour, and three failures shipped looking correct
   Tokens follow R62 (a spent ask mints nothing and is reported as `null`; an identical live
   token is reused; a changed ask retires the old one) and the service and handler treat them as
   any other (R61, R63).
+- **R75.** The renderer writes `stamp.json` (`{"date", "pages": {slug: hash}}`) beside the
+  pages and puts each page's date, slug and content hash in data attributes on its
+  `<html>` tag (D73). `edition.js` fetches the stamp with `cache: "no-store"` on load, on a
+  restored page and when the tab shows again: a newer date shows one line linking the
+  index and never navigates; the same date with another hash reloads the page once
+  (`sessionStorage` guard); a failure does nothing. It also prefetches the pager's Next and
+  Back pages and turns the page on a horizontal swipe (passive listeners, never cancelling
+  a scroll; edge swipes ignored). Every page still works with script off, the policy is
+  unchanged and card text never reaches script.
+- **R76.** With `answers_url` set and `views` not `false`, the service has one more anchored
+  route, `POST <prefix>/d/<YYYY-MM-DD>/<page slug>/<seconds>` (seconds an integer 0 to 600):
+  404 for a bad path or date, 405 for a method other than POST, 421, 403 for host,
+  login and same-origin, all before the database; then one row in the append-only
+  `dwell` table (identical rows within 10 seconds ignored, 600 an hour) and 204. It runs
+  no handler and changes no token. Recorded dwell is read only through
+  `edition dwell list --json [--days N]` (D73).
 
 ## 12. Deferred
 

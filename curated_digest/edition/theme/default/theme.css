@@ -614,3 +614,25 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
 /* D69: the view beacon. A 1px transparent image out of the flow, so it takes no
    space and no tap. */
 .seen { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* D73: the one line the script adds when a newer edition exists. It is out of the
+   flow (absolute, at the top of the page, inside the side margins), so it can never
+   reflow a page that was built to fit the screen, and it sits where the page's own
+   header is: the band on a card page, the date block on the front page, the title
+   of the end page, which are hidden while it shows (they would be the old edition's anyway). The black fill is
+   the height of the band zone; the link is a 56px target, the part below the fill
+   being clear. A pill, not a bar: it stops 80px short of the right edge so the
+   device's round overlay button never sits on it. No animation. */
+.edition-stale .screen-head, .edition-stale .masthead, .edition-stale .end > h1 { visibility: hidden; }
+.edition-ready {
+  position: absolute; top: 0; left: var(--side); z-index: 2;
+  display: inline-block; max-width: calc(100% - 80px); margin: 0;
+}
+.edition-ready a {
+  display: block; min-height: var(--target); box-sizing: border-box;
+  padding: 0 14px; line-height: var(--band-height);
+  border-bottom: calc(var(--target) - var(--band-height)) solid transparent;   /* the clear part of the target */
+  background: var(--ink); background-clip: padding-box;
+  color: var(--paper); font-size: var(--size-row); font-weight: 800;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}

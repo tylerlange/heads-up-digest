@@ -792,7 +792,8 @@ greyscale display. The set is closed; a tone never reaches markup as free text.
 page still renders, navigates and records an answer with scripting off. One
 first-party file, `edition.js`, may enhance interaction, under a Content-Security-Policy
 that allows scripts from the page's own origin only. Content, cards and writers still
-never produce script; see D71.
+never produce script; see D71. D73 adds page turns, a freshness check and dwell time to
+the same script.
 
 ### D48. Edition answers: a fixed-answer tap, a second narrow exception to D2
 A card may ask a question with one to four fixed answers (an `ask` block), and
@@ -1946,6 +1947,8 @@ in a loop, each flag running the handler once (reviewer finding, accepted as it 
 service is on the private network behind the identity check, and the log is append-only).
 *2026-12-13*
 
+**Amended 2026-12-13 (D73).** "No network use except the answer service" no longer holds: `edition.js` now also fetches the site's own same-origin `stamp.json` (with `cache: "no-store"`) and prefetches the next and previous pages from the pager's links. It sends one more kind of request to the answer service (the reading-time beacon). The policy, the no-inline-script rule and "card text never reaches script" are unchanged; see D73.
+
 ### D72. `edition answers mint-external`: one-tap tokens for asks that are in no card
 An operator tool outside the edition build (for example a "rate" deck page the
 operator publishes beside the edition) needs the same one-tap answers: same service,
@@ -1993,3 +1996,85 @@ one command on the existing store.
 different TTL, or the 128 ask or 256 KiB caps are too low; or the number of tools using it
 makes one shared list of ids unwieldy (a per-tool allowlist).
 *2026-12-13*
+
+### D73. Reading: instant page turns, a freshness check, and dwell time
+D71 left `edition.js` doing one job. Three things the reader and the operator lacked
+were all small enough to share it: a page turn waited on the network every time, an
+open page never learned that a newer edition had been built (or that its own card had
+been refreshed after the build), and the operator knew a page was opened (D69) but not
+whether it was read or only passed through. All three are optional enhancements: every
+page works with script off, the policy stays `script-src 'self'` with no inline script
+and no `on*` attribute, and card or model text never reaches script (the script reads
+data attributes the renderer wrote and its own page's links). No animation, taps only
+record, and the script never navigates to a URL the reader did not choose.
+
+- **Turning.** After load the script reads the pager's `nav-next` and `nav-back` links,
+  keeps those on its own origin, and adds `<link rel="prefetch">` for each (a plain
+  `fetch` where the browser does not support prefetch). A horizontal swipe turns the
+  page: one finger, at least 60px across, at least twice as far across as down, started
+  at least 40px from either side (an edge swipe is the reader's own Back and Home) and not
+  inside something that scrolls sideways or while pinch-zoomed. Left goes to Next, right to
+  Back; a missing link does nothing. The touch listeners are passive and never call
+  `preventDefault`, so vertical scroll is untouched. A swipe is `location.assign` of the
+  pager's own link, so Next and Back stay the no-script path and the history is the
+  same as a tap's. The front page and end page have no pager and do nothing.
+  **Measured limit (headless Chromium 154):** a prefetched page is reused with no request
+  only when the host sends explicit freshness (`Cache-Control: max-age=...`); with none,
+  every variant tried (`rel=prefetch`, with or without `as=document`, `fetch`,
+  `force-cache`) is revalidated on the turn, one conditional request answered 304 with no
+  body. So the operator's static host should send `Cache-Control: max-age=300` on the
+  pages. That is safe because freshness is the stamp's job (below), and a reload
+  revalidates the page anyway. The default stays correct without it, one round trip
+  slower. The renderer cannot set headers and does not try.
+- **Freshness.** `site.render` writes `stamp.json` beside the pages:
+  `{"date": "<edition date>", "pages": {"<slug>": "<hash>"}}` (sorted keys, one line). The
+  hash is the first 16 hex characters of the SHA-256 of the finished page as written,
+  before the next step; each page then carries `data-edition-date`, `data-page` (its slug)
+  and `data-page-hash` on its `<html>` tag. The same page rendered again has the same hash
+  (tokens are stable, D48), so the hash moves when the page's content does, including
+  the script's own `?v=` hash and an ask answered before the next render. On load, on
+  `pageshow` with `persisted`, and when the document becomes visible, the script fetches
+  `stamp.json` (relative to the page, same origin, `cache: "no-store"`) and compares:
+  a newer stamp date puts one line at the top of the body, "Today's edition is ready",
+  linking `index.html?d=<stamp date>` (the query keeps a cached index from coming back; no auto-navigation). The line is out of the flow: absolute at the top of the page, inside the 22px side margins, a black fill the height of the band, a 56px target (the part below the fill is clear), at most `100% - 80px` wide so the top-right corner stays white, copy "Today's edition is ready ›". It hides the header it sits over (the band, the front page's date block, the end page's title) with `visibility`, so nothing moves: an in-flow line overflowed pages built to fit (measured at 412 x 714 and 360 x 740) and a test now sweeps text lengths and asserts that every page that fits still fits, pager in view, with the line; the same date with a different
+  hash for this page reloads it once, guarded by `sessionStorage` key
+  `edition-reload:<new hash>` (storage blocked means no guard and so no reload); an older
+  date, a missing slug, a failed fetch, a non-JSON or oddly shaped body do nothing.
+- **Dwell.** Where D69 counts page loads, the script measures how long each page is
+  visible (`visibilitychange`, `pagehide`, `pageshow`), capped at 600 s with
+  `performance.now()`, and when a visible stretch ends sends one
+  `navigator.sendBeacon(<answers_url>/d/<date>/<slug>/<seconds>)`: a POST with no body.
+  A tab hidden and shown again is two stretches, so two rows; `hidden` followed by
+  `pagehide` is one. It reads `answers_url` from the page's own D69 `img.seen` and only
+  sends when that is on the page's origin and names the page's own date and slug, so
+  `views: false` (no image) turns it off and no data attribute carries the address.
+  `serve.py` adds `<prefix>/d/<YYYY-MM-DD>/<slug>/<seconds>`: slug as D69, seconds
+  `0|[1-9][0-9]{0,2}` and at most 600 (else 404), a real date (404), POST only (405
+  otherwise), host (421), `allowed_logins` (403) and the same-origin test an answer POST
+  gets (403), all before the database, then one row in the append-only `dwell` table
+  (`at`, `login`, `date`, `slug`, `seconds` with a CHECK 0 to 600) and `204`
+  with the usual headers. An identical (login, date, slug, seconds) within 10 s is not a
+  new row and 600 rows an hour is the cap; both still answer 204. A view under 5 s is
+  recorded as any other: consumers count it as "opened and moved on". It runs no handler and
+  touches no token or view. `views: false` removes the route.
+- **Read surface.** `edition dwell list --json [--days N]`, rows
+  `{date, page, login, at, seconds}` oldest first. `edition views list --json` rows are
+  unchanged.
+- **Privacy.** As D69: the logins in `allowed_logins`, a private network, one local
+  file, no address, agent or token. Dwell adds how long, so it is a finer record of when
+  the reader was reading; `views: false` removes both.
+
+**Why not a service worker or a speculation-rules script:** a worker is another origin-wide
+script with a lifecycle to get wrong on a reader that cannot be debugged, and
+speculation rules need an inline `<script type="speculationrules">`, which the policy forbids.
+**Why a hash and not just the date:** a card can be refreshed and the site re-rendered
+the same day, and an open page would otherwise keep showing the old one.
+
+**Revisit if:** the host cannot send `max-age` and the one round trip matters (the
+fallback would be the reader's own session cache, which needs script that holds page
+text), a reader's browser blocks `sendBeacon` or `Origin` on it (every dwell then 403s and
+the service log says which headers it saw), dwell rows are wanted per card rather than
+per page, or swipe misfires on the real device (the 40px, 60px and 2:1 numbers are guesses
+until measured there).
+*2026-12-13*
+
