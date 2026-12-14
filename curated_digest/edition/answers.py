@@ -166,6 +166,16 @@ def feedback_ask(channels):
     return cardmod.Ask(FEEDBACK_ASK_ID, FEEDBACK_TEXT, tuple(out))
 
 
+FEEDBACK_MAX_CHANNELS = 12    # D70: channel buttons (plus "All good") the end page holds at 412 x 714
+
+
+def feedback_overflow(channels) -> int:
+    """D70/D71: how many channel buttons the end-page ask has beyond what the
+    page fits (0 when it fits or there is no ask)."""
+    fb = feedback_ask(channels)
+    return max(0, len(fb.answers) - 1 - FEEDBACK_MAX_CHANNELS) if fb else 0
+
+
 def _now() -> int:
     return int(time.time())
 

@@ -73,7 +73,21 @@ DRAIN_SECONDS = 2.0
 REQUEST_DEADLINE = 15.0            # wall clock to receive a request, headers included
 MAX_CONNECTIONS = 16               # beyond this, 503
 MAYBE_RAN = "This may have run. Check before trying again."
-SHORT_MAYBE_RAN = "May have run. Check first."     # D71: the same, in one line
+
+class _Line:
+    """D71: the compact reply's one line: plain text with at most one bold run
+    (the label, or the verdict). Everything is escaped when it is rendered."""
+
+    def __init__(self, before="", bold="", after=""):
+        self.before, self.bold, self.after = before, bold, after
+
+    def html(self) -> str:
+        return (_e(self.before) + (f"<b>{_e(self.bold)}</b>" if self.bold else "")
+                + _e(self.after))
+
+
+SHORT_MAYBE_RAN = _Line("May have run. Check before tapping again.")   # D71: one line
+SHORT_NOT_RECORDED = _Line("", "Not recorded.")
 PREFIX_RE = re.compile(r"(/[A-Za-z0-9._~-]+)*")
 TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -120,7 +134,9 @@ form{margin:0}
 # at its base size and a 1.6 line, so it fills the frame (1.6em of 20px) exactly.
 COMPACT_CSS = """\
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
-body{font:20px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#000;white-space:nowrap;text-overflow:ellipsis}
+body{font:400 20px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#000}
+p{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+b{font-weight:800}
 """
 
 _UNSET = object()
@@ -248,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _request_received(self):
         self._deadline.cancel()
+        self._framed = False     # D71: per request, set only after the origin check
 
     def handle(self):
         try:
@@ -316,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
         """A full result page, or (D71) when this request is a framed POST that
         passed the same-origin check and the caller gave `short`, one line."""
         if short is not None and self._framed:
-            return self._page(status, title, _e(short), compact=True)
+            return self._page(status, title, f"<p>{short.html()}</p>", compact=True)
         body = (f"<h1>{_e(title)}</h1>" + "".join(f"<p>{_e(ln)}</p>" for ln in lines)
                 + self._back_link())
         self._page(status, title, body)
@@ -408,7 +425,7 @@ class Handler(BaseHTTPRequestHandler):
                 if cl is not None and not (cl.isascii() and cl.isdigit()):
                     log("invalid", "bad Content-Length")
                     return self._message(400, "Bad request", "Malformed request.",
-                                         short="Not recorded.")
+                                         short=SHORT_NOT_RECORDED)
             offered = {a["id"]: a for a in _loads_answers(row)}
             spent = answers.state(conn, token)
             if spent:
@@ -417,11 +434,11 @@ class Handler(BaseHTTPRequestHandler):
             if row["retired_at"] is not None or now > row["expires_at"]:
                 log("expired", "retired" if row["retired_at"] is not None else "expired")
                 return self._message(410, "Expired", "This question is no longer open.",
-                                     short="No longer open.")
+                                     short=_Line("No longer open."))
             if ans not in offered:
                 log("refused", "answer not offered")
                 return self._message(404, "Not found", "That answer is not offered.",
-                                     short="Not recorded.")
+                                     short=SHORT_NOT_RECORDED)
             label = offered[ans]["label"]
             if method != "POST":
                 return self._confirm(row, label)
@@ -473,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
                                  f"You chose: {first}", MAYBE_RAN, short=SHORT_MAYBE_RAN)
         self._message(410, "Already answered", row["ask_text"],
                       f"already answered: {first}", f"at {_stamp(spent['at'])}",
-                      short=f"Already answered: {first}")
+                      short=_Line("Already answered: ", first))
 
     def _record(self, conn, row, token, ans, label, offered, login, log, now):
         """Reserve, run, settle. The reservation is the lock: whoever inserts the
@@ -510,7 +527,7 @@ class Handler(BaseHTTPRequestHandler):
         if outcome == "failed":
             return self._message(500, "Failed", row["ask_text"], f"You chose: {label}",
                                  text, "It did not happen. You can try again.",
-                                 short="\u2717 Not recorded. Try again.")
+                                 short=_Line("", "Not recorded.", " Try again."))
         if outcome == "uncertain":
             return self._message(500, "May have run", row["ask_text"],
                                  f"You chose: {label}", text, MAYBE_RAN,
@@ -519,7 +536,7 @@ class Handler(BaseHTTPRequestHandler):
         if outcome == "done":
             lines.append(text)
         self._message(200, "Recorded" if outcome == "recorded" else "Done", *lines,
-                      short=f"\u2713 Recorded: {label}")
+                      short=_Line("Recorded: ", label))
 
 
 def _loads_answers(row) -> list:

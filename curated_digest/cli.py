@@ -405,11 +405,28 @@ def cmd_edition_build(a):
             finally:
                 lookup.close()
             publish.publish(files, cfg.site_dir)
+            _warn_feedback_cap(cfg, day)
     except (ValueError, OSError, publish.PublishError) as e:
         print(f"ERROR  {e}", file=sys.stderr)
         return 2
     print(json.dumps(summary))
     return 1 if summary["stale"] or summary["unavailable"] else 0
+
+
+def _warn_feedback_cap(cfg, day):
+    """D70/D71: the end page holds twelve channel buttons plus "All good". More
+    overflow the screen, so say so (and carry on: the pages still work)."""
+    from .edition import answers, build
+    if not (cfg.end_feedback and cfg.answers_url):
+        return
+    channels = build.read_manifest(cfg, day).get("channels", [])
+    over = answers.feedback_overflow(channels)
+    if over:
+        n = over + answers.FEEDBACK_MAX_CHANNELS
+        print(f"WARN  the end page has {n} channel buttons, {over} more than the "
+              f"{answers.FEEDBACK_MAX_CHANNELS} that fit the screen (D70). Set "
+              "`end_feedback: false` in the channel file of any channel that should "
+              "not be an answer.", file=sys.stderr)
 
 
 def cmd_edition_render(a):
@@ -434,6 +451,7 @@ def cmd_edition_render(a):
         finally:
             lookup.close()
         publish.publish(files, out)
+        _warn_feedback_cap(cfg, day)
     except (ValueError, OSError, publish.PublishError) as e:
         print(f"ERROR  {e}", file=sys.stderr)
         return 2

@@ -349,6 +349,31 @@ class TestEndFeedback(AnswersCase):
         self.assertRegex(css, r"\.ask-status \{ display: block;")      # D62: own line
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
 
+    def test_more_than_twelve_answerable_channels_warns_and_still_builds(self):
+        """D71: twelve channel buttons plus "All good" is what the page holds."""
+        ids = [f"c{i}" for i in range(13)]
+        self.setup_feedback(ids)
+        rc, _, err = self.build()
+        self.assertEqual(rc, 0)
+        self.assertIn("WARN", err)
+        self.assertIn("13 channel buttons", err)
+        self.assertIn("1 more than the 12", err)
+        self.assertIn("end_feedback: false", err)
+        self.assertEqual(len(self.end_links()), 14)           # still rendered, not trimmed
+        rc, _, err = self.run_cli("render", "--date", DAY)[0:3]
+        self.assertEqual(rc, 0)
+        self.assertIn("13 channel buttons", err)
+        # Opting one channel out brings it back to twelve: no warning.
+        self.channel("c12", {"type": "file", "path": "c12.card.json"}, end_feedback=False)
+        rc, _, err = self.build()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("WARN", err)
+
+    def test_twelve_answerable_channels_do_not_warn(self):
+        self.setup_feedback([f"c{i}" for i in range(12)])
+        rc, _, err = self.build()
+        self.assertEqual((rc, err), (0, ""))
+
     def test_closed_end_page_is_one_line_and_home(self):
         """D62: a closed end-page ask is the single line "Answers closed for this
         edition." with no question and no dead buttons; Home stays."""
@@ -789,7 +814,7 @@ class TestFramedReply(AnswersCase):
         self.assertNotIn("<script", body)
 
     def line(self, body):
-        return re.search(r"<body>(.*)</body>", body, re.S).group(1)
+        return re.search(r"<body><p>(.*)</p></body>", body, re.S).group(1)
 
     def test_a_browser_framed_form_post_passes_the_origin_check_and_records(self):
         srv, toks, run = self.ready()
@@ -798,7 +823,7 @@ class TestFramedReply(AnswersCase):
         self.assertEqual(status, 200)
         self.assert_frameable(hdrs)
         self.assert_one_line(body)
-        self.assertEqual(self.line(body), "\u2713 Recorded: Yes")
+        self.assertEqual(self.line(body), "Recorded: <b>Yes</b>")
         self.assertEqual([c[0] for c in run.calls], [["/bin/handler", "edition:a", "yes", "move-it"]])
         self.assertEqual([r["outcome"] for r in self.log()], ["started", "done"])
 
@@ -815,14 +840,14 @@ class TestFramedReply(AnswersCase):
                 status, hdrs, body = self.req(srv, "POST", action, self.framed(srv, **over), body=b"")
                 self.assertEqual(status, 200)
                 self.assert_frameable(hdrs)
-                self.assertEqual(self.line(body), "\u2713 Recorded: Yes")
+                self.assertEqual(self.line(body), "Recorded: <b>Yes</b>")
         self.assertEqual(len(run.calls), 2)
 
     def test_no_handler_reply_is_the_same_line(self):
         srv, toks, run = self.ready(handler=False)
         _, hdrs, body = self.req(srv, "POST", self.url(toks["no"], "no"), self.framed(srv), body=b"")
         self.assert_frameable(hdrs)
-        self.assertEqual(self.line(body), "\u2713 Recorded: No")
+        self.assertEqual(self.line(body), "Recorded: <b>No</b>")
 
     def test_repeat_tap_says_already_answered_in_one_line(self):
         srv, toks, run = self.ready()
@@ -832,7 +857,7 @@ class TestFramedReply(AnswersCase):
         self.assertEqual(status, 410)                          # status codes are unchanged
         self.assert_frameable(hdrs)
         self.assert_one_line(body)
-        self.assertEqual(self.line(body), "Already answered: Yes")
+        self.assertEqual(self.line(body), "Already answered: <b>Yes</b>")
         self.assertEqual(len(run.calls), 1)
         self.assertEqual(self.log()[-1]["outcome"], "duplicate")
 
@@ -843,11 +868,11 @@ class TestFramedReply(AnswersCase):
         self.assertEqual(status, 500)
         self.assert_frameable(hdrs)
         self.assert_one_line(body)
-        self.assertEqual(self.line(body), "\u2717 Not recorded. Try again.")
+        self.assertEqual(self.line(body), "<b>Not recorded.</b> Try again.")
         self.assertNotIn("no route", body)
         run.code = 0
         status, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual((status, self.line(body)), (200, "\u2713 Recorded: Yes"))
+        self.assertEqual((status, self.line(body)), (200, "Recorded: <b>Yes</b>"))
 
     def test_a_may_have_run_outcome_does_not_claim_it_failed(self):
         srv, toks, run = self.ready()
@@ -855,10 +880,40 @@ class TestFramedReply(AnswersCase):
         status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
         self.assertEqual(status, 500)
         self.assert_frameable(hdrs)
-        self.assertEqual(self.line(body), "May have run. Check first.")
+        self.assertEqual(self.line(body), "May have run. Check before tapping again.")
         status, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual((status, self.line(body)), (410, "May have run. Check first."))
+        self.assertEqual((status, self.line(body)), (410, "May have run. Check before tapping again."))
         self.assertEqual(len(run.calls), 1)
+
+    def test_a_bad_content_length_and_an_unoffered_answer_are_one_line_too(self):
+        srv, toks, run = self.ready()
+        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]),
+                                      self.framed(srv, **{"Content-Length": "abc"}), body=b"")
+        self.assertEqual(status, 400)
+        self.assert_frameable(hdrs)
+        self.assert_one_line(body)
+        self.assertEqual(self.line(body), "<b>Not recorded.</b>")
+        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"], "zzz"), self.framed(srv),
+                                      body=b"")
+        self.assertEqual(status, 404)
+        self.assert_frameable(hdrs)
+        self.assert_one_line(body)
+        self.assertEqual(self.line(body), "<b>Not recorded.</b>")
+        self.assertEqual(run.calls, [])
+        self.assertEqual([r["outcome"] for r in self.log()], ["invalid", "refused"])
+
+    def test_framed_state_is_per_request(self):
+        """A framed POST must not make the next plain POST on the same handler
+        class answer compactly or frameably."""
+        srv, toks, _ = self.ready()
+        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv),
+                                  body=b"")[0], 200)
+        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]),
+                                      {k: v for k, v in self.framed(srv).items()
+                                       if k != "Sec-Fetch-Dest"}, body=b"")
+        self.assertEqual(status, 410)
+        self.assert_denied(hdrs)
+        self.assertIn('class="link"', body)
 
     def test_expired_is_one_line_too(self):
         srv, toks, run = self.ready()
@@ -874,19 +929,22 @@ class TestFramedReply(AnswersCase):
         self.setup_edition(one(ask(answers_=[{"id": "yes", "label": "<b>&\"'"}]), cid="a"))
         srv, toks, run = self.ready()
         _, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertNotIn("<b>", body)
-        self.assertEqual(self.line(body), "\u2713 Recorded: &lt;b&gt;&amp;&quot;&#x27;")
+        self.assertNotIn("<b><b>", body)
+        self.assertEqual(self.line(body), "Recorded: <b>&lt;b&gt;&amp;&quot;&#x27;</b>")
         _, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertNotIn("<b>", body)
-        self.assertEqual(self.line(body), "Already answered: &lt;b&gt;&amp;&quot;&#x27;")
+        self.assertNotIn("<b><b>", body)
+        self.assertEqual(self.line(body), "Already answered: <b>&lt;b&gt;&amp;&quot;&#x27;</b>")
 
     def test_compact_reply_uses_the_theme_line_and_nothing_else(self):
         srv, toks, _ = self.ready()
         _, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
         css = re.search(r"<style>(.*?)</style>", body, re.S).group(1)
-        for want in ("margin:0", "font:20px/1.6 system-ui", "background:transparent",
-                     "white-space:nowrap", "overflow:hidden"):
+        for want in ("margin:0", "font:400 20px/1.6 system-ui", "background:transparent",
+                     "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
+                     "b{font-weight:800}"):
             self.assertIn(want, css)
+        self.assertNotIn("\u2713", body)             # a recommended button already shows one
+        self.assertNotIn("\u2717", body)
         # The frame the page ships is 1.6em of the same 20px base.
         theme = (self.state / "edition/site/theme.css").read_text()
         self.assertRegex(theme, r"\.ask-result \{[^}]*height: 1\.6em;[^}]*font-size: var\(--size-base\)")
