@@ -14,6 +14,11 @@ Two layers:
    A line `allow: <text>` exempts any line containing <text> (for example an
    authorship credit that has to name you).
 
+A PNG is checked chunk by chunk instead of line by line: only image and
+colour chunks may appear, so no text, EXIF or trailing bytes can hide in it.
+The scan cannot read what an image shows; look at it before you commit it. Any
+other binary file is a hit.
+
 Scans files git would publish (tracked plus untracked-not-ignored), so
 git-ignored instance data such as a demo store is never read. Outside a git
 checkout it walks the tree. Exits 1 and prints file:line for each hit.
@@ -48,6 +53,41 @@ COMPILED = {k: re.compile(v) for k, v in PATTERNS.items()}
 # Public, non-personal strings a built-in pattern would otherwise flag: the
 # commit-attribution trailer for AI-written code.
 BUILTIN_ALLOW = {"email": ("noreply@anthropic.com",)}
+
+
+# PNG chunks that hold only image and colour data. Anything else (tEXt, iTXt,
+# zTXt, eXIf, private chunks) can carry text the line scan cannot read.
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_IMAGE_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"sRGB",
+                    b"gAMA", b"cHRM", b"pHYs", b"bKGD"}
+
+
+def png_extras(path):
+    """Chunk names beyond image and colour data, plus "trailing-bytes" for
+    anything after IEND. None if the file is not a well-formed PNG."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if not data.startswith(PNG_SIGNATURE):
+        return None
+    extras, pos = [], len(PNG_SIGNATURE)
+    while True:
+        if pos + 8 > len(data):
+            return None
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        pos += 12 + length
+        if pos > len(data):
+            return None
+        if kind not in PNG_IMAGE_CHUNKS:
+            extras.append(kind.decode("latin-1"))
+        if kind == b"IEND":
+            break
+    if pos != len(data):
+        extras.append("trailing-bytes")
+    return extras
 
 
 def _edge(ch: str, side: str) -> str:
@@ -109,6 +149,13 @@ def scan(root):
         for name, rx in terms.items():
             if rx.search(rel):
                 hits.append((path, 0, name + " (in file name)", rel))
+        if path.lower().endswith(".png"):
+            extras = png_extras(path)
+            if extras is None:
+                hits.append((path, 0, "binary-or-unreadable", ""))
+            elif extras:
+                hits.append((path, 0, "png-metadata", ", ".join(extras)))
+            continue
         try:
             with open(path, encoding="utf-8") as f:
                 lines = f.readlines()
