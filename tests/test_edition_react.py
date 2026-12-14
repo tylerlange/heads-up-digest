@@ -283,6 +283,11 @@ class TestFit(unittest.TestCase):
         self.assertGreaterEqual(len(pages), 3)
         self.assertEqual([p.react for p in pages], [None] * (len(pages) - 1) + ["s1"])
 
+    def test_the_row_cost_is_one_constant_the_instance_reads(self):
+        self.assertEqual(site.REACT_ROW_PX, 82)
+        self.assertEqual(site.REACT_ROW_PX, site.REACT_ABOVE_PX + site.REACT_BUTTON_PX
+                         + site.REACT_BELOW_PX[False])
+
     def test_no_answers_url_no_row_no_split(self):
         s = cardmod.Screen("T", (cardmod.Text(fit.prose(700)),), "s1")
         pages = site.paginate("Chan", s, answers=False)
@@ -336,12 +341,14 @@ class TestInBrowser(unittest.TestCase):
                     c.goto(srv.url(page.name))
                     r = json.loads(c.eval(fit.READ_JS))
                     row = c.eval("""(() => { const r = document.querySelector('.b-react');
-                      if (!r) return null; const b = r.getBoundingClientRect();
+                      if (!r) return null; const b = r.querySelector('.ask-answers').getBoundingClientRect();
+                      const prev = r.previousElementSibling;
+                      const above = prev ? r.getBoundingClientRect().top - prev.getBoundingClientRect().bottom : null;
                       const t = [...r.querySelectorAll('.ask-answer')].map(
                         e => e.getBoundingClientRect());
                       const n = document.querySelector('nav').getBoundingClientRect();
                       return JSON.stringify({h: b.height, left: b.left, right: b.right,
-                        bottom: b.bottom, nav: n.top, t: t.map(x => [x.height, x.left, x.right]),
+                        bottom: b.bottom, nav: n.top, above: above, t: t.map(x => [x.height, x.left, x.right]),
                         w: innerWidth}); })()""")
                     seen += 1
                     with self.subTest(sweep=name, page=page.name, size=size):
@@ -352,7 +359,10 @@ class TestInBrowser(unittest.TestCase):
                             rows += 1
                             m = json.loads(row)
                             self.assertAlmostEqual(m["h"], site.REACT_BUTTON_PX, delta=0.5)
-                            self.assertAlmostEqual(m["nav"] - m["bottom"], 8, delta=0.5)   # 8px clear of the pager
+                            self.assertGreaterEqual(m["nav"] - m["bottom"], 24 - 0.5,
+                                                    "row under 24px from the pager")   # D78: the mis-tap guard
+                            if m["above"] is not None:
+                                self.assertGreaterEqual(m["above"], 12 - 0.5)
                             for h, left, right in m["t"]:
                                 self.assertGreaterEqual(h, 56)
                                 self.assertGreaterEqual(left, 16)
@@ -411,6 +421,11 @@ class TestTapInPlace(ReactCase):
 
     def tap_in_place(self, size):
         c, front = self.open_page(size)
+        # D78: on a short story the row follows the last block, 12px under it
+        gap = c.eval("(() => { const r = document.querySelector('.b-react');"
+                     " return r.getBoundingClientRect().top"
+                     " - r.previousElementSibling.getBoundingClientRect().bottom; })()")
+        self.assertAlmostEqual(gap, 12, delta=0.5)
         before = json.loads(c.eval(fit.READ_JS))
         self.assertLessEqual(before["h"], size[1])
         c.eval("window.__stay = 1; window.__path = location.pathname")

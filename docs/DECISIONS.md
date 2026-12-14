@@ -2321,3 +2321,28 @@ story (the unit would then be a block), a reader taps these by mistake next to t
 (the row is 8px above the pager), or the signal should be undoable (a
 toggle, as the end page's flags are).
 *2026-12-14*
+
+### D78. The reaction row follows the story, and keeps 24px from the pager
+D77 anchored the row 8px above Home / Next (margin-top auto in a flex column), so it sat
+in the same place on every story. Judged on the instance's real pages, that placement
+reads as a second nav bar, and on a slow-refresh screen it invites a mis-tap of "Not for
+me" for "Next". Amends D77's placement; its markup, pills, states and script are unchanged.
+
+- **In flow.** The row follows the story, 12px under the last block (a Sources strip, a
+  Read button or text; the block's own bottom margin collapses into the 12px). The slack
+  of a short page falls below the row. `.blocks` is no longer a flex column for it.
+- **24px from the pager, always.** The row pads 14px under itself (20px in the tight tier),
+  which with the pager's own margin (10px, 4px tight) is 24px on every page, a full one
+  included. It is padding, not a margin: a bottom margin would collapse with the pager's
+  and give 14px. The guard is measured on every row of the fit sweep at both sizes.
+- **Cost.** `site.REACT_ROW_PX` = 12 + 56 + 14 = 82px is the worst-case height a writer
+  budgets for a story that carries a reaction (the pager's own margin is already in the page
+  budget); `REACT_ABOVE_PX`, `REACT_BUTTON_PX` and `REACT_BELOW_PX` are its parts and the one
+  place the instance and the fit math read. It replaces D77's 64px: the extra 18px is the
+  price of the guard, and the story's own bottom gap (11px) is absorbed in the 12px, so a
+  page's measured growth is a little under the constant. The pills stay: outlined on white
+  against the filled pager, they are the secondary signal.
+
+**Revisit if:** 82px spills stories the instance cannot trim, or readers still mis-tap
+(then the row moves off the pager's page region entirely, e.g. above the story).
+*2026-12-14*
