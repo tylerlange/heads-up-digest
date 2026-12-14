@@ -406,6 +406,63 @@ class TestEndFeedback(AnswersCase):
         self.setup_feedback(ids=("1st", "a.b"), end={"feedback": False})
         self.assertEqual(self.run_cli("check")[0], 0)
 
+    def test_a_channel_can_opt_out_of_the_feedback_ask(self):
+        """D70: `end_feedback: false` on a channel leaves it out of the ask, in
+        the manifest, in the minted token and on the page, which agree."""
+        self.setup_feedback()
+        self.file_channel("b", end_feedback=False)
+        self.assertIs(channels.load()[0].channels[1].end_feedback, False)
+        self.assertEqual(self.build()[0], 0)
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
+        entries = {e["id"]: e for e in build.read_manifest(channels.load()[0], DAY)["channels"]}
+        self.assertIs(entries["b"]["end_feedback"], False)
+        self.assertNotIn("end_feedback", entries["a"])       # default: not stored
+        row = self.db().execute("SELECT * FROM answer_tokens WHERE channel='_end'").fetchone()
+        self.assertEqual([a["id"] for a in json.loads(row["answers"])], ["a", "c", "all-good"])
+        self.assertEqual(len(self.end_links()), 3)           # the page found the token
+        srv = self.serve(argv=["/bin/handler"], runner=FakeRun())
+        tok = {a: t for t, a, _ in self.end_links()}
+        self.assertEqual(self.req(srv, "GET", self.url(tok["a"], "b"))[0], 404)   # not offered
+        self.assertEqual(self.req(srv, "POST", self.url(tok["c"], "c"))[0], 200)
+        # the card itself is still on the edition
+        self.assertIn("a-1.html", self.page("index.html"))
+        self.assertTrue((self.state / "edition/site/b-1.html").exists())
+
+    def test_opt_out_default_and_validation(self):
+        self.setup_feedback()
+        self.assertTrue(all(c.end_feedback for c in channels.load()[0].channels))
+        for bad in ("no", 0, None, []):
+            with self.subTest(bad):
+                self.file_channel("b", end_feedback=bad)
+                rc, out, _ = self.run_cli("check")
+                self.assertEqual(rc, 1)
+                self.assertIn("end_feedback must be true or false", out)
+        # An opted-out channel never becomes an answer, so its id may be anything
+        # a channel id may be; the answer id grammar applies to the others.
+        self.setup_feedback(ids=("a", "1st.x"))
+        self.file_channel("1st.x", end_feedback=False)
+        self.assertEqual(self.run_cli("check")[0], 0)
+        self.file_channel("1st.x", end_feedback=True)
+        self.assertEqual(self.run_cli("check")[0], 1)
+
+    def test_every_channel_opting_out_leaves_no_feedback_ask(self):
+        self.setup_feedback(ids=("a", "b"))
+        for cid in ("a", "b"):
+            self.file_channel(cid, end_feedback=False)
+        self.assertEqual(self.build()[0], 0)
+        page = self.page("end.html")
+        self.assertNotIn("<form", page)
+        self.assertNotIn("Anything not worth reading", page)
+        self.assertEqual(self.db().execute(
+            "SELECT COUNT(*) FROM answer_tokens WHERE channel='_end'").fetchone()[0], 0)
+
+    def test_stored_editions_without_the_field_keep_every_channel(self):
+        entries = [{"id": "a", "title": "A", "status": "ok"},
+                   {"id": "b", "title": "B", "status": "ok", "end_feedback": True},
+                   {"id": "c", "title": "C", "status": "ok", "end_feedback": False}]
+        self.assertEqual([a.id for a in answers.feedback_ask(entries).answers],
+                         ["a", "b", "all-good"])
+
     def test_unavailable_channel_has_no_button(self):
         self.setup_feedback()
         self.channel("b", {"type": "file", "path": "missing.json"})

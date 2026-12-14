@@ -460,8 +460,8 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav-next { border-left: var(--rule); }
 
 .end { flex: 1 1 auto; padding-top: 20vh; text-align: center; }
-.end.end-feedback { padding-top: 24px; }
-.end-feedback .date { margin-bottom: 14px; }
+.end.end-feedback { padding-top: 18px; }
+.end-feedback .date { margin-bottom: 10px; }
 .end-feedback .end-home { margin: 10px 0 0; }
 .end-home a { display: block; min-height: var(--target); line-height: calc(var(--target) - 4px); border: var(--rule-thick); font-size: var(--size-row); }
 .date { margin: 0 0 var(--gap); }
@@ -515,7 +515,7 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 }
 /* "All good" is set apart from the channels, and carries no check mark: a tick
    would read as already chosen. */
-.ask-grid > li:last-child { margin-top: 16px; }
+.ask-grid > li:last-child { margin-top: 12px; }
 .ask-grid .ask-answer.tone-good { border-width: 3px; font-weight: 800; }   /* D56: the default reads as the default */
 .ask-grid .ask-answer.tone-good.ask-answer-off { border-width: 2px; font-weight: 400; }
 /* Closed (D62): the question is said once with its status below it, and the

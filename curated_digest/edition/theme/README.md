@@ -161,9 +161,11 @@ With `end: {feedback: true}` in `edition.yaml` the end page carries one ask,
 "Anything not worth reading today?", with one answer per channel that has a card,
 in edition order, then "All good" (tone `good`, always last). It is an ordinary
 `b-ask` section (see Asks) plus the class `ask-grid` on the answer list: a 2-column
-grid of 56px targets, the last answer spanning both columns with 16px above it and
+grid of 56px targets, the last answer spanning both columns with 12px above it and
 no check mark (a tick would read as already chosen). A channel without a card has no
-button. Answer labels are channel titles cut to 16 characters.
+button, and neither has one that sets `end_feedback: false` (D70). Twelve channel
+buttons and "All good" fit 412 x 714 without scrolling, open and answered (the
+answered state adds a status line under the question). Answer labels are channel titles cut to 16 characters.
 
 Closed state: with no live token and no answer given, the feedback ask is replaced by
 `<p class="ask-closed">Answers closed for this edition.</p>` (D62), and only Home

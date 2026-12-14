@@ -142,6 +142,9 @@ class Channel:
     # (and clears in edition.json). Until then the freshness line counts it as
     # not OK.
     placeholder: bool = False
+    # D70: False keeps the channel out of the end-page "not worth reading" ask
+    # (a channel that is itself a question, or one that is never skippable).
+    end_feedback: bool = True
 
 
 @dataclass(frozen=True)
@@ -273,7 +276,7 @@ def _end_keys(d, path, has_answers_url) -> dict:
 def load_channel(path, position=0) -> Channel:
     path = Path(path)
     d = _yaml(path)
-    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent", "lead", "placeholder"})
+    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent", "lead", "placeholder", "end_feedback"})
     cid = d["id"]
     if not isinstance(cid, str) or not ID_RE.fullmatch(cid):
         raise EditionConfigError(path, f"id must match {ID_RE.pattern}")
@@ -304,7 +307,11 @@ def load_channel(path, position=0) -> Channel:
     placeholder = d.get("placeholder", False)
     if not isinstance(placeholder, bool):
         raise EditionConfigError(path, "placeholder must be true or false")
-    return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead, placeholder)
+    end_fb = d.get("end_feedback", True)
+    if not isinstance(end_fb, bool):
+        raise EditionConfigError(path, "end_feedback must be true or false")
+    return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead, placeholder,
+                   end_fb)
 
 
 def load(edition_dir=None):
@@ -358,6 +365,8 @@ def load(edition_dir=None):
     if answers_cfg.get("end_feedback"):
         # D56: a channel id is also an answer id, so it must fit that grammar.
         for ch in channels:
+            if not ch.end_feedback:      # D70: it has no answer slot, so its id is free
+                continue
             if not FEEDBACK_ANSWER_ID_RE.fullmatch(ch.id) or ch.id == FEEDBACK_ALL_GOOD:
                 errors.append(EditionConfigError(
                     root / "channels" / f"{ch.id}.yaml",

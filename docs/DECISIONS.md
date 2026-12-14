@@ -1712,3 +1712,35 @@ after the visible page is the smallest thing that can report a load.
 **Revisit if:** the signal is wanted per card rather than per page, or rows should be
 pruned (the trigger forbids deletes today, and the volume does not need it).
 *2026-12-13*
+
+### D70. A channel can opt out of the end-page feedback ask; the answered end page fits
+Two problems on the end page (D56). An operator channel that is itself a question (a
+vote) makes no sense as an answer to "Anything not worth reading today?", and every
+extra channel adds a button: measured in headless Chrome at 412 x 714, thirteen channel
+buttons plus "All good" overflow by 42px open and 66px answered. Separately, the
+answered state, which adds a status line under the question, was 2px over at twelve
+channel buttons.
+
+- **Opt-out.** A channel file may set `end_feedback: false` (a YAML boolean, default
+  true; anything else is a config error). `edition build` copies it into that channel's
+  `edition.json` entry only when false, so earlier editions and channels that did not
+  set it are unchanged. `answers.feedback_ask` skips an entry with `end_feedback: false`.
+  The same function mints the end-page token and renders the ask, so the token's answer
+  list and the page's buttons stay in step. A stored edition without the field keeps
+  every channel. If every channel opts out there is no ask, as when none has a card.
+- **Ids.** The channel-id grammar of D56 (`[a-z][a-z0-9_-]{0,15}`, not `all-good`)
+  exists because a channel id is an answer id. An opted-out channel is never an answer,
+  so config load no longer applies it to that channel.
+- **Fit.** The default theme's end page tightens three spacings: top padding 24 to 18px,
+  the gap under the date 14 to 10px, the gap above "All good" 16 to 12px. Targets stay
+  56px and the grid gap stays 8px. Twelve channel buttons plus "All good" now measure
+  678px open and 702px answered (714 available, content bottom at most 690 by the
+  fit tests, which fail on the old spacing). Thirteen still overflow (742 and 766px);
+  that is what the opt-out is for.
+
+**Why not a smaller target or a one-column list:** the 56px target is the reader
+rubric (D56), and one column would double the height.
+
+**Revisit if:** more than twelve channels should be answerable, which would need a
+paged or collapsed ask rather than more spacing tweaks.
+*2026-12-13*

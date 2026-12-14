@@ -144,7 +144,8 @@ def connect(cfg, *, create=True):
 def feedback_ask(channels):
     """D56: the end-page ask for these manifest channel entries, in edition
     order: one answer per channel that has a card (not `unavailable`, and D63 not
-    `sat_out`: there is nothing on the edition to call not worth it), then
+    `sat_out`: there is nothing on the edition to call not worth it) and has not
+    opted out (D70: manifest `end_feedback: false`), then
     "All good". The same function mints and renders, so the page finds the
     token the build minted. A channel id that is not a valid answer id is
     left out (config load refuses such ids when the feedback is on). Returns
@@ -152,7 +153,8 @@ def feedback_ask(channels):
     out = []
     for e in channels:
         cid, title = e.get("id"), e.get("title")
-        if (e.get("status") in ("unavailable", "sat_out") or not isinstance(cid, str)
+        if (e.get("status") in ("unavailable", "sat_out") or e.get("end_feedback") is False
+                or not isinstance(cid, str)
                 or not isinstance(title, str) or not title.strip()
                 or not actions.ACTION_ID_RE.fullmatch(cid) or cid == FEEDBACK_ALL_GOOD):
             continue
