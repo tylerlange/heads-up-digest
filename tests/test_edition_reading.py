@@ -506,15 +506,16 @@ class TestTurning(BrowserCase):
 
     def test_a_host_without_a_freshness_header_costs_one_revalidation(self):
         """The limit of prefetch, pinned: with no Cache-Control and no Expires the
-        browser may not reuse a page without asking, so the turn is one conditional
-        request answered 304 with no body, not zero requests."""
+        turn costs at most one conditional request answered 304 with no body, never a
+        second full download. (Some Chrome builds reuse a fresh prefetch for a few
+        minutes without asking, so zero requests is allowed too.)"""
         bare = browser.SiteServer(self.site_dir(), self.svc.server_address[1])
         self.addCleanup(bare.close)
         c = self.chrome
         c.goto(bare.url("a-1.html"))
         self.assertTrue(c.wait_for(lambda: bare.count("a-2.html") >= 1))
         c.loaded_after(lambda: c.eval("document.querySelector('.nav-next').click()"))
-        self.assertEqual([s for m, p, s in bare.log if p == "/m/a-2.html"], [200, 304])
+        self.assertIn([s for m, p, s in bare.log if p == "/m/a-2.html"], ([200], [200, 304]))
 
     def swipes_that_stay(self, start):
         c = self.chrome
