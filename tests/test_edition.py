@@ -1965,7 +1965,8 @@ class TestSite(EditionCase):
         self.assertTrue(18 <= float(var("--size-heading")) <= 20)
         self.assertTrue(10 <= float(var("--gap-block")) <= 12)
         self.assertLessEqual(float(var("--band-height")), 36)
-        self.assertGreaterEqual(float(var("--pager-height")), 48)
+        self.assertGreaterEqual(float(var("--target")), 56)           # D74: the pager is a tap target too
+        self.assertEqual(re.search(r"--pager-height:\s*([^;]+);", css).group(1), "var(--target)")
         self.assertGreaterEqual(float(var("--chip-height")), 44)   # D54's value; a secondary target
         self.assertEqual(float(var("--size-chip")), float(var("--size-small")))
         self.assertGreaterEqual(float(var("--side")), 18)
@@ -3139,8 +3140,9 @@ class TestInBrief(EditionCase):
 
 
 class TestBriefFit(EditionCase):
-    """D67: ten items fit 412 x 714 without scrolling, at 360 and 480 wide nothing
-    runs past the edge. Skipped when no Chrome is installed."""
+    """D67, D74: a page holds eight items with a one-line detail (ten with none) with 10px
+    above the pager and does not scroll; the rest go to a second page. At 360 and 480
+    wide nothing runs past the edge. Skipped when no Chrome is installed."""
     WIDTHS = ((360, 740), (412, 714), (480, 800))
     TITLES = ["Almanac", "Reading list", "Numbers", "Moss notes", "Harbor", "Tide table", "Lantern",
               "Weather", "House and gear", "Fernlight", "Orchard", "Kiln"]
@@ -3148,7 +3150,7 @@ class TestBriefFit(EditionCase):
     DETAIL = "Day length plus one minute"
     LONG_DETAIL = ("A long detail that needs two lines at phone width and then runs on past them "
                    "so the clamp has something to cut off at the end of the second line")
-    CAP_TWO = 7   # items that fit at 412 x 714 when every detail takes two lines
+    CAP_TWO = 6   # items that fit at 412 x 714 when every detail takes two lines
 
     def build(self, count, fact=None, detail=None):
         ids = [f"c{i}" for i in range(count)]
@@ -3185,16 +3187,18 @@ class TestBriefFit(EditionCase):
         self.assertIsNotNone(m, "the page did not report its measurements")
         return json.loads(html.unescape(m.group(1)))
 
-    def test_nine_items_with_a_one_line_detail_fit_without_scrolling(self):
+    def test_eight_items_with_a_one_line_detail_fit_without_scrolling(self):
         files = self.build(9, detail=self.DETAIL)
+        self.assertIn("brief-2.html", files)           # the ninth is on the second page
+        self.assertIn("9 items \N{MIDDLE DOT} 1 / 2", files["brief.html"])
         for size in self.WIDTHS:
             with self.subTest(size=size):
                 r = self.measure(files, size)
                 self.assertLessEqual(r["sw"], size[0], "horizontal overflow")
                 self.assertEqual(r["over"], [])
-                self.assertEqual(len(r["items"]), 9)
+                self.assertEqual(len(r["items"]), 8)
                 self.assertLessEqual(r["sh"], size[1], "the page scrolls")
-                self.assertLessEqual(r["briefBottom"], r["navTop"])
+                self.assertGreaterEqual(r["navTop"] - r["briefBottom"], 10, "10px above the pager")
                 for it in r["items"]:
                     self.assertLessEqual(it["fact"], 21, "fact over one line")
                     self.assertLessEqual(it["detail"], 20, "detail over one line")
@@ -3214,11 +3218,25 @@ class TestBriefFit(EditionCase):
                     self.assertLessEqual(it["fact"], 21)
                     self.assertLessEqual(it["detail"], 40)   # 16px x 1.2 x 2 lines
 
+    def test_a_detail_is_one_line_on_a_narrow_phone(self):
+        """D74: up to 380px wide a long detail is cut to one line, so a row is not taller
+        at 360 than at 412 (the page is cut for the taller of the two)."""
+        files = self.build(8, detail=self.LONG_DETAIL)
+        r = self.measure(files, (360, 740))
+        self.assertEqual(len(r["items"]), self.CAP_TWO)
+        self.assertLessEqual(r["sh"], 740)
+        for it in r["items"]:
+            self.assertLessEqual(it["detail"], 20, "detail over one line")
+
     def test_two_line_details_cap_the_capacity_at_412(self):
-        """The documented capacity (D67): with every detail two lines, seven fit and an eighth scrolls."""
-        for count, fits in ((self.CAP_TWO, True), (self.CAP_TWO + 1, False)):
-            r = self.measure(self.build(count, detail=self.LONG_DETAIL), (412, 714))
-            self.assertEqual(r["sh"] <= 714, fits, (count, r["sh"]))
+        """With every detail two lines (412 wide), six fit on a page; D74: the next is not
+        squeezed on, it goes to a second page, so no page scrolls."""
+        for count in (self.CAP_TWO, self.CAP_TWO + 1):
+            files = self.build(count, detail=self.LONG_DETAIL)
+            r = self.measure(files, (412, 714))
+            self.assertLessEqual(r["sh"], 714, count)
+            self.assertEqual(len(r["items"]), self.CAP_TWO, count)
+            self.assertEqual("brief-2.html" in files, count > self.CAP_TWO)
 
 
 class TestPublish(unittest.TestCase):

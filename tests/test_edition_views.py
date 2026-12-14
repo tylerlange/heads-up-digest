@@ -152,7 +152,7 @@ class TestViewRoute(ViewsCase):
     def test_anything_else_is_404_before_the_database(self):
         srv, _ = self.ready_views()
         before = self.db().execute("SELECT COUNT(*) FROM views").fetchone()[0]
-        bad = [f"{VIEW}/index.html", f"{VIEW}/a-0", f"{VIEW}/a-7", f"{VIEW}/a-1/", f"{VIEW}/",
+        bad = [f"{VIEW}/index.html", f"{VIEW}/a-0", f"{VIEW}/a-100", f"{VIEW}/a-1/", f"{VIEW}/",
                f"{VIEW}/A-1", f"{VIEW}/x", f"{VIEW}/a-1?x=1", f"{VIEW}/..%2fa-1",
                f"{VIEW}/a-1%0a", f"{VIEW}/{'a' * 70}-1", f"{BASE}/v/2026-02-31/index",
                f"{BASE}/v/2026-1-5/index", f"{BASE}/v/26-01-05/index", f"{BASE}/v//index",

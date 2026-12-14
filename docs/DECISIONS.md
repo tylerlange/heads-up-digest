@@ -2078,3 +2078,133 @@ per page, or swipe misfires on the real device (the 40px, 60px and 2:1 numbers a
 until measured there).
 *2026-12-13*
 
+
+### D74. Edition pages are measured and split so none scrolls; the pager is a 56px target
+Two real screens scrolled although every card passed validation: a fitness screen
+(heading, text, figures, a spark chart and bars) was 732px tall at 412 x 714 on one day
+and 865px on another, and an AI-practice screen (a two-line title and three paragraphs of
+about 250, 240 and 160 characters under a source) was 796px at 360 x 740. D47 promises a
+page that fits the screen. Nothing enforced it.
+
+**What was wrong.** The only fit budget was the validator's `max_chars_per_screen`
+(1400) and `max_blocks_per_screen` (12). Characters do not measure height:
+- Charts have no characters. Two figures with a delta and a context line are 130px a row,
+  a bars block is 30px a row plus a 22px axis, and a spark chart is about 150px (the strips'
+  SVGs have a 150px intrinsic height, so the "at least 96px" of D62 was never the
+  floor), 172px with its x labels. One chart screen is 600px under 300 characters.
+- Text is the other way round: a 255 character paragraph is six lines at 412 and eight at
+  360 (32 characters a line against 38), and a 28 character title is one line at 412 and
+  two at 360. One character budget cannot serve both widths; a 700 character screen
+  overflowed at 360 and a 1400 character one is two screens of height at either.
+- The fixed parts were uncounted: the band (36), the title (47 or 76), the pager (70
+  with its margin) and the 24px clear below, the stale notice, a sources strip (44 a
+  chip row, more when a long name wraps) and the ask status slot.
+- Prose had no `overflow-wrap`, so a long unbroken token (a URL) scrolled sideways
+  rather than wrapping. Prose line height (1.35) was right.
+- The pager buttons were 48px; D48 and the reader rubric ask 56px for every tap target.
+  Raising them takes 8px from every page, so every page that sat within 8px of the edge
+  (the real AI screen was one) would have been pushed over by the very fix asked for.
+
+**The fix.** The renderer measures instead of counting. `site.paginate` estimates each
+block's height at 412 x 714 and 360 x 740 from the default theme's geometry (per-character
+advance widths of Noto Sans, the widest common UI face, summed with the same wrapping
+rules as the browser: spaces, dashes, and between characters for a word wider than the
+line) and, when a screen does not fit both, moves what does not onto a continuation page:
+- Units move together: a source link with its paragraph, a heading with what follows it,
+  the closing button with the block before it. Only the last page of a screen may end in
+  the closing button (`closing`).
+- A text block too tall for a page is cut at sentence ends (at a space when one sentence
+  is too long); a list is cut by rows and a table by rows with its header repeated. A
+  chart, a figure grid, a quote, a quotes panel or an ask is never cut, and one taller
+  than a page overflows (the sweep has none). Every piece is sized with what must travel
+  with it: the headings on the first, the sources and the closing button on the last
+  (the first round sized the pieces without the tail and a button pushed the last one
+  over).
+- Leading source links join the block after them (a source alone on a page is not a
+  page) and, like leading headings, travel with its first piece when that block is cut
+  (the second round kept `[source, text]` whole and 3000 characters scrolled), and a chart, figure grid or quotes panel stays with a paragraph of three lines
+  or fewer under it (a caption alone on a page reads as a mistake); a longer paragraph
+  parts from the chart. A screen has at most 99 pages (the page file name takes two
+  digits), and so has a card, across all its screens; a remainder past that is merged
+  into the last page.
+- The tight tier. A page that is 32px over or less at the normal sizes takes the class
+  `fit-tight` on its body instead of splitting: 6px between blocks (11), a 4px pager
+  margin (10), 16px under the pager (24). A chart is not capped (a 120px cap left the
+  chart's box tall and an 80 to 110px hole under it, since the box keeps its flex growth);
+  it is 150px in the estimate and grows into spare height as on any page. The estimate knows
+  both tiers; a page that needs more than 32px is split, not mashed. The first round split a real fitness screen 4px over and a radar screen
+  15px over onto a second page nobody needed.
+- The narrow rule. Up to 380px wide a card page has 18px sides (22) and 17px prose (18),
+  the estimate's numbers for the 360 phone. Prose is the one block that gains a line from
+  width; the real AI screen was 66px over at 360 and is 8px under with it.
+- In brief is paged like a card: items are placed on `brief.html`, `brief-2.html`, ... by
+  the same estimate (name and fact one line, detail at most two, one up to 380px so a row is
+  as tall at 360 as at 412). The pager is back to its 10px margin, so a page holds eight items
+  with a one-line detail (ten with none, six with two-line details) with at least 10px above
+  the pager; D67's nine was the 2px margin's. The band reads "9 items · 1 / 2".
+  A fyi channel's first page links back to, and its last page forward to, the In brief page
+  that lists it. `brief` is a reserved channel id (a config error), since `brief-1.html` would
+  be its page; a stored edition that has one still stops the render rather than overwrite.
+- A continuation carries the screen's own title (the same `h1` on every page, the
+  promoted heading included) and the channel's accent, and says so on a line of its own
+  under the title ("Continued": 4px above, 16px, 11px below, 23px budgeted); the position
+  ("2 / 3"), Next, Back and `stamp.json` follow the pages, not the card's screens.
+  `max_screens` is a limit on what the writer sends; the reader may see more pages.
+  A screen that fits is rendered as before. The view and dwell slug pattern admits page
+  numbers 1 to 99 (it ended at 6).
+- The theme: `--pager-height` is `var(--target)` (56px), and prose, quotes, headings and
+  ask text get `overflow-wrap: anywhere`.
+- The validator's character and block limits stay as a sanity bound on a card's size;
+  they no longer claim to be the fit budget.
+The estimate was calibrated against Chrome on three stored editions (about 40 pages at
+each size) and errs high: never below the measured height, 0 to 24px above on all but
+the figures and quotes pages (up to 61px there, where it rounds up) and 0 to 47px (two lines
+at a break) across the fictional sweep. `tests/test_edition_fit.py` pins that.
+
+**Result on the three real editions** (pages, base / first round / now): 12-12 13 / 16 / 13,
+12-13 10 / 13 / 11, 12-14 11 / 12 / 12. What is split now is what is far over: the fitness
+screens of the 13th (+70px at 360) and the 14th (+160px). Nothing scrolls at either size.
+
+**Tests** (`tests/test_edition_fit.py`; the browser ones skip without Chrome):
+- A sweep of fictional editions with the shapes of both defects and of every block
+  type (long tokens, tables, a compact quotes panel with wrapping chips, asks that stack,
+  sources strips, a stale notice, 11 toned rows, 8 bars) is rendered and every page is
+  loaded at 412 x 714 and 360 x 740: scroll height no taller than the screen, no
+  sideways scroll, every nav and answer control at least 56px. Before the fix 39 of the
+  92 page loads failed (the fitness shapes at 732 and 865, the AI shape at 796 at 360,
+  prose, tables, lists and sources up to 2689, every pager button at 48); after it none do.
+- The estimate is at least Chrome's measured height and at most 60px above it, per page.
+- Unit tests: nothing lost or reordered, a fitting screen untouched, only the last
+  page closing, a source never first on a page and a heading never last, the page chain.
+  Added with the fix round: every page of a paragraph of 300 to 3000 characters (step 37)
+  followed by a source, the closing button, three sources, or a source and the button
+  fits, a list is cut with its tail, the same title on every page, a leading source, a
+  chart with its caption, the 99 page cap, the tight tier's edge, In brief on three pages
+  (each item on one, the chain, the estimate against Chrome), the name collision, and the
+  theme's tier numbers equal the estimate's.
+
+**Side effects.** The In brief page holds eight items with a one-line detail, not D67's nine
+(the 56px pager and the 10px above it take the room; the first round's 2px margin kept nine
+and left the last row against the pager); what does not fit moves to a second page. Twenty asks
+no longer share a page, so the sixteen-token restore of card asks (D71) can only occur on
+the end page, which its own test still covers; the card-ask test now restores across the
+pages of a long screen. The D73 sweep that checks the "newer edition" line no longer finds
+a page that does not fit, because none is left.
+
+**Not changed.** The compact index rows (38px, D65) and the In brief rows (48px, D67)
+are still under 56px; both were designed to fit more on a page and are the exceptions
+D65 and D67 record. Source chips stay 44px (D54).
+
+**Revisit if:** a reader's face is wider than Noto Sans and a split page still scrolls
+(scale `FIT_WIDTH_MARGIN`; DejaVu Sans, which Chrome falls back to where no Noto is
+installed, is wider than Noto, so a host that renders the pages without Noto, or a phone
+with only that fallback, can scroll a page this estimate calls full, and the fix is the
+margin or an installed Noto, not a new estimate); the tight tier looks cramped to readers
+(lower `TIGHT_MAX_OVER_PX` and let such pages split); an instance's own theme changes the geometry (`paginate`
+assumes the default theme's, so such a theme needs its own numbers or the estimate
+should move into the theme); a chart screen is taller than a page and so must be cut
+(cut a chart, or let the writer split it); the 150px spark floor is wanted at 96 again
+(the strips' SVGs need an explicit height); a writer should be told a height, not
+characters (the model prompt still says characters); or readers dislike a paragraph
+alone on a second page (prefer a smaller body size over a split).
+*2026-12-14*

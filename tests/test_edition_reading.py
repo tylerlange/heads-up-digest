@@ -235,7 +235,7 @@ class TestDwellRoute(DwellCase):
                f"{DWELL}/a-1/00", f"{DWELL}/a-1/1.5", f"{DWELL}/a-1/1e2", f"{DWELL}/a-1/abc",
                f"{DWELL}/a-1/", f"{DWELL}/a-1", f"{DWELL}/a-1/5/", f"{DWELL}/a-1/5?x=1",
                f"{DWELL}/a-1/%35", f"{DWELL}/a-1/9999999999999999999999",
-               f"{DWELL}/index.html/5", f"{DWELL}/a-0/5", f"{DWELL}/a-7/5", f"{DWELL}/A-1/5",
+               f"{DWELL}/index.html/5", f"{DWELL}/a-0/5", f"{DWELL}/a-100/5", f"{DWELL}/A-1/5",
                f"{DWELL}/x/5", f"{DWELL}/..%2fa-1/5", f"{DWELL}/a-1%0a/5",
                f"{BASE}/d/2026-02-31/index/5", f"{BASE}/d/2026-1-5/index/5",
                f"{BASE}/d//index/5", f"{BASE}/e/{DAY}/index/5", f"/d/{DAY}/index/5",
@@ -851,8 +851,8 @@ class TestLineFit(BrowserCase):
                 plain = self.sweep(names)
                 self.assertFalse([n for n, m in plain.items() if m["line"]])
                 fitting = {n for n, m in plain.items() if m["fits"]}
-                self.assertGreater(len(fitting), 25)                 # the sweep straddles the limit
-                self.assertLess(len(fitting), len(names))
+                self.assertGreater(len(fitting), 25)                 # pages up to the limit, which D74 now enforces
+                self.assertEqual(len(fitting), len(names))           # D74: what would not fit is split
                 tight = [m["slack"] for n, m in plain.items()
                          if n in fitting and m["slack"] is not None]
                 self.assertLessEqual(min(tight), 14)                 # some page is within a line of it

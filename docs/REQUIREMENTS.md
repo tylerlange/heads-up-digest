@@ -327,6 +327,19 @@ configuration, none tested behaviour, and three failures shipped looking correct
   `dwell` table (identical rows within 10 seconds ignored, 600 an hour) and 204. It runs
   no handler and changes no token. Recorded dwell is read only through
   `edition dwell list --json [--days N]` (D73).
+- **R77.** No rendered edition page scrolls at 412 x 714 or 360 x 740 (D74). The renderer
+  estimates each card screen's height at both sizes and, when it does not fit, first takes
+  the tight tier (a page at most 32px over: less space between blocks, under the pager and
+  in a chart) and otherwise moves what does not fit onto a continuation page. A
+  continuation carries the screen's title and says "Continued"; a source stays with its
+  paragraph (a leading one with the block after it), a heading with what follows it, a
+  short caption with its chart, the closing button on the last page; text is cut at
+  sentences, a list or table by rows, with what travels with a piece counted in it; a
+  chart, an ask or a quotes panel is never cut. A screen, and a card, has at most 99 pages. Up to 380px wide a
+  card page has 18px sides and 17px prose. The In brief page is paged the same way
+  (`brief.html`, `brief-2.html`, ...; `brief` is a reserved channel id). The page count, position, Next, Back and `stamp.json`
+  follow the pages, and a screen that fits is unchanged. Every pager and answer button is
+  at least 56px tall. A card's character and block limits bound its size, not its layout.
 
 ## 12. Deferred
 

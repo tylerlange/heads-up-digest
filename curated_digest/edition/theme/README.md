@@ -114,7 +114,7 @@ An `ask` block is a question with one to four fixed answers. It renders as
   `width: 100%`, `appearance: none`, inherited font, square corners) and give
   `.ask-form` `margin: 0; height: 100%`. Lay the answers
   out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
-  a large tap target (the default theme uses 56px, at least 48).
+  a large tap target (56px or more; the default theme uses `--target`).
   D71: `edition.js` intercepts the submit and POSTs with `Accept: application/json`.
   The tapped form is replaced by `<span class="ask-answer ask-answer-chosen">` with the
   text "check, no-break space, label" (white on black), and the ask's other forms by
@@ -159,6 +159,26 @@ the body of every page, after the theme's own markup (a page with no `</body>` g
 none). No placeholder is involved. The theme should give `.seen` no space and no tap
 target (the default: `position: absolute; width: 1px; height: 1px; opacity: 0;
 pointer-events: none`). The image is never visible content.
+
+## Pages that fit (D74)
+
+A card's screens are cut into pages by the renderer, not the theme: `site.paginate`
+estimates every block's height at 412 x 714 and 360 x 740 and moves what does not fit
+onto a continuation page (same title and accent, a `<p class="screen-cont">Continued</p>`
+after the `h1` in `$heading`, "2 / 3" in `$position`, the next and back links follow). The
+estimate is made from the default theme's geometry (36px band, `--size-title` title, 18px
+prose at 1.35, 11px between blocks, a 56px pager with 10px above it, 24px clear below, and
+the block heights in `theme.css`), so a theme that changes those must keep them close or an
+instance's pages may scroll. Two more pieces of that geometry are in the CSS, and the
+renderer assumes them:
+- a page that is a little over (at most 32px) gets `fit-tight` added to the `$accent`
+  class list on the body: `--gap-block: 6px`, `--bottom-safe: 16px`, the pager's margin
+  4px. A theme that does not define `.fit-tight` shows
+  that page as it is, and it scrolls by up to 32px.
+- at 380px wide and under, `.page-screen` sets `--side: 18px` and `--size-prose: 17px`.
+A theme must give text blocks `overflow-wrap: anywhere` (a long token wraps instead of
+scrolling sideways) and keep every tap target at `--target` or more. A screen that fits is
+not changed. The In brief page is paged the same way, as `brief.html`, `brief-2.html`, and so on.
 
 ## Page turns, stamp and dwell (D73)
 
@@ -258,7 +278,7 @@ theme should keep them:
 - Dense reading text (D55): prose 18px at 1.35, one 25px title, 19px sub-headings,
   a 36px band, 22px side padding (18px is the floor), nothing under 16px,
   nothing tappable in the far right of the upper third (an overlay button sits there).
-- Pager at the foot, full width, 48px targets (Sources chips 44px), one line, 24px clear below.
+- Pager at the foot, full width, 56px targets like every other tap target (D74; Sources chips 44px), one line, 24px clear below.
 - Pure black on white, no grey text, 1px rules.
 
 ## Type scale variables (D55)
@@ -278,8 +298,8 @@ that use them.
 | `--size-chip` | `16px` | Sources chips and label (equals `--size-small`) |
 | `--gap-block` | `11px` | space between blocks, and between paragraphs |
 | `--band-height` | `36px` | the header band |
-| `--pager-height` | `48px` | each pager button (row tap targets stay `--target`, 56px) |
-| `--chip-height` | `44px` | Sources chips: a secondary target at D54's 44px, the one exception to the 48px rule |
+| `--pager-height` | `var(--target)` (56px) | each pager button (D74: it was 48px; every tap target is 56px or more) |
+| `--chip-height` | `44px` | Sources chips: a secondary target at D54's 44px, the one exception to the 56px rule |
 | `--size-small` | `16px` | the font floor: figures, labels, chart text, chips, band, table heads |
 | `--size-base` | `20px` | the page default and `.spark-label`; card prose no longer reads it |
 

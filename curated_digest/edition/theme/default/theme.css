@@ -16,7 +16,7 @@
    - 22px side padding everywhere; the device draws a round overlay button
      near the right edge about a quarter of the way down, so no tap target
      or count sits at the far right in the upper third
-   - the pager sits at the foot, 48px targets, 24px clear of the bottom edge
+   - the pager sits at the foot, 56px targets (D74), 24px clear of the bottom edge
    - reading text is dense (D55): prose 18px at 1.35, a 25px title, a 36px band.
      The type scale is the --size-prose / --leading-prose / --size-title /
      --size-heading / --gap-block family below; an instance can tune it by
@@ -46,7 +46,7 @@
   --target: 56px;
   --bottom-safe: 24px;
   --band-height: 36px;
-  --pager-height: 48px;
+  --pager-height: var(--target);
   --chip-height: 44px;
   --bar: 6px;
   /* Tone bars and number colours inside cards. */
@@ -244,6 +244,11 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .screen-channel, .screen-page { margin: 0; font-size: var(--size-small); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen-page { flex: none; }
 .screen-title { padding: 10px 0 8px; font-size: var(--size-title); }
+/* D74: a continuation page repeats its screen's title and says so on a line of its own
+   under it: 4px above, the 16px line, 11px below, the title's own 8px below moved
+   after it, so it costs 23px. */
+.screen-cont { margin: 4px 0 11px; font-size: var(--size-small); line-height: 16px; font-weight: 500; }
+.page-screen .screen-title:has(+ .screen-cont) { padding-bottom: 0; }
 
 /* In brief page (D67): one block per fyi channel, each a link to that channel: an accent
    bar, the name (small caps like an index row), the fact on one line, the detail in two
@@ -260,13 +265,14 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .brief-body .brief-name { font-size: var(--size-small); line-height: 1.1; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brief-body .brief-fact { font-size: 17px; line-height: 1.15; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brief-body .brief-detail { font-size: var(--size-small); line-height: 1.15; font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@media (max-width: 380px) { .brief-body .brief-detail { -webkit-line-clamp: 1; } }   /* D74: a row is as tall at 360 as at 412 */
 
 .blocks { flex: 1 0 auto; }
 .blocks > * { margin: 0 0 var(--gap-block); }
-.b-heading { font-size: var(--size-heading); line-height: 1.2; font-weight: 800; margin-top: 4px; }
+.b-heading { font-size: var(--size-heading); line-height: 1.2; font-weight: 800; margin-top: 4px; overflow-wrap: anywhere; }
 .screen-head + .blocks { padding-top: 4px; }
 /* Prose (D55): short analyst paragraphs, dense. Paragraph spacing is the block gap. */
-.b-text { font-size: var(--size-prose); line-height: var(--leading-prose); margin: 0 0 var(--gap-block); }
+.b-text { font-size: var(--size-prose); line-height: var(--leading-prose); margin: 0 0 var(--gap-block); overflow-wrap: anywhere; }
 
 /* Lists: full-bleed stack of rows, 1px rules between. A toned row gets a thick
    left bar in the tone colour (no fill); warn and bad add a marker. */
@@ -406,7 +412,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .b-table .num { text-align: right; white-space: nowrap; overflow-wrap: normal; }
 .b-table th:first-child, .b-table td:first-child { padding-left: 0; }
 .b-table th:last-child, .b-table td:last-child { padding-right: 0; }
-.b-quote { margin-left: 0; padding-left: 14px; border-left: 6px solid var(--ink); font-size: var(--size-prose); line-height: var(--leading-prose); }
+.b-quote { margin-left: 0; padding-left: 14px; border-left: 6px solid var(--ink); font-size: var(--size-prose); line-height: var(--leading-prose); overflow-wrap: anywhere; }
 .b-quote p { margin: 0; }
 .b-quote-source { font-size: var(--size-small); margin-top: 4px; }
 
@@ -470,7 +476,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
    equal widths. Each answer is a plain link, 56px or more tall; long labels wrap
    inside the button. */
 .b-ask { padding: 0 0 var(--gap); }
-.ask-text { margin: 0 0 10px; font-size: 22px; line-height: 1.25; }
+.ask-text { margin: 0 0 10px; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
 .ask-answers { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .ask-answers > li { min-width: 0; }
 .ask-answer {
@@ -610,6 +616,18 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
   .q-compact .q-changes { column-gap: 12px; }
   .b-quotes .q-spark, .q-compact .q-spark { width: 88px; height: 44px; }
 }
+
+/* D74: pages that fit. A card page is measured to fit a 412 x 714 and a 360 x 740 phone
+   without scrolling (the renderer's estimate, site.py). A narrow phone (360) gets 18px
+   sides and 17px prose, so a paragraph does not take a line more than it must; a page
+   that is only a little over the screen takes fit-tight: 6px between blocks instead of
+   11, a 4px pager margin, 16px under the pager. A chart is not capped; it grows into
+   whatever height is left, as it does on any page. */
+@media (max-width: 380px) {
+  .page-screen { --side: 18px; --size-prose: 17px; }
+}
+.fit-tight { --gap-block: 6px; --bottom-safe: 16px; }
+.fit-tight .nav { margin-top: 4px; }
 
 /* D69: the view beacon. A 1px transparent image out of the flow, so it takes no
    space and no tap. */

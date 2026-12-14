@@ -257,6 +257,7 @@ def _views_key(d, path) -> dict:
 
 
 EXTERNAL_ID_MAX = 64
+RESERVED_PAGE_IDS = ("brief",)   # D74: brief-<n>.html is the In brief page
 RESERVED_CHANNEL_IDS = ("_end", "all-good")   # answers.FEEDBACK_CHANNEL, FEEDBACK_ALL_GOOD
 
 
@@ -310,6 +311,8 @@ def load_channel(path, position=0) -> Channel:
         raise EditionConfigError(path, f"id must match {ID_RE.pattern}")
     if cid != path.stem:
         raise EditionConfigError(path, f"id {cid!r} must match the file name")
+    if cid in RESERVED_PAGE_IDS:
+        raise EditionConfigError(path, f"id {cid!r} is reserved (the In brief page's file name)")
     w = d["writer"]
     if not isinstance(w, dict) or w.get("type") not in WRITERS:
         raise EditionConfigError(path, f"writer.type must be one of {sorted(WRITERS)}")
