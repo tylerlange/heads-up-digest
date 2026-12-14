@@ -2263,3 +2263,52 @@ a percentage of the plot width) per character.
 should check it in greyscale first); the text-width estimate is wrong on a face wider
 than Noto Sans (the same remedy as D74's margin); the right strip's extra width costs
 a chart too much plot (then shorten the label to the value).
+### D77. Per-story reactions: "More like this" and "Not for me" on a story screen
+The reader had no way to say, on the page, that a story was the kind of thing they want
+more of or less of. The only inbound taps were an ask a writer wrote (D48) and the end
+page's per-channel "not worth it" (D56, D71), which is a verdict on a channel, not a
+story. Editorial rule upstream is one story per screen, so the unit is a screen.
+
+- **Card.** A screen may carry `react: {"id": "<item key>"}`. The id matches
+  `[a-z0-9][a-z0-9._-]{0,47}`; the object is closed (an unknown key rejects the card);
+  ids are unique within a card; a screen with an `ask` block may not also carry `react`
+  (one question per screen); and a card ask may not use the id `react:<id>` of a reaction
+  it also declares. It is stored only when set, as `{"id": ...}`. Like tile `fyi` (D67) it
+  is never accepted from a model: `model_writer.check_reply` rejects it and the instance
+  attaches it after the model has written.
+- **Build.** For each screen with `react`, `mint_for_build` mints an ask by the same path
+  as a card ask (`_mint_one`, so tokens are stable per D48 and an answered one mints
+  nothing), keyed (date, channel, ask id `react:<id>`), from `answers.react_ask`: answers
+  `more` "More like this" and `less` "Not for me", no tone (nothing is recommended), and
+  a stored question that is never drawn. With `answers_url` unset nothing is minted and
+  nothing is drawn. The handler runs unchanged as
+  `<handler> edition:<channel> more|less react:<id>` and `answers list --json` rows carry
+  that ask id. A channel that opted out of the end-page ask (D70) is unaffected.
+- **Render.** One compact row at the end of the screen's content, above the pager, on the
+  last page of the screen when D74 split it; never on the front, In brief or end page. A
+  2px rule, the D71 status slot (a fixed 18px line, so a tap moves nothing), then two
+  D68 one-tap forms with plain outlined buttons, 17px black labels, each 56px tall and
+  inside the side margins like every other control. There is no question text and no
+  "Recommended", so it reads below a real ask. The chosen answer is "check, label" in bold
+  with a heavy border (not filled), the other is dashed; no animation. `edition.js` handles
+  it as it does a card ask (in place, no `innerHTML`, a second tap ignored while in
+  flight, restored after a reload); the one change is that it finds the slot in
+  `.b-ask, .b-react`. With script off the form posts to the service (D68). The row is
+  drawn only for an open or answered token; a stale channel's (D48) or an expired one gets
+  none, so there is no dead button.
+- **Fit (D74).** The row is a block of 88px (`REACT_ROW_PX`) that `paginate` appends to
+  the screen's last unit, so every cut is measured with it, a page that fit and gains the
+  row is split rather than scrolled, and it travels with the closing button. It is not
+  reserved when answers are off or the channel is stale. The fit sweep of D74 runs again
+  with a reaction on every story screen, at 412 x 714 and 360 x 740.
+- **Why a row and not an ask block.** An ask is a question the writer wrote and the
+  reader is asked to answer; this is an optional signal the reader volunteers about the
+  story in front of them. A writer-declared ask would have cost a block of height on every
+  story and invited a different question each day; the key is a fixed pair so the signal
+  is comparable across days, and it is the instance that attaches it.
+
+**Revisit if:** a story needs more than two reactions, a screen carries more than one
+story (the unit would then be a block), a reader taps these by mistake next to the pager
+(the row ends one block gap above the pager), or the signal should be undoable (a
+toggle, as the end page's flags are).
+*2026-12-14*

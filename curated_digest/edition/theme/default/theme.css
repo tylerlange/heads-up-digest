@@ -608,6 +608,20 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
   text-decoration: none; color: var(--ink); background: var(--paper);
   max-width: 100%; overflow-wrap: anywhere;
 }
+/* D77: a story screen's reaction row, the last thing before the pager: a 2px rule,
+   the D71 status slot, then two plain outlined buttons. It asks no question and
+   recommends nothing, so it reads below a real ask. Black 17px labels, each target
+   56px, inside the side margins and clear of the bottom edge (the pager follows with
+   its own margin). The answered one is bold with a heavy border and a check, not
+   filled; the other is dashed. No animation. Height: 2 + 8 + 18 + 4 + 56 = 88px
+   (site.REACT_ROW_PX). */
+.b-react { border-top: var(--rule-thick); padding: 8px 0 0; }
+.b-react .ask-slot { margin: 0 0 4px; }
+.b-react .ask-answers { gap: 8px; }
+.b-react .react-answer { font-size: 17px; font-weight: 600; border-width: 2px; padding: 4px 6px; }
+.b-react .ask-answer-off { font-weight: 500; }
+.b-react .ask-answer-chosen { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); font-weight: 800; }
+
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }

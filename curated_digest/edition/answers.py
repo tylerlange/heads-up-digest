@@ -223,6 +223,20 @@ def feedback_overflow(channels) -> int:
     return max(0, len(feedback_asks(channels)) - FEEDBACK_MAX_CHANNELS)
 
 
+REACT_PREFIX = "react:"
+REACT_TEXT = "More like this?"     # stored with the token, never drawn on the page (D77)
+REACT_ANSWERS = (cardmod.Answer("more", "More like this"), cardmod.Answer("less", "Not for me"))
+
+
+def react_ask(react_id):
+    """D77: the ask minted and rendered for a screen's `react` key: ask id
+    "react:<id>", answers `more` and `less`, no tone (nothing is recommended). The
+    build and the page both call this, so the page finds the token the build
+    minted. The handler is called as `<handler> edition:<channel> more|less react:<id>`
+    (handler_item returns the ask id for every channel but `_end`)."""
+    return cardmod.Ask(f"{REACT_PREFIX}{react_id}", REACT_TEXT, REACT_ANSWERS)
+
+
 def handler_item(channel, ask_id) -> str:
     """The third argument the handler receives. For a card's ask it is the ask
     id; for the end page it is "not-worth-it" (the channel flagged is the second
@@ -335,6 +349,7 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
             continue
         wanted += [(ch.id, b) for s in c.screens for b in s.blocks
                    if isinstance(b, cardmod.Ask)]
+        wanted += [(ch.id, react_ask(s.react)) for s in c.screens if s.react]   # D77
     if getattr(cfg, "end_feedback", False):
         wanted += [(FEEDBACK_CHANNEL, ask) for _cid, ask in
                    feedback_asks(buildmod.read_manifest(cfg, date).get("channels", []))]

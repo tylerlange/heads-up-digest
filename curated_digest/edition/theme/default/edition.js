@@ -14,6 +14,11 @@
    button per channel: a tap marks the button ("cross, label"), a second tap
    clears it, and nothing else on the page changes, so there is no line.
 
+   D77: a story screen's reaction row ("More like this", "Not for me") is two
+   one-use forms like a card's ask. This script treats it the same way (chosen and
+   closed buttons, the row's own status slot); nothing in it is special here but
+   its container, `.b-react`.
+
    D73 adds three things, each optional and each silent when it cannot work:
    the next and previous page are prefetched and a horizontal swipe turns the
    page (the Next and Back links stay the way without script); the page asks
@@ -79,7 +84,7 @@
   }
 
   function say(form, parts) {
-    var section = form.closest(".b-ask") || form.parentNode;
+    var section = form.closest(".b-ask, .b-react") || form.parentNode;   // D77: the reaction row has the same slot
     var n = slotFor(section);
     while (n.firstChild) n.removeChild(n.firstChild);
     parts.forEach(function (part) {
@@ -249,7 +254,7 @@
     if (!forms.length) return;
     forms.forEach(function (f) {
       f.addEventListener("submit", onSubmit);
-      if (!isToggle(f)) slotFor(f.closest(".b-ask") || f.parentNode);
+      if (!isToggle(f)) slotFor(f.closest(".b-ask, .b-react") || f.parentNode);
     });
     restore(forms);
   }

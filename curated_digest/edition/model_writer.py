@@ -216,6 +216,10 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
         # model has written, never the text of an untrusted model.
         raise cardmod.CardError("tile fyi is not allowed")
     for sc in obj["screens"] if isinstance(obj["screens"], list) else []:
+        if isinstance(sc, dict) and "react" in sc:
+            # D77: which stories take a reaction row is the instance's call, attached
+            # after the model has written, never the text of an untrusted model.
+            raise cardmod.CardError("screen react is not allowed")
         for b in sc.get("blocks", []) if isinstance(sc, dict) and isinstance(
                 sc.get("blocks"), list) else []:
             if isinstance(b, dict) and b.get("type") in cardmod.NOT_MODEL_BLOCKS:

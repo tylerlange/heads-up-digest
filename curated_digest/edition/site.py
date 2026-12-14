@@ -26,6 +26,8 @@ when a live token exists, and as plain text otherwise. D68: a live answer is a
 one-button POST form, so one tap records (a link would need a second page load
 on the confirm page). The renderer never mints; it is handed a lookup function.
 D71: the end page's feedback is one toggle ask per channel (see `_feedback`).
+D77: a screen with `react` ends in one compact "More like this" / "Not for me" row
+(see `_react`), a one-tap form like any ask, drawn only when answers are on.
 
 D69: with answers enabled, every page ends with a decorative 1x1 image that
 reports the page load to `<answers_base>/v/<edition date>/<page slug>`.
@@ -698,6 +700,43 @@ def _ask(b, base, state) -> str:
             f'{"".join(items)}</ul></section>')
 
 
+REACT_ROW_PX = 88   # D77: 2px rule, 8px, the 18px status slot, 4px, one 56px button (measured, test_edition_react)
+
+
+def _react(react_id, base, state) -> str:
+    """D77: the reaction row at the end of a story screen: two plain buttons, no
+    question text and no recommendation, under a 2px rule. `state` is what
+    answers.ask_state says about answers.react_ask(react_id): ("open", token) draws
+    two one-tap forms (D68), ("answered", label) the chosen answer as "check, label"
+    and the other closed (D71), and anything else draws nothing, so the page never
+    shows a dead button. Without `base` (no answers_url) there is nothing to draw.
+    The status slot is the D71 one: a fixed 18px line, empty until a tap."""
+    if not base or not state or state[0] not in ("open", "answered"):
+        return ""
+    ask = answersmod.react_ask(react_id)
+    token = state[1] if state[0] == "open" else None
+    live = bool(token and TOKEN_RE.fullmatch(token))
+    if state[0] == "open" and not live:
+        return ""
+    chosen = state[1] if state[0] == "answered" else None
+    items = []
+    for a in ask.answers:
+        if live:
+            items.append(f'<li><form method="post" action="{_e(f"{base}/{token}/{a.id}")}" class="ask-form">'
+                         f'<button class="ask-answer react-answer" type="submit">{_e(a.label)}</button>'
+                         '</form></li>')
+        elif a.label == chosen:
+            chosen = None
+            items.append(f'<li><span class="ask-answer react-answer ask-answer-chosen">'
+                         f'{CHOSEN_GLYPH}{NBSP}{_e(a.label)}</span></li>')
+        else:
+            items.append(f'<li><span class="ask-answer react-answer ask-answer-off">'
+                         f'{_e(a.label)}</span></li>')
+    slot = "" if live else "<b>Answered</b>"
+    return (f'<section class="b-react"><p class="ask-slot" aria-live="polite">{slot}</p>'
+            f'<ul class="ask-answers ask-n-2 react-answers">{"".join(items)}</ul></section>')
+
+
 def _feedback(asks, base, token_for, date) -> str:
     """D56, D71: the end page's "not useful today" block. `asks` is
     answers.feedback_asks: one ask per channel, each with one answer. Each
@@ -753,6 +792,14 @@ def _chip_label(text) -> str:
     return out if out.strip() else text
 
 
+@dataclasses.dataclass(frozen=True)
+class _ReactRow:
+    """D77: stands for a screen's reaction row while pages are measured and cut. It is
+    the last thing on a screen, travels with the block before it like the closing
+    button, and is never in a Page's blocks (the renderer draws the row from Page.react)."""
+    id: str
+
+
 def group_sources(blocks, closing=True):
     """D54: (kept blocks with their paragraph markers, source list). `closing` is
     false for a page that is not the last of its screen (D74): none of its blocks is
@@ -763,7 +810,7 @@ def group_sources(blocks, closing=True):
     link immediately after a text block attaches to that block: with two or
     more distinct sources the paragraph gets "[n]" markers."""
     sources, seen, attach, kept = [], {}, {}, []
-    last_i = len(blocks) - 1
+    last_i = len(blocks) - 1 - bool(blocks and isinstance(blocks[-1], _ReactRow))   # D77
     for i, b in enumerate(blocks):
         if not _is_source(b, closing and i == last_i):
             kept.append(i)
@@ -1081,7 +1128,7 @@ def _accent(e) -> str:
 
 READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
-_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id"})   # fields that are not read aloud
+_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react"})   # fields that are not read aloud
 SHOW_MINUTES_FROM = 3   # D64: a shorter read shows no minutes (a column of "1 m" says nothing)
 STAMPS = {"warn": "!", "bad": "\u00d7"}   # D64: the attention stamp; D65: a good tone gets none (a boxed "+" read as an expand button)
 
@@ -1591,6 +1638,8 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
         return 0, h, gap
     if isinstance(b, cardmod.Link):
         return 0, max(56.0, 34 + 23.4 * _wrap(b.text, w - 32, 18, True)), gap
+    if isinstance(b, _ReactRow):
+        return 0, REACT_ROW_PX, gap
     if isinstance(b, cardmod.Ask):
         n = len(b.answers)
         layout = _ask_layout([a.label for a in b.answers])
@@ -1659,6 +1708,8 @@ def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
 def page_fits(channel_title, screen, closing=True, *, answers=False, stale=False) -> bool:
     """Whether `screen`, whole, is one page that fits (either tier)."""
     h1, blocks = _screen_parts(channel_title, screen)
+    if screen.react and answers and closing and not stale:   # D77: the row is part of the page
+        blocks = blocks + [_ReactRow(screen.react)]
     return _fit_tier(h1, blocks, closing, answers=answers, stale=stale) is not None
 
 
@@ -1679,6 +1730,7 @@ class Page(NamedTuple):
     closing: bool = True
     tight: bool = False
     cont: bool = False
+    react: str | None = None     # D77: draw this story's reaction row after the blocks
 
 
 def cap_pages(pages):
@@ -1688,7 +1740,8 @@ def cap_pages(pages):
         return pages
     tail = pages[MAX_PAGES - 1:]
     merged = tail[0]._replace(blocks=tuple(b for p in tail for b in p.blocks),
-                              closing=tail[-1].closing, tight=False)
+                              closing=tail[-1].closing, tight=False,
+                              react=tail[-1].react)
     return pages[:MAX_PAGES - 1] + [merged]
 
 
@@ -1807,11 +1860,17 @@ def paginate(channel_title, screen, *, answers=False, stale=False):
     """D74: one card screen as [Page], the pages that each fit both phone sizes. A
     screen that fits is one page, as it is; a longer one is cut at paragraphs,
     sentences and rows, and every page keeps the screen's title."""
-    h1, blocks = _screen_parts(channel_title, screen)
+    h1, core = _screen_parts(channel_title, screen)
+    # D77: a reaction row (only when answers are on and the card is fresh: a stale
+    # card's asks are never open, D48) is the screen's last block, so
+    # every cut below measures it with the last piece and a page that gains it splits.
+    row = [_ReactRow(screen.react)] if screen.react and answers and not stale else []
+    blocks = core + row
     kw = dict(answers=answers, stale=stale)
     page = lambda bl, closing=True, cont=False: Page(
-        screen.title, h1, tuple(bl), closing,
-        _fit_tier(h1, bl, closing, cont=cont, **kw) is True, cont)
+        screen.title, h1, tuple(b for b in bl if not isinstance(b, _ReactRow)), closing,
+        _fit_tier(h1, bl, closing, cont=cont, **kw) is True, cont,
+        screen.react if row and closing else None)
     if _fit_tier(h1, blocks, True, **kw) is not None:
         return [page(blocks)]
     final = blocks[-1] if blocks else None
@@ -1830,7 +1889,10 @@ def paginate(channel_title, screen, *, answers=False, stale=False):
                 pages.append(cur)
             cur = list(sub)
 
-    for unit in _units(list(blocks), True):
+    units = _units(list(core), True)
+    if row:
+        (units[-1].extend if units else units.append)(row)
+    for unit in units:
         if cur and fits(cur + unit, bool(pages)):
             cur = cur + unit
         elif fits(unit, bool(pages) or bool(cur)):
@@ -1961,6 +2023,12 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             return render_block(b, answers_base=answers_base, state=st,
                                 neutral=neutral, last=last, marks=marks)
 
+        def react_row(page, e=e):    # D77: the reaction row, after the screen's content
+            if not (page.react and answers_base and token_for and e["status"] == "ok"):
+                return ""
+            return _react(page.react, answers_base, token_for(
+                manifest["date"], e["id"], answersmod.react_ask(page.react)))
+
         def body(blocks, closing, block=block):
             kept, sources, attach = group_sources(blocks, closing)
             multi = len(sources) > 1
@@ -1999,7 +2067,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 doc_title=_e(_doc_title(page.title, e["title"], manifest["title"])),
                 accent=_e("accent-" + _accent(e) + (" fit-tight" if page.tight else "")),
                 notice=notice,
-                blocks=body(list(page.blocks), closing),
+                blocks=body(list(page.blocks), closing) + react_row(page),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css=css_href)
 
