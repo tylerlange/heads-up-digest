@@ -13,6 +13,8 @@
 
 Tasks are YAML files in your config home. Adding one needs no code change and no restart. Each declares sources, criteria, schedule, a required `provider:model`, renderer, channel and urgency (`digest` or `urgent`; `prompt` was removed, D41). Three templates ship in `templates/tasks/`: `changelog-watch`, `multi-subreddit` and `rss-generic`. Their criteria are placeholders to rewrite.
 
+The edition is a second renderer over the same sources, store and providers; see [Edition](#edition).
+
 There is no heartbeat message. Liveness comes from an external watchdog that a clean run pings and an unhealthy one does not. An empty run is normal: `after_prefilter: 0` means every unreported item was older than the task's `max_age_days`.
 
 ## Safety controls
@@ -65,7 +67,20 @@ The config home is `$CURATED_DIGEST_HOME`, else `$XDG_CONFIG_HOME/curated-digest
 | `edition/channels/<id>.yaml` | One channel (D47) | YAML: `id` (the file name), `title`, `writer` (`{type: shell, command, timeout?}` runs a command with no shell and a scrubbed environment, stdout is the card; `{type: file, path}`; `{type: model, ...}` below); optional `max_screens` (1..6, default 3), `accent` (a palette name: blue, teal, green, olive, orange, brown, purple, magenta or grey; default by channel position, D52), `lead` (true or false: the channel is the home page's lead block, D53, D64; the first one with a card wins), `end_feedback` (true or false, default true; D70: `false` leaves the channel out of the end-page "not worth reading" ask, for a channel that is itself a question or never skippable; the build records it in the channel's `edition.json` entry only when false), `placeholder` (true or false: the writer stores a stand-in a later step replaces; the home freshness line counts it as not OK until that step deletes `placeholder` from the channel's entry in `edition.json`, D56) |
 | `voice.md` | The voice the digest is written in | Plain text. Defaults to `prompts/voice.md` |
 
-#### The `model` writer (D49)
+State (ledger, item store, pause flag) lives in `$CURATED_DIGEST_STATE_DIR`, else `$XDG_STATE_HOME/curated-digest`, else `~/.local/state/curated-digest`. Back it up with `bin/backup-state.sh`, which uses SQLite's backup API.
+
+Path overrides and defaults are in [.env.example](../.env.example). Rate-limit signatures, retry caps and the $10 per-run spend ceiling are in `config/harness.yaml`. `.identifiers.local` (repo root, git-ignored) lists terms that must never be published. `make check` and the pre-push hook (`make hooks`) fail on any match. `bin/curated-digest check` validates the configuration and says how to fix each problem.
+
+## Edition
+
+The edition (D47) is the second surface: a nightly static site of per-channel cards. Setup in order:
+
+1. `edition init` writes a fictional sample under `<config home>/edition/`: `edition.yaml` and one `channels/<id>.yaml` per channel (keys in [Configuration](#configuration)).
+2. Give each channel a writer: a `shell` command or a `file` that produces a card (schema in `curated_digest/edition/card.py`, blocks below), or a `model` writer over the channel's sources.
+3. `edition check`, then `edition build --no-publish` to see the cards, then `edition build` from a timer to publish.
+4. Serve the site directory with any static web server. For questions on the pages, also run the answer service behind the same host (below).
+
+### The `model` writer (D49)
 
 ```yaml
 writer:
@@ -84,13 +99,17 @@ The model gets the prompt file, the card schema and the items (inside `<untruste
 
 Market analysis (N4, D49): allowed in a model channel that sets `label: "Analysis, not advice"`. Its sources must be public. The engine adds nothing but `sources` to the input, but it cannot stop a `shell` source from reading private data, so do not point one at holdings or accounts.
 
+### Site and front page (D50, D64)
+
 The site is one HTML file per screen plus `theme.css`, `manifest.webmanifest` and `icon.svg` (D50): every page links the manifest and sets `theme-color`, so "Add to Home screen" on the device opens it full screen (`display: standalone`, relative `start_url`). Editions are stored under `<state dir>/edition/editions/<date>/` (one card per channel plus `edition.json`) and published to `<state dir>/edition/site` unless `site_dir` says otherwise. The site directory is replaced wholesale and carries a `.edition-site` marker; publishing refuses a non-empty directory without it.
 
 The home page is a front page (D64): the lead channel as one bordered block in its accent colour (tag "Channel" plus " · N min" from 3 minutes, the tile fact as the headline, the tile detail under it), then one index row per other channel (accent bar, name over tile fact, "N m" from 3 minutes). Attention (`good`, `warn`, `bad` on the tile) is a stamp (`+`, `!`, `x`) before the name and nothing else. A lead needs a tile detail (one that only states the read time, `16 min read`, does not count); one that sat out (D63), is unavailable or has no detail has no block, nothing else is promoted, and the index lists everything (a sat-out channel is simply absent). N is computed from the channel's screen text at 230 words a minute, rounded up, at least 1; a tile detail of the form `16 min read` overrides it. The tile detail shows on the lead only. D66: a tile may also carry `trend` (2 to 60 finite numbers, deterministic writers only: a model reply carrying one is rejected): a mini sparkline drawn in the row's accent colour at the right of the row, before the minutes, and on the lead block beside its detail line. It decorates the stated fact and is hidden from screen readers; a channel without `trend`, and an unavailable channel, has none. A row also drops its mini sparkline when its channel name and fact would not fit beside it at 412px (the fact is the content); the lead always keeps its.
 
+### In brief (D67)
+
 D67: a tile may carry `fyi` (JSON `true` or `false` only; default false): nothing in the card needs the reader today. A `fyi` channel is left off the front page's lead and index and shown on one last page, `brief.html` ("In brief"): a block per channel in edition order, each a link to the channel's first screen, with an accent bar, the channel title, the tile fact on one line and the tile detail (two lines at most) when there is one. The front page gets one more index row, "In brief" (neutral grey bar, no stamp, no minutes), whose fact is the `fyi` channel titles joined with ", "; it counts toward the compact threshold (D65). A channel that is stale, unavailable or a placeholder is always listed on the front page, whatever its card says (a fault is never "nothing for you"), and the lead is chosen only among listed channels; if every channel is `fyi` there is no lead and the index is the "In brief" row alone. Page order: the listed channels, then In brief (when any), then the end. A `fyi` channel's screens are reached from In brief: Back on its first screen and Next after its last both go to `brief.html`. Like `trend`, `fyi` is not accepted from a model (the reply is rejected); the instance sets it. Capacity at 412 x 714 without scrolling: ten items with a one-line detail (or none), seven when every detail takes two lines.
 
-### Edition chart blocks (D53)
+### Chart blocks (D53)
 
 Besides `heading`, `text`, `list`, `figures`, `table`, `quote`, `link` and `ask`, a card may hold data graphics. They are drawn as inline SVG, need no script and keep direction readable in greyscale (arrow glyph plus text, colour is extra).
 
@@ -115,7 +134,7 @@ Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; 
 
 These blocks are never accepted from a model writer (the reply is rejected, like `ask`): compute them in a `shell` or `file` writer, or have an instance wrapper add them to a validated card. A model-written text block can sit beside the chart and explain it.
 
-### Edition answers (D48)
+### Answers (D48)
 
 An `ask` block on a card is a question with 1 to 4 fixed answers:
 
@@ -137,23 +156,25 @@ A tool that publishes its own page beside the edition can get one-tap tokens fro
 
 Each ask is validated as a card's ask is (ask id `[a-z0-9][a-z0-9._:-]{0,63}`, a question of at most 300 characters, 1 to 4 answers with distinct ids and labels of at most 16 characters). Any invalid ask, an undeclared `--channel`, an unset `answers_url` or an oversize file exits 2 with the reason on stderr and mints nothing. Otherwise stdout is `{"talk-2": "<token>"}` for every ask in the file: an ask that is already answered for that date and channel gets `null`, an unchanged one gets its live token again, and a changed one retires the old token and gets a new one (`answer_ttl_hours`, one transaction). Link each answer to `<answers_url>/<token>/<answer id>`; the POST, the JSON reply, the `/s/<token>` route and the login, host and same-origin checks are the ones above. The handler runs as `<handler> edition:rate-deck <answer id> <ask id>`, and `answers list --json` rows carry `"channel": "rate-deck"`.
 
-### Edition page fit (D74)
+### Page fit (D74)
 
 A card screen is one page when it fits 412 x 714 and 360 x 740 without scrolling, and otherwise several: the renderer estimates every block's height from the default theme's geometry and, for a page that is up to 32px over, adds the class `fit-tight` to the body (6px between blocks, a 4px pager margin, 16px under the pager; the default theme's CSS defines it) rather than splitting. A page further over is cut and continues on a page with the same title, a "Continued" line under it (23px), "2 / 3" in the header band, and Next and Back chained through the pages. Up to 380px wide the default theme gives a card page 18px sides and 17px prose. The limits `max_chars_per_screen` and `max_blocks_per_screen` only bound a card's size; `max_screens` bounds what a writer sends, so a reader can see more pages than screens. Pages are named `<channel>-<n>.html` with `n` up to 99 (a card has no more pages across its screens; the rest is merged into the last), and the view and dwell routes accept them. Text is cut at sentence ends, a list or table by rows (a table repeats its header), and each piece is sized with what must travel with it. A source link stays with its paragraph (a leading one with the block after it), a heading with what follows, a paragraph of three lines or fewer with the chart above it, the closing button ("Read") on the last page. A chart, figure grid, quote, quotes panel or ask is never cut, so one taller than a page still scrolls. The In brief page is paged the same way, `brief.html` then `brief-2.html` and on, eight items with a one-line detail to a page (a detail is one line up to 380px wide), the band reading "9 items · 1 / 2"; `brief` is a reserved channel id. The estimate assumes the default theme's geometry and Noto Sans widths; a theme of your own that changes the geometry needs the same numbers, and a device that draws a wider face (DejaVu Sans) may still scroll a page. The pager and every answer button are 56px or more.
 
-### Edition reading (D73)
+### Reading (D73)
 
 The same script (`edition.js`) does three more things, each optional; every page works without it. The pager's Next and Back pages are prefetched after load and a horizontal swipe turns the page (one finger, 60px or more across and at least twice as far across as down, not starting within 40px of a side, left is Next, right is Back; vertical scroll is never cancelled). A prefetched page is reused without a request only if your static host sends `Cache-Control: max-age=...` on the pages (for example 300); without it the turn costs one conditional request answered 304. Freshness is separate: `site.render` also writes `stamp.json` beside the pages, `{"date": "<edition date>", "pages": {"<slug>": "<hash>"}}`, and each page's `<html>` tag carries `data-edition-date`, `data-page` and `data-page-hash`. On load, on a restored page and when the tab shows again the script fetches `stamp.json` with `cache: "no-store"`: a newer date shows one line, "Today's edition is ready ›", linking `index.html?d=<stamp date>` (the query keeps a cached index from coming back) over the page's own header, out of the flow so it cannot push a page built to fit the screen off it (nothing navigates by itself); the same date with a different hash for this page reloads the page once (guarded in `sessionStorage` by the new hash); anything else, including a failed fetch, does nothing. Serve `stamp.json` from the same directory and origin as the pages.
 
 Dwell time: with `answers_url` set and `views` not `false`, the script sends one `navigator.sendBeacon` POST with no body to `<answers_url>/d/<edition date>/<page slug>/<seconds>` when a stretch of the page being visible ends (seconds is a whole number 0 to 600, capped). `edition answers serve` answers `204` after the same host (421), `allowed_logins` (403) and same-origin (403) checks as an answer POST, a real date, the D69 slug pattern and seconds 0 to 600 (404 otherwise; GET and HEAD are 405), and appends a row (time, login, date, slug, seconds) to the append-only `dwell` table. An identical row within 10 seconds writes nothing and at most 600 rows are written an hour. A view under 5 seconds is recorded like any other; read it as "opened and moved on". Read the rows with `edition dwell list --json [--days N]` (oldest first; each has `date`, `page`, `login`, `at`, `seconds`), never from the file. `views: false` turns the beacon, dwell reporting and both routes off. The privacy note below applies to dwell too.
 
-### Edition views (D69)
+### Views (D69)
 
 With `answers_url` set and `views` not `false`, every page ends with `<img class="seen" src="<answers_url>/v/<edition date>/<page slug>" alt="" width="1" height="1" aria-hidden="true">`, where the slug is the page's file name without `.html` (`index`, `<channel id>-<n>`, `brief`, `end`). `edition answers serve` answers a GET of that URL with `204 No Content` and `Cache-Control: no-store`, after the same host (421) and `allowed_logins` (403) checks as an answer, and appends one row (time, login, edition date, slug; without `allowed_logins` the login is whatever header the client sent, with control characters stripped, and proves nothing) to the append-only `views` table of `answers.db`. A repeat of the same login, date and slug within 10 seconds writes nothing, and at most 600 rows are written an hour. Any other path under `/v/` is a 404 before the database. The route runs no handler and changes no token.
 
 Read the rows with `edition views list --json [--days N]` (oldest first; each has `date`, `page`, `login`, `at`), never from the file.
 
 Privacy: it records only the page loads (D69) and the reading time (D73, how long each page was visible, sent by the page's script to the second route, `/d/<date>/<slug>/<seconds>`) of the logins you list in `allowed_logins`, on your private network, kept in that one local file (the `views` and `dwell` tables), with no address, user agent or token. Reading time is a finer record of when you were reading than a page load is. With `allowed_logins` unset the login is empty. Set `views: false` in `edition.yaml` to turn off the beacon, the dwell reporting and both routes.
+
+### Running the answer service
 
 `allowed_logins` compares the `Tailscale-User-Login` request header. That header is a claim by whoever sent it: it means something only when the reverse proxy sets it itself and strips any copy from the client. Any local process on the host can reach loopback and set it, so the check protects against other devices on the network, not against local code. With `allowed_logins` unset, the loopback bind and the proxy are the only wall. A POST must carry `Origin` or `Sec-Fetch-Site`.
 
@@ -194,9 +215,15 @@ RestrictSUIDSGID=yes
 
 The handler runs inside this sandbox: it can write only the paths in `ReadWritePaths`. `answers.db` is created mode 0600.
 
-State (ledger, item store, pause flag) lives in `$CURATED_DIGEST_STATE_DIR`, else `$XDG_STATE_HOME/curated-digest`, else `~/.local/state/curated-digest`. Back it up with `bin/backup-state.sh`, which uses SQLite's backup API.
+### Sit-out card (D63)
 
-Path overrides and defaults are in [.env.example](../.env.example). Rate-limit signatures, retry caps and the $10 per-run spend ceiling are in `config/harness.yaml`. `.identifiers.local` (repo root, git-ignored) lists terms that must never be published. `make check` and the pre-push hook (`make hooks`) fail on any match. `bin/curated-digest check` validates the configuration and says how to fix each problem.
+An event-only channel may print this instead of a tile and screens when it has nothing worth the reader's time:
+
+```json
+{"channel": "<id>", "generated_at": "<ISO 8601>", "sit_out": "<one line reason>"}
+```
+
+`sit_out` is plain text, one line, 1 to 160 characters. `tile` or `screens` beside it rejects the card. `generated_at` must be from the build (at most 26 hours before it and 10 minutes after; a naive stamp is UTC), or the card is a failure, not a quiet day (R36). The channel is left off the edition (no tile, pages or end-page chip; it is not counted in the freshness line). The manifest entry is `status: "sat_out"` with the `reason`, and `edition build` lists it in `sat_out` and `sat_out_reasons` without changing the exit code. A failed writer or an invalid card is still stale or unavailable (R36). The `model` writer cannot sit out.
 
 ## Extending
 
@@ -207,13 +234,3 @@ Path overrides and defaults are in [.env.example](../.env.example). Rate-limit s
 - **A channel or renderer** (`dispatch.CHANNELS` / `RENDERERS`): channels send and return confirmed success only (R14). Renderers turn judgments into an artifact and report which item ids they showed (R28).
 
 Add a fixture test for every new parser and an injection case for every new path model text can take (R47, R48).
-
-### Edition sit-out card (D63)
-
-An event-only channel may print this instead of a tile and screens when it has nothing worth the reader's time:
-
-```json
-{"channel": "<id>", "generated_at": "<ISO 8601>", "sit_out": "<one line reason>"}
-```
-
-`sit_out` is plain text, one line, 1 to 160 characters. `tile` or `screens` beside it rejects the card. `generated_at` must be from the build (at most 26 hours before it and 10 minutes after; a naive stamp is UTC), or the card is a failure, not a quiet day (R36). The channel is left off the edition (no tile, pages or end-page chip; it is not counted in the freshness line). The manifest entry is `status: "sat_out"` with the `reason`, and `edition build` lists it in `sat_out` and `sat_out_reasons` without changing the exit code. A failed writer or an invalid card is still stale or unavailable (R36). The `model` writer cannot sit out.

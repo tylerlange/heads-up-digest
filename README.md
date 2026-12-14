@@ -2,22 +2,34 @@
 
 ## What it is
 
-Heads Up watches the feeds you care about (RSS, release notes, subreddits), has an AI model pick out what's worth your time, and sends it to Telegram as a short digest. It runs on a schedule.
+Heads Up watches the sources you care about (RSS, release notes, subreddits, checks on your own host), has an AI model pick out what's worth your time, and delivers it on two surfaces:
+
+- **Digest.** A short Telegram message on a schedule, each line marked act or FYI.
+- **Edition.** A nightly paged website for a reading device: one channel per topic, written by your own scripts or by a model, read like a morning paper.
 
 You describe what matters in plain language, like "Tell me when a tool I use ships a breaking change or a security fix."
 
-**Features.**
-- Watches RSS/Atom feeds and subreddits.
+**Digest features.**
+- Watches RSS/Atom feeds, subreddits, public job boards and host checks.
 - One YAML task per watch, each with its own criteria and schedule.
 - Optional bundles: several tasks delivered as one message, verdict line first ("3 need you · 2 FYI"), urgent alerts still on their own ([D45](docs/DECISIONS.md)).
 - One-screen digest, each line linked and marked act or FYI.
 - Never repeats an item.
 - Optional buttons on each item (feedback, one-tap approvals) that run your own handler. Taps are the only input it accepts; messages to the bot do nothing.
 
+**Edition features.**
+- A front page: one lead story, then a one-line index of every other channel with its headline fact and reading time. Channels with nothing for you today move to an "In brief" page or sit the day out ([D64](docs/DECISIONS.md), [D67](docs/DECISIONS.md), [D63](docs/DECISIONS.md)).
+- Pages sized to the screen: a long channel continues on a second page instead of scrolling ([D74](docs/DECISIONS.md)).
+- Charts drawn as inline SVG: sparklines, bars, quote panels and figure grids, readable in greyscale ([D53](docs/DECISIONS.md), [D66](docs/DECISIONS.md)).
+- One-tap answers: a card may ask a question with up to four fixed answers, and a tap runs your handler ([D48](docs/DECISIONS.md), [D68](docs/DECISIONS.md)).
+- Optional reading signals for you alone: which pages were opened and for how long, and which channels you flagged as not worth reading ([D69](docs/DECISIONS.md), [D73](docs/DECISIONS.md), [D56](docs/DECISIONS.md)).
+- A stale or broken channel says so with its last good card; it never looks like a quiet day.
+
 ## Architecture
 
 ```
-sources -> dedup -> prefilter -> curate (model) -> render -> deliver
+sources -> dedup -> prefilter -> curate (model) -> render -> deliver      (digest)
+writers -> card (JSON) -> validate -> store -> render (theme) -> publish   (edition)
 ```
 
 - **Prefilter.** Rules first. Only new items reach the model.
@@ -26,12 +38,14 @@ sources -> dedup -> prefilter -> curate (model) -> render -> deliver
 - **Failures.** Broken sources raise errors. A watchdog alerts if runs stop.
 - **Harness.** A work ledger survives restarts and rate limits.
 - **Buttons.** A tap from the allowlisted user runs your handler with ids from the store, never with text from the tap ([D43](docs/DECISIONS.md)).
+- **Cards.** A channel's writer (a command, a file, or a model over the channel's sources) produces a JSON card. Cards are untrusted and validated against a closed schema; a model may not write charts, questions or links it was not given ([D47](docs/DECISIONS.md), [D49](docs/DECISIONS.md)).
+- **Answers.** A small loopback service behind your reverse proxy records taps from the pages and runs your handler, once per token ([D48](docs/DECISIONS.md)).
 
 Details: [REQUIREMENTS](docs/REQUIREMENTS.md), [DECISIONS](docs/DECISIONS.md), [HARNESS](docs/HARNESS.md), [REFERENCE](docs/REFERENCE.md).
 
 ## Edition
 
-An optional second surface for a reading device ([D47](docs/DECISIONS.md)): a nightly static site, one tile per channel on a home screen, each tile opening a few paginated screens and ending on an "end of edition" page. One HTML file per screen, plain links, no JavaScript, built for browsers on paper-like displays. Each channel's writer (a command, or a file) produces a JSON card; a theme turns cards into pages, so a redesign is a re-render with no rebuild.
+One HTML file per page with plain links, built for browsers on paper-like displays. Every page works without script; one first-party script adds instant page turns, swipe, one-tap answers and a "Today's edition is ready" line ([D71](docs/DECISIONS.md), [D73](docs/DECISIONS.md)). A theme turns stored cards into pages, so a redesign is a re-render with no writers run. "Add to Home screen" opens it full screen ([D50](docs/DECISIONS.md)).
 
 ```bash
 bin/curated-digest edition init     # fictional sample in <config home>/edition/, never overwrites
@@ -44,9 +58,7 @@ bin/curated-digest edition views list --json [--days N]   # page loads the beaco
 bin/curated-digest edition dwell list --json [--days N]   # how long each page was visible (D73)
 ```
 
-A card may ask a question with up to four fixed answers ([D48](docs/DECISIONS.md)). Each answer is a one-button form: one tap records it and runs your action handler ([D68](docs/DECISIONS.md)); a link to the confirm page still works. No free text, one answer per question, off unless `answers_url` is set.
-
-Cards and themes: [card contract](curated_digest/edition/card.py), [theme contract](curated_digest/edition/theme/README.md).
+To publish, point a static web server at the site directory and, for answers, proxy the answer path to the service. Setup, the card schema and the answer service: [REFERENCE](docs/REFERENCE.md#edition). Cards and themes: [card contract](curated_digest/edition/card.py), [theme contract](curated_digest/edition/theme/README.md).
 
 ## Install
 
@@ -75,7 +87,7 @@ bin/curated-digest notify alerts backup-stale --title "Backups are stale" --body
 bin/curated-digest notify alerts backup-stale --resolve    # condition cleared; a recurrence alerts again
 ```
 
-Agent-assisted setup: [AGENT-SETUP](docs/AGENT-SETUP.md).
+Agent-assisted setup (digest): [AGENT-SETUP](docs/AGENT-SETUP.md).
 
 ## About
 

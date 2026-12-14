@@ -16,16 +16,18 @@ sources → normalize → dedup/store → curate (LLM) → render → deliver
 Four independently pluggable seams. Adding a source must not touch renderers. Adding a
 renderer must not touch sources.
 
-| Layer | v1 | Anticipated |
+| Layer | Built | Anticipated |
 |---|---|---|
-| Source | RSS/Atom, Reddit | a local database, market data, long-form news, web pages |
-| Curate | relevance + ranking | summarization, grouping, cross-source synthesis |
-| Render | Telegram digest | styled HTML daily edition, email |
-| Deliver | Telegram | file sync to a reading device, ntfy, email |
-| Model provider | local Claude (`claude -p`) | Gemini, Anthropic API, other APIs, local models |
+| Source | RSS/Atom, Reddit, job boards, host checks (`shell`, `shell-items`), a local inbox | a local database, market data, web pages |
+| Curate | relevance + ranking; a `model` edition writer that summarizes a channel's sources (D49) | grouping, cross-source synthesis |
+| Render | Telegram digest and bundles (D45); the edition, a paged static site (D47) | email, print/PDF |
+| Deliver | Telegram; the edition published to a directory a web server serves | file sync to a reading device, ntfy, email |
+| Model provider | local Claude (`claude -p`), Gemini, Anthropic API | other APIs, local models |
 
 A styled print/e-reader edition and the Telegram digest are **two renderers over the
 same curated content**, not two projects. This is the load-bearing architectural claim.
+The edition (§12) is that second renderer: the same sources, store and providers
+feed per-channel cards, and the answer service (D48) is its one inbound path.
 
 ## 2. Non-goals
 
@@ -211,6 +213,24 @@ configuration, none tested behaviour, and three failures shipped looking correct
 - **R49.** Facts the system relies on about live systems carry a verification command and
   a last-verified date; stale facts are flagged. *(Gap found in draft 1 review — a stale
   fact caused a real wrong answer.)*
+- **R69.** A bundle may set `show: act` (D51): only `act` findings, broken lines, injection warnings,
+  inbox items (unless declared fyi, R70) and findings with no valid tier are rendered, the verdict never counts FYI, and nothing is sent when
+  nothing remains (R26). Withheld FYI items are recorded `withheld` only on a real
+  run, after the send of the shown part is confirmed or when nothing was to be sent
+  (R14), never on a dry run (R46), and are not sent later. Any other value of
+  `show` is a task error.
+- **R70.** An inbox note may declare `tier: fyi` (D57; default `act`, anything but the exact
+  string `fyi` is `act`). A `show: act` bundle withholds it by the same rules as R69 and
+  records it `withheld`; the file stays for readers of the inbox. `fyi` to `act` under an
+  unchanged title removes the `withheld_declared` row (on every ingest of an `act` item) so an escalation is shown.
+- **R71.** A `shell-items` line may carry an ISO 8601 `published` (D58), stored as
+  `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept. A
+  `FINDINGS_ARE_CURRENT` source is exempt from `max_age_days` and ordered by `fetched_at`.
+
+## 12. Edition
+
+The second surface (D47): a nightly static site for a reading device. Its
+requirements were added as it was built and keep their numbers.
 
 - **R55.** An edition is a paged static site built from per-channel cards (D47): a home
   of tiles, one to six screens per channel, an "end of edition" screen. One HTML file per
@@ -281,19 +301,6 @@ configuration, none tested behaviour, and three failures shipped looking correct
   every screen, added by the writer after validation of the model's own blocks; the
   model never writes it. Market analysis in a model channel requires the label
   `Analysis, not advice` and public source items only (D49, N4).
-- **R69.** A bundle may set `show: act` (D51): only `act` findings, broken lines, injection warnings,
-  inbox items (unless declared fyi, R70) and findings with no valid tier are rendered, the verdict never counts FYI, and nothing is sent when
-  nothing remains (R26). Withheld FYI items are recorded `withheld` only on a real
-  run, after the send of the shown part is confirmed or when nothing was to be sent
-  (R14), never on a dry run (R46), and are not sent later. Any other value of
-  `show` is a task error.
-- **R70.** An inbox note may declare `tier: fyi` (D57; default `act`, anything but the exact
-  string `fyi` is `act`). A `show: act` bundle withholds it by the same rules as R69 and
-  records it `withheld`; the file stays for readers of the inbox. `fyi` to `act` under an
-  unchanged title removes the `withheld_declared` row (on every ingest of an `act` item) so an escalation is shown.
-- **R71.** A `shell-items` line may carry an ISO 8601 `published` (D58), stored as
-  `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept. A
-  `FINDINGS_ARE_CURRENT` source is exempt from `max_age_days` and ordered by `fetched_at`.
 - **R72.** With `answers_url` set and `views` not `false` (D69), every rendered edition
   page carries a decorative 1x1 beacon image, and the answer service has one more
   anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`: a strict page-name pattern, 404
@@ -341,12 +348,13 @@ configuration, none tested behaviour, and three failures shipped looking correct
   follow the pages, and a screen that fits is unchanged. Every pager and answer button is
   at least 56px tall. A card's character and block limits bound its size, not its layout.
 
-## 12. Deferred
+## 13. Deferred
 
-Market data, long-form news, arbitrary web pages; the print/PDF renderer;
-file-sync delivery; additional channels; natural-language task definition; any
-interactive surface beyond D43's buttons (D2, D24).
+Market data, long-form news and arbitrary web pages as source types; the
+print/PDF renderer; file-sync delivery; email; natural-language task definition;
+any interactive surface beyond D43's buttons and the edition's fixed answers
+(D48: no free text) (D2, D24).
 
-## 13. Open
+## 14. Open
 
 See `DECISIONS.md` → Open (all resolved).
