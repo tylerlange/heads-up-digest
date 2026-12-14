@@ -56,6 +56,7 @@ from pathlib import Path
 from . import build as buildmod
 from . import card as cardmod
 from .. import actions
+from ..textclean import STRIP_RE
 
 DEFAULT_TTL_HOURS = 36                     # a token older than this answers "expired"
 TOKEN_KEEP = 30 * 86400                    # rows are pruned well after they stop working
@@ -375,7 +376,9 @@ def record_view(conn, *, login, date, slug, now=None) -> bool:
     or when the table has taken VIEWS_PER_HOUR_MAX rows in the last hour, so a
     reload storm cannot grow it. The check and the insert are one transaction."""
     at = now if now is not None else _now()
-    login = None if login is None else str(login)[:200]
+    # The header is client-supplied when no allowlist is set: strip control characters so a
+    # stored login cannot carry a terminal escape into `views list`.
+    login = None if login is None else (STRIP_RE.sub("", str(login))[:200] or None)
     conn.execute("BEGIN IMMEDIATE")
     try:
         dup = conn.execute(

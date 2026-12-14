@@ -136,6 +136,9 @@ class TestViewRoute(ViewsCase):
         srv, _ = self.ready_views()
         self.assertEqual(self.req(srv, "GET", f"{VIEW}/index")[0], 204)
         self.assertIsNone(self.view_rows()[0]["login"])
+        self.assertEqual(self.req(srv, "GET", f"{VIEW}/end",
+                                  headers={"Tailscale-User-Login": "reader\x1b[31mone"})[0], 204)
+        self.assertEqual(self.view_rows()[1]["login"], "reader[31mone")   # no control characters
 
     def test_page_names_are_accepted(self):
         srv, t = self.ready_views()

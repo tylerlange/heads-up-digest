@@ -1671,6 +1671,8 @@ at all. The cost of the second page was the reason.
 or the reader needs a confirmation step back for some asks.
 *2026-12-13*
 
+Same-origin is required: the form POST passes `_same_origin` only when the edition pages and `answers_url` share scheme, host and port (different path prefixes are fine). An absolute `answers_url` on another origin worked with the old link plus confirm page and is refused for one-tap.
+
 ### D69. Reading signal: an optional view beacon
 An operator could not tell whether, or when, an edition was read, so a build that
 quietly stopped being opened looked the same as one that was.
