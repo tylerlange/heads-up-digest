@@ -711,7 +711,8 @@ def render_sources(sources) -> str:
 
 def render_block(b, *, answers_base=None, state=None, neutral=False,
                  last=True, marks=()) -> str:
-    """`neutral` drops a list's tones (D52: a list next to an ask is not an alert)."""
+    """`neutral` drops a list's tones (D52: a list next to an ask is not an alert),
+    except `bad`: a failure is attention wherever it sits (D75)."""
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
@@ -719,10 +720,12 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
         return f'<p class="b-text">{_lines(b.text)}{mark}</p>'
     if isinstance(b, cardmod.ListBlock):
         tones = {i.tone for i in b.items}
-        # A tone that every row shares carries no information: draw none.
-        keep = not neutral and not (len(b.items) > 1 and len(tones) == 1)
+        # A tone that every row shares carries no information: draw none (a failure is
+        # always drawn, D75).
+        keep = not (len(b.items) > 1 and len(tones) == 1 and tones != {"bad"})
         rows = "".join(
-            (f'<li class="{_tone(i.tone).strip()}">' if i.tone and keep else "<li>")
+            (f'<li class="{_tone(i.tone).strip()}">'
+             if i.tone and keep and (not neutral or i.tone == "bad") else "<li>")
             + _row(i) + "</li>" for i in b.items)
         return f'<ul class="b-list">{rows}</ul>'
     if isinstance(b, cardmod.Figures):

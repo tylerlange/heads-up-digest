@@ -1612,6 +1612,25 @@ class TestSite(EditionCase):
                                           {"text": "y", "tone": "good"}]}
         self.assertNotIn("tone-", self._page(same))
 
+    def test_a_failure_next_to_an_ask_keeps_its_tone(self):
+        """D75: D52 quiets a list beside an ask, but a `bad` row is a failure the
+        reader must see, so it keeps its colour; warn and good beside it do not."""
+        ask = {"type": "ask", "id": "q", "text": "Q?",
+               "answers": [{"id": "y", "label": "Yes"}]}
+        lst = {"type": "list", "items": [{"text": "Night job failed", "tone": "bad"},
+                                         {"text": "x", "tone": "warn"}]}
+        page = self._page(ask, lst)
+        self.assertIn("tone-bad", page)
+        self.assertNotIn("tone-warn", page)
+        for quiet in ("good", "info"):
+            other = {"type": "list", "items": [{"text": "a", "tone": quiet}, {"text": "b"}]}
+            self.assertNotIn("tone-", self._page(ask, other))
+        one = {"type": "list", "items": [{"text": "Night job failed", "tone": "bad"}]}
+        self.assertIn("tone-bad", self._page(one, ask))
+        two = {"type": "list", "items": [{"text": "a", "tone": "bad"}, {"text": "b", "tone": "bad"}]}
+        self.assertEqual(self._page(ask, two).count("tone-bad"), 2)
+        self.assertEqual(self._page(two).count("tone-bad"), 2)
+
     def test_info_row_has_no_stamp_and_warn_keeps_one(self):
         self.edition(["a", "b", "c"])
         for cid, tone in (("a", "info"), ("b", "warn"), ("c", None)):

@@ -2208,3 +2208,14 @@ should move into the theme); a chart screen is taller than a page and so must be
 characters (the model prompt still says characters); or readers dislike a paragraph
 alone on a second page (prefer a smaller body size over a split).
 *2026-12-14*
+
+### D75. A failure beside an ask keeps its colour
+
+D52 draws a list next to an ask without tones: the rows that argue for a choice
+are not alerts. A card that closes a screen with a short list of overnight
+results under its ask lost the one red row on the page, so the failure read as
+the quietest line. Now only `bad` survives the rule: a failure is attention
+wherever it sits. `warn`, `good` and `info` beside an ask stay neutral, so the
+"Against" row of a recommendation still reads as part of the argument. The rule
+that a tone every row shares is drawn on none now skips `bad`: two failures are
+both drawn red, anywhere on the page.
