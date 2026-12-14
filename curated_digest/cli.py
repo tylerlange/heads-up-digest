@@ -521,6 +521,53 @@ def cmd_edition_answers_list(a):
     return 0
 
 
+def cmd_edition_answers_mint_external(a):
+    """D72: one-tap tokens for asks that no card declares. Reads a JSON list of
+    asks, validates them all as a card's asks are, and mints in one transaction.
+    Prints {"<ask id>": "<token>" | null} (null: already answered). Exit 2 and
+    nothing minted on any problem."""
+    import sqlite3
+    from .edition import answers, build, card
+    cfg, _errors = _edition_config()
+    if cfg is None:
+        return 2
+
+    def refuse(msg):
+        print(f"ERROR  {msg}", file=sys.stderr)
+        return 2
+
+    try:
+        day = build.parse_date(a.date)
+    except ValueError as e:
+        return refuse(e)
+    if not cfg.answers_url:
+        return refuse("answers_url is unset, so no tokens are minted")
+    if a.channel not in cfg.external_asks:
+        return refuse(f"channel {a.channel!r} is not listed in external_asks in edition.yaml")
+    try:
+        with open(Path(a.file).expanduser(), "rb") as f:
+            raw = f.read(answers.EXTERNAL_MAX_BYTES + 1)
+    except OSError as e:
+        return refuse(f"cannot read {a.file}: {e}")
+    if len(raw) > answers.EXTERNAL_MAX_BYTES:
+        return refuse(f"{a.file} is over {answers.EXTERNAL_MAX_BYTES // 1024} KiB")
+    try:
+        items = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        return refuse(f"{a.file} is not JSON: {e}")
+    if not isinstance(items, list) or not items:
+        return refuse("the file must be a non-empty JSON list of asks")
+    if len(items) > answers.EXTERNAL_MAX_ASKS:
+        return refuse(f"{len(items)} asks, limit {answers.EXTERNAL_MAX_ASKS}")
+    try:
+        asks = [card.external_ask(it, f"asks[{i}]") for i, it in enumerate(items)]
+        tokens = answers.mint_external(cfg, day, a.channel, asks)
+    except (ValueError, OSError, sqlite3.Error) as e:      # card.CardError is a ValueError
+        return refuse(e)
+    print(json.dumps(tokens))
+    return 0
+
+
 def cmd_edition_views_list(a):
     """D69: recorded page views, so other programs never open the database."""
     from .edition import answers
@@ -717,6 +764,14 @@ def main(argv=None):
     ls.add_argument("--include-cleared", action="store_true",
                     help="D71: also list flags that were cleared, and the clears")
     ls.set_defaults(fn=cmd_edition_answers_list)
+    me = eas.add_parser("mint-external", help="D72: mint one-tap tokens for asks outside "
+                        "any card, under a channel id listed in external_asks; prints "
+                        '{"<ask id>": "<token>" | null}')
+    me.add_argument("--date", required=True, metavar="YYYY-MM-DD")
+    me.add_argument("--channel", required=True, metavar="ID")
+    me.add_argument("--file", required=True, metavar="PATH",
+                    help='JSON list of {"ask_id", "question", "answers": [{"id", "label"}]}')
+    me.set_defaults(fn=cmd_edition_answers_mint_external)
     vw = es.add_parser("views", help="recorded page views (D69)")
     evs = vw.add_subparsers(dest="viewscmd", required=True)
     vl = evs.add_parser("list", help="print recorded page views, oldest first")

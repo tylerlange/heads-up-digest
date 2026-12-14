@@ -1945,3 +1945,51 @@ re-render on answer, or toggles need a rate limit.
 in a loop, each flag running the handler once (reviewer finding, accepted as it is: the
 service is on the private network behind the identity check, and the log is append-only).
 *2026-12-13*
+
+### D72. `edition answers mint-external`: one-tap tokens for asks that are in no card
+An operator tool outside the edition build (for example a "rate" deck page the
+operator publishes beside the edition) needs the same one-tap answers: same service,
+login check, host check, same-origin rule, one answer per token, handler. Its asks are
+not in any card, so `build` never mints them. The alternatives were a second answer
+service (a second store, a second thing to proxy and secure) or a fake channel and card
+per page (a build step for something that is not an edition page). Both cost more than
+one command on the existing store.
+
+- **Config.** `edition.yaml` takes an optional `external_asks:` list of channel-like ids
+  (the channel id grammar, 64 characters at most, no repeats). Each must differ from every
+  id in `channels`, from `_end` and from `all-good`; a collision is a config error when
+  the file loads. Default none, and then the command refuses. Only a listed id can be
+  minted: a tool that can run the command cannot make an ask under an edition's own
+  channel or under the end page's.
+- **Command.** `edition answers mint-external --date YYYY-MM-DD --channel ID --file PATH`
+  reads a JSON list `[{"ask_id", "question", "answers": [{"id", "label"}]}]`. Each entry
+  goes through the card ask validator (`card.external_ask` renames the keys and calls the
+  same `_ask`): ask id `[a-z0-9][a-z0-9._:-]{0,63}`, question at most 300 characters with
+  no control characters, 1 to 4 answers with distinct ids in the action id grammar, labels
+  at most 16 characters (an optional `tone` is accepted, as on a card). At most 128 asks and 256 KiB
+  of file. An ask id may appear once in the file. Any problem exits 2 with a message on
+  stderr, and nothing is minted: validation runs before the database is opened, and the
+  mint is one transaction. It also refuses (exit 2) when `answers_url` is unset, as
+  `build` mints nothing then.
+- **Per ask.** The rules are `mint_for_build`'s, now one shared function: an ask that has
+  a spent token mints nothing; an identical live token (same question, answers) is reused; a
+  changed ask retires the old token and mints a new one. Same TTL as build tokens
+  (`answer_ttl_hours`). Keyed `(date, channel, ask id)` like any ask.
+- **Output.** stdout is one JSON object `{"<ask id>": "<token>" | null}` with every ask in
+  the file, in file order; `null` means that ask was already answered, so the caller can
+  show it as answered. Exit 0.
+- **Unchanged.** The service reads everything from the token's row, so the POST, the JSON
+  reply, the status route `/s/<token>` and the log work as they do for a card's ask. The
+  handler is run as `<handler> edition:<channel> <answer id> <ask id>` (`handler_item`
+  is the ask id for any channel but `_end`), and `answers list --json` rows carry
+  `channel` = the external id. `_end` behaviour is unchanged. A build never touches
+  external tokens (it prunes only rows older than 30 days that were never answered, as
+  before).
+- **Not built.** No page rendering (the caller builds its own page and links the token
+  URLs, `<answers_url>/<token>/<answer id>`), no way to list or revoke external tokens
+  other than re-minting a changed ask, no per-channel handler.
+
+**Revisit if:** a tool needs to retire an ask without replacing it, needs a token with a
+different TTL, or the 128 ask or 256 KiB caps are too low; or the number of tools using it
+makes one shared list of ids unwieldy (a per-tool allowlist).
+*2026-12-13*

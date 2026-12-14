@@ -581,6 +581,16 @@ def _ask(raw, where) -> Ask:
     return Ask(aid, text, tuple(out))
 
 
+def external_ask(raw, where="asks[0]") -> Ask:
+    """D72: an ask from outside any card, as `{"ask_id", "question", "answers"}`.
+    It goes through the same rules as a card's ask (`_ask`): ask id and answer id
+    grammars, the question and label length caps, 1..MAX_ACTIONS distinct
+    answers. Raises CardError."""
+    _obj(raw, where, {"ask_id", "question", "answers"})
+    return _ask({"id": raw["ask_id"], "text": raw["question"], "answers": raw["answers"]},
+                where)
+
+
 def _size(block) -> int:
     """Characters a block puts on the screen, for the per-screen budget."""
     if isinstance(block, (Heading, Text, Link)):
