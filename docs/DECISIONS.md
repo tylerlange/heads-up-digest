@@ -4,6 +4,8 @@ Product decision records, newest at the bottom. Each says what was decided,
 why, and what would make it worth revisiting. Ids are stable because code
 comments cite them; an entry that was withdrawn or moved keeps a one-line
 stub. Overrule any of these in your fork; that is what the file is for.
+Entries describe the engine only: what prompted a decision is stated in
+neutral terms, never as one reader's device, words or data.
 
 ---
 
@@ -523,8 +525,8 @@ a model accepts sampling parameters that curation would want.
 
 ### D43. Inline buttons: callback-only inbound, narrow exception to D2
 D2 removed the inbound path because a chat surface brought an untrusted-input
-threat model, permission relay, approval fatigue and an always-on daemon. The
-operator asked (2026-12-02) for one thing back: a tap from the phone, to give
+threat model, permission relay, approval fatigue and an always-on daemon. One thing
+is worth bringing back: a tap from the phone, to give
 feedback on an item and to approve a prepared action in one step, without
 opening a terminal. Inline buttons do that without bringing back any of what
 D2 removed, so they are an exception to D2 rather than a reversal.
@@ -603,8 +605,8 @@ is a broken check (R36), never fewer findings.
 D6 promised one message instead of a trickle, but the unit of batching was
 the task: every digest task due at the same hour sent its own message, so a
 morning with four tasks due at 07:00 arrived as four notifications in three
-minutes (D40 made them arrive together; it did not make them one). The
-operator asked for one morning message.
+minutes (D40 made them arrive together; it did not make them one). A
+morning should be one message.
 
 A task file may declare `kind: bundle` with `members: [task ids]`, a
 `schedule`, an optional `window`, `renderer`, `channel`, `urgency` and
@@ -681,7 +683,7 @@ cap across members, or two bundles want the same member.
 *2026-12-03*
 
 ### D46. `inbox`: other programs on the host notify through the engine
-Scripts that wanted to tell the owner something held the bot credential and
+Scripts that wanted to tell the reader something held the bot credential and
 called the chat API themselves. Each carried a secret it did not otherwise
 need and its own throttle, and those hand-rolled throttles were where the
 bugs were (a loop re-sending every run, a recovery that never re-armed). The
@@ -911,8 +913,8 @@ it, the provider's reported cost replaces the estimate, or the estimate stands
 when none is reported. Either crossing the ceiling makes the channel unavailable;
 a card is never published from a call that went over.
 
-**N4, relaxed in part.** N4 forbade money recommendations in any output. The
-operator wants market analysis from public sources in an edition channel. A
+**N4, relaxed in part.** N4 forbade money recommendations in any output. An
+operator may want market analysis from public sources in an edition channel. A
 model-written channel may carry it if it sets `label: "Analysis, not advice"`,
 which the writer appends as a fixed text block on every screen (the model does
 not write it), and its input is only public source items. What is enforced: the
@@ -930,9 +932,9 @@ report cost reliably enough to drop the estimate, or a channel needs holdings as
 input (that is a different decision, with its own exfiltration review).
 
 ### D50. Edition site: a web app manifest and a device-tuned default theme
-The reading device is a 6.13 inch colour paper-like display, portrait, about 412 x 824
-CSS px, with a browser and no app. Photos of the first placeholder theme on the
-real screen showed wasted header space, a mostly blank home page, text too thin,
+The target reader is a small colour paper-like display, portrait, about 412 x 824
+CSS px, with a browser and no app. On such a screen the first placeholder theme
+showed wasted header space, a mostly blank home page, text too thin,
 a pager clipped by the bezel, an overlay button covering the top-right corner,
 stacked overflowing answer buttons and tints that vanish. The default theme now
 follows those findings (listed in `theme/README.md`), and every page of the
@@ -993,7 +995,7 @@ a digest later, or wants FYI to be held for a time rather than dropped.
 *2026-12-12*
 
 ### D52. Edition theme v3: colour means attention, rows as blocks, one title
-Photos of the D50 theme on the real device showed list rows whose bullet landed
+On a paper-like screen the D50 theme showed list rows whose bullet landed
 beside the wrapped second line with a gap between lines, everything underlined,
 mostly empty screens with small text, a header band that repeated the channel
 and screen titles, and blue "info" fills on every home tile so nothing stood
@@ -1003,7 +1005,7 @@ is 20px; one slim band (channel, page count) then one title, and the renderer
 drops a first heading that repeats the screen title; only `warn`, `bad` and
 `good` tiles are filled, info and untoned tiles are white with a left bar, and
 warn and bad keep a bold marker so tone survives greyscale; the home header
-shows "Saturday 12 December" (renderer-derived, ISO kept in `<time datetime>`);
+shows "Saturday 3 January" (renderer-derived, ISO kept in `<time datetime>`);
 a link block is a bordered button row like the pager. `render` gains the
 `$date_long` and `$heading` placeholders. Breaking for custom themes: the screen
 body class is now `accent-<name>` (was `accent-1` to `accent-8`) and tiles carry
@@ -1025,8 +1027,8 @@ than three fills.
 *2026-12-12*
 
 ### D53. Edition data graphics: quotes, bars, spark, figure deltas
-A markets card made of text rows ("S&P 500 705.29 | +0.3% day | -7.2% month")
-read as messy on the device. Numbers are now drawn. Three block types join the
+A card of numbers made of text rows ("Index A 705.29 | +0.3% day | -7.2% month")
+read as messy on the screen. Numbers are now drawn. Three block types join the
 card schema, and `figures` gain an optional `delta`.
 
 - `quotes`: `{items: [{name, value, changes?: [{label, text, dir}] (0 to 2),
@@ -1086,9 +1088,9 @@ than the label.
 *2026-12-13*
 
 ### D55. Edition theme: denser reading text
-On the real 6.13 inch colour reader the 20px prose at line height 1.45 with 16px
+On a real colour paper-like reader the 20px prose at line height 1.45 with 16px
 block gaps, a 30px title, a 44px band and a 56px pager left screens a third
-empty and read as sparse ("feels like text could be more dense"). The default
+empty and read as sparse. The default
 theme now sets prose 18px at 1.35, block and paragraph gap 11px, title 25px at
 1.15, sub-headings 19px, list rows 18px, a 36px band, a 48px pager button (52px
 with its border) and Sources chips 44px tall at 16px (D54's height; the chip is a
@@ -1117,20 +1119,20 @@ A Sources chip may now wrap inside itself (up to its row width) instead of stayi
 one line, and the first chip stays on the label's line (label `flex: none`, chip
 max-width 100% less 84px): a 54-character "Read: Author, Outlet, about 16 min" label made a page 49px wider
 than the screen under the nowrap chips of D54.
-**Revisit if:** the device photos show 18px prose is hard to read at arm's length
+**Revisit if:** testing on a reader shows 18px prose is hard to read at arm's length
 (raise `--size-prose` to 19px, which costs about 10 percent of the gain), or a
 second reader with a different viewport is added.
 *2026-12-13*
 
 ### D56. Edition trust: a freshness line, and a one-tap "not worth it" on the end page
-Two gaps on the real device. The page gave no way to tell a quiet night from a
+Two gaps in reading. The page gave no way to tell a quiet night from a
 half-failed build (the old "N channels not up to date" box was hidden behind a
 tile list, and the "Built HH:MM" line was `display: none`), and the reader had no
-cheap way to say which channel wasted his time.
+cheap way to say which channel was not worth reading.
 
 **Freshness line (home).** The edition title is gone from the home page (it stays
 the `<title>`); the masthead is the long date, then one freshness line at 18px,
-weight 400, black. All OK reads `Built Sat 05:16 · 9 of 9 cards OK` (fixed
+weight 400, black. All OK reads `Built Sat 06:00 · 9 of 9 cards OK` (fixed
 English day name from `built_at`, never the host locale). One row with the date
 was not possible: both together need about 480px of a 368px column. A card is not OK
 when its manifest status is `stale` or `unavailable` (D47: the writer or the card
@@ -1140,7 +1142,7 @@ key `placeholder`: a writer may store a stand-in (an instance writes the front
 page last, so its channel holds a stand-in until a second pass replaces it), and
 that step deletes the flag. Without it a stand-in counted as OK.
 With a failure the line always keeps the build time and drops the count:
-`! Fitness failed · built Sat 05:16`, or `! 2 cards failed · built Sat 05:16`
+`! Weather failed · built Sat 06:00`, or `! 2 cards failed · built Sat 06:00`
 for two or more (a single name that would not fit one line is counted too). Its
 style is the failed tile's, not the amber attention fill: white, a 2px dashed
 black border and a `!`. Amber means "this needs you" (D52) and a failed build is not
@@ -1187,7 +1189,7 @@ append-only log, the operator's handler.
 
 New theme placeholders (`$freshness`, `$feedback`, `$end_class`) are additive: a
 custom theme that ignores them still renders. `$built` now carries the day name.
-**Revisit if:** the device photos show the 16px warn line is hard to read, the review
+**Revisit if:** testing on a reader shows the 16px warn line is hard to read, the review
 loop needs per-channel answers on one day, or a channel title cannot fit 16 characters.
 *2026-12-13*
 **Amended 2026-12-13 (D71):** the end-page ask is no longer one answer per edition with an "All good" button. Each channel is its own button and its own ask, any number can be flagged, a second tap clears a flag, and there is no "All good".
@@ -1283,8 +1285,8 @@ the date and the model reads it), or `shell` grows a structured form.
 *2026-12-13*
 
 ### D62. Edition on a phone: attention is a border, red is a stated alarm, charts get an axis
-The owner read the live page on an Android phone in Chrome (CSS viewport about
-412 wide, sometimes 360) and found six defects. Each fix is the smallest change
+Read on a phone browser (CSS viewport about 412 wide, sometimes 360), the live
+page showed six defects. Each fix is the smallest change
 that removes it; none touches the card contract except `tone` and `usual`, both
 optional.
 
@@ -1322,7 +1324,7 @@ optional.
   labelled to the right of its dot, an optional `usual` number drawn as a dashed
   line labelled "usual <value>" and included in the scale, optional `x_start` and
   `x_end` labels under the ends, and a height that does not follow the width (a viewBox that scaled
-  with it made a fitness screen overflow 412 x 714): at least 96px, growing to fill
+  with it made a chart-heavy screen overflow 412 x 714): at least 96px, growing to fill
   spare screen height up to 240px. The "usual" label is pinned at the right end of
   its line, on the side the series is farther from there. The chart is SVGs
   in a grid: text strips left and right, a plot between them that stretches
@@ -1412,8 +1414,8 @@ decision adds none).
 ### D64. Edition home is a front page: a lead block and an index
 The tile grid (D52, D53, D56, D62) gave every channel a block of the same weight.
 At nine to eleven channels that meant compaction rules that shrank type and dropped
-detail lines, and the day's one headline sat among its equals. The owner picked a
-newspaper front page from five mock-ups: one story up top, everything else as a
+detail lines, and the day's one headline sat among its equals. The home page
+becomes a newspaper front page: one story up top, everything else as a
 list.
 
 - **Lead block.** The channel with `lead: true` (D53) whose card exists renders as
@@ -1511,8 +1513,8 @@ than twelve rows, or the 38px rows prove too small to hit on the device.
   row's own fact already says the state. Good-tone rows and leads render plain.
 
 ### D66. Richer charts: tints, a midpoint, annotations and mini trends
-The owner judged the edition too spare: every chart was a bare stroke and the front
-page was text only. "Slightly richer", on a 412 x 714 reflective colour panel
+The edition read as too spare: every chart was a bare stroke and the front page
+was text only. The aim is slightly richer, on a 412 x 714 reflective colour panel
 where colour comes out washed and a light tint nearly vanishes.
 
 - **Area fill, always.** The `spark` block and a quotes sparkline draw a `spark-area`
@@ -1585,9 +1587,9 @@ twelve rows.
 *2026-12-13*
 
 ### D67. "In brief": what needs nothing from the reader goes on one last page
-After D64 to D66 the owner said of the front page: "The homepage mixes in things that
-don't need me with things I might want to look at. Anything that doesn't need me
-should be consolidated into a last page that gives me a brief summary per item."
+After D64 to D66 the front page still mixed items that need nothing from the reader
+with items worth a look. Anything that needs nothing goes on one last page with a
+brief summary per item.
 
 - **A tile flag.** `tile.fyi`, a JSON `true` or `false` and nothing else (`0`, `1`,
   `"true"` and `null` reject the card), `Tile.fyi: bool = False`, stored only when
@@ -1938,8 +1940,8 @@ enhance them.
 
 **Revisit if:** a handler needs to be told about a clear (add an argv shape), the warning
 count should follow the measured 14, a browser blocks the meta policy (the page then simply
-works without the script), the layout estimate is wrong on the real device font (measure
-and tune `FIT_MARGIN` or the width table in `site.py`), or the owner wants the page to
+works without the script), the layout estimate is wrong on a real device font (measure
+and tune `FIT_MARGIN` or the width table in `site.py`), or the page should
 re-render on answer, or toggles need a rate limit.
 
 **Follow-ups (not built).** No rate limit on toggles: a token holder can flag and clear
@@ -2074,15 +2076,15 @@ the same day, and an open page would otherwise keep showing the old one.
 fallback would be the reader's own session cache, which needs script that holds page
 text), a reader's browser blocks `sendBeacon` or `Origin` on it (every dwell then 403s and
 the service log says which headers it saw), dwell rows are wanted per card rather than
-per page, or swipe misfires on the real device (the 40px, 60px and 2:1 numbers are guesses
+per page, or swipe misfires on a real device (the 40px, 60px and 2:1 numbers are guesses
 until measured there).
 *2026-12-13*
 
 
 ### D74. Edition pages are measured and split so none scrolls; the pager is a 56px target
-Two real screens scrolled although every card passed validation: a fitness screen
+Two real screens scrolled although every card passed validation: a figures screen
 (heading, text, figures, a spark chart and bars) was 732px tall at 412 x 714 on one day
-and 865px on another, and an AI-practice screen (a two-line title and three paragraphs of
+and 865px on another, and a reading screen (a two-line title and three paragraphs of
 about 250, 240 and 160 characters under a source) was 796px at 360 x 740. D47 promises a
 page that fits the screen. Nothing enforced it.
 
@@ -2103,7 +2105,7 @@ page that fits the screen. Nothing enforced it.
   rather than wrapping. Prose line height (1.35) was right.
 - The pager buttons were 48px; D48 and the reader rubric ask 56px for every tap target.
   Raising them takes 8px from every page, so every page that sat within 8px of the edge
-  (the real AI screen was one) would have been pushed over by the very fix asked for.
+  (the real reading screen was one) would have been pushed over by the very fix asked for.
 
 **The fix.** The renderer measures instead of counting. `site.paginate` estimates each
 block's height at 412 x 714 and 360 x 740 from the default theme's geometry (per-character
@@ -2132,11 +2134,11 @@ line) and, when a screen does not fit both, moves what does not onto a continuat
   margin (10), 16px under the pager (24). A chart is not capped (a 120px cap left the
   chart's box tall and an 80 to 110px hole under it, since the box keeps its flex growth);
   it is 150px in the estimate and grows into spare height as on any page. The estimate knows
-  both tiers; a page that needs more than 32px is split, not mashed. The first round split a real fitness screen 4px over and a radar screen
+  both tiers; a page that needs more than 32px is split, not mashed. The first round split one real screen 4px over and another
   15px over onto a second page nobody needed.
 - The narrow rule. Up to 380px wide a card page has 18px sides (22) and 17px prose (18),
   the estimate's numbers for the 360 phone. Prose is the one block that gains a line from
-  width; the real AI screen was 66px over at 360 and is 8px under with it.
+  width; the real reading screen was 66px over at 360 and is 8px under with it.
 - In brief is paged like a card: items are placed on `brief.html`, `brief-2.html`, ... by
   the same estimate (name and fact one line, detail at most two, one up to 380px so a row is
   as tall at 360 as at 412). The pager is back to its 10px margin, so a page holds eight items
@@ -2161,9 +2163,8 @@ each size) and errs high: never below the measured height, 0 to 24px above on al
 the figures and quotes pages (up to 61px there, where it rounds up) and 0 to 47px (two lines
 at a break) across the fictional sweep. `tests/test_edition_fit.py` pins that.
 
-**Result on the three real editions** (pages, base / first round / now): 12-12 13 / 16 / 13,
-12-13 10 / 13 / 11, 12-14 11 / 12 / 12. What is split now is what is far over: the fitness
-screens of the 13th (+70px at 360) and the 14th (+160px). Nothing scrolls at either size.
+**Result:** a page a little over takes the tight tier instead of a second page; what
+is split now is only what is far over. Nothing scrolls at either size.
 
 **Tests** (`tests/test_edition_fit.py`; the browser ones skip without Chrome):
 - A sweep of fictional editions with the shapes of both defects and of every block
@@ -2171,7 +2172,7 @@ screens of the 13th (+70px at 360) and the 14th (+160px). Nothing scrolls at eit
   sources strips, a stale notice, 11 toned rows, 8 bars) is rendered and every page is
   loaded at 412 x 714 and 360 x 740: scroll height no taller than the screen, no
   sideways scroll, every nav and answer control at least 56px. Before the fix 39 of the
-  92 page loads failed (the fitness shapes at 732 and 865, the AI shape at 796 at 360,
+  92 page loads failed (the figures shapes at 732 and 865, the reading shape at 796 at 360,
   prose, tables, lists and sources up to 2689, every pager button at 48); after it none do.
 - The estimate is at least Chrome's measured height and at most 60px above it, per page.
 - Unit tests: nothing lost or reordered, a fitting screen untouched, only the last
@@ -2306,7 +2307,7 @@ story. Editorial rule upstream is one story per screen, so the unit is a screen.
   rather than scrolled, and it travels with the closing button. It is not reserved when
   answers are off or the channel is stale. The D74 sweep runs again with a reaction on
   every story screen at 412 x 714 and 360 x 740.
-- **Why this small.** Measured on two real editions (12-13 and 12-14), a 128px row (rule,
+- **Why this small.** Measured on sample editions, a 128px row (rule,
   status slot, margins, 24px gap) pushed 6 of 7 one-page story screens onto a second page,
   and a 74px row still pushed 3 of 7. Fewer screens is a core rule of the edition, so the
   row is only what a tap needs, and the cost is paid in the writers' budget instead.
@@ -2324,8 +2325,8 @@ toggle, as the end page's flags are).
 
 ### D78. The reaction row follows the story, and keeps 24px from the pager
 D77 anchored the row 8px above Home / Next (margin-top auto in a flex column), so it sat
-in the same place on every story. Judged on the instance's real pages, that placement
-reads as a second nav bar, and on a slow-refresh screen it invites a mis-tap of "Not for
+in the same place on every story. Judged on rendered pages, that placement
+reads as a second nav bar, and on a touch screen it invites a mis-tap of "Not for
 me" for "Next". Amends D77's placement; its markup, pills, states and script are unchanged.
 
 - **In flow.** The row follows the story, 12px under the last block (a Sources strip, a

@@ -15,7 +15,7 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 
 | File | Placeholders |
 |---|---|
-| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 12 December"), `$built` ("Built Sat 05:16", fixed English day name, may be empty), `$freshness` (D56: the whole trust line as `<p class="freshness">`, or `<p class="freshness freshness-warn">` when a card is not OK; the default skeleton uses it, inside the masthead), `$status` (the older "N of M channels not up to date" paragraph, empty when all are current; the default skeleton no longer uses it), `$tiles` (the front page contents, D64: the lead block, then the index), `$tiles_class` (`tiles-n-<count>`, the channel count on the edition), `$css` |
+| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`, D50), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 3 January"), `$built` ("Built Sat 06:00", fixed English day name, may be empty), `$freshness` (D56: the whole trust line as `<p class="freshness">`, or `<p class="freshness freshness-warn">` when a card is not OK; the default skeleton uses it, inside the masthead), `$status` (the older "N of M channels not up to date" paragraph, empty when all are current; the default skeleton no longer uses it), `$tiles` (the front page contents, D64: the lead block, then the index), `$tiles_class` (`tiles-n-<count>`, the channel count on the edition), `$css` |
 | `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$doc_title` (D62: the tab title "Screen - Channel - Edition" with a segment that repeats the one before it dropped, escaped), `$heading` (the page's one `<h1>`, or empty: the renderer drops a screen title that only repeats the channel name and promotes a leading heading block), `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
 | `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$home` (a Home link), `$feedback` (D56: the end-page ask section, or empty), `$end_class` (` end-feedback` when `$feedback` is set, else empty; put it in the `class` of the end `<main>`), `$css` |
 
@@ -203,11 +203,11 @@ for the pages lets a prefetched page turn with no request at all.
 `$freshness` sits in the home masthead on its own row under the long date (the
 default home no longer shows the edition title; D62: the date is row one, the
 freshness line row two, left-aligned, so they cannot overlap at 360px). All OK:
-`Built Sat 05:16 · 9 of 9 cards OK`, 16px (`--size-small`), weight 400, black. A card is not OK when its writer failed (stale or
+`Built Sat 06:00 · 9 of 9 cards OK`, 16px (`--size-small`), weight 400, black. A card is not OK when its writer failed (stale or
 unavailable) or its manifest entry carries `placeholder: true` (channel key
 `placeholder`, cleared by whatever replaces the card). With any failure the class is
-`freshness freshness-warn`: `! Fitness failed · built Sat 05:16`, or `! 2 cards
-failed · built Sat 05:16` for two or more. The build time always stays. The style is
+`freshness freshness-warn`: `! Weather failed · built Sat 06:00`, or `! 2 cards
+failed · built Sat 06:00` for two or more. The build time always stays. The style is
 white with a 2px dashed black border and a `!`, like an unavailable row, not the
 attention stamp (that means "needs you"). One line at 412px: a single name is shown only
 while the line is 40 characters or fewer, else it is counted; the default CSS also
@@ -259,8 +259,8 @@ wrapped letter by letter) in a 56px target, 16px bold.
 
 ## Device rules of the default theme (v3, D52; home D64)
 
-Written for a 6.13 inch colour paper-like display (CSS viewport 412 x 714 with the
-address bar, 412 x 790 full screen) after photos of the real device; a replacement
+Written for a small colour paper-like display (CSS viewport 412 x 714 with the
+address bar, 412 x 790 full screen) after testing on such a screen; a replacement
 theme should keep them:
 
 - Two colour jobs. Identity (channel accent) is bars and borders; attention is a

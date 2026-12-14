@@ -3,7 +3,7 @@
    Pure black text on white, 1px rules, no animation, no hover states, no
    gradients or shadows, no web fonts, no external requests.
 
-   Device rules this file keeps (each came from a photo of the real device):
+   Device rules this file keeps (each came from testing on a paper-like screen):
    - colour carries identity, not attention. Each channel has a named accent
      (blue ... grey, D52) shown as bars and borders, never as a whole-block fill.
      Attention (D62, D64) is a stamp on the channel name and nothing else:
@@ -101,9 +101,9 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 /* D62: two rows, never one. The date is row one; the freshness line is row two,
    smaller and left-aligned, so the two can never overlap at 360px. */
 .masthead h1 { grid-row: 1; font-size: 19px; line-height: 1.2; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Freshness line (D56, size D62): "Built Sat 05:16 - 9 of 9 cards OK", 16px regular black.
+/* Freshness line (D56, size D62): "Built Sat 06:00 - 9 of 9 cards OK", 16px regular black.
    A failure makes it the failed-card style (white, 2px dashed border, "!" marker,
-   as an unavailable row): "! Fitness failed - built Sat 05:16". It is not the
+   as an unavailable row): "! Weather failed - built Sat 06:00". It is not the
    amber attention fill, which means "this needs you". It never wraps: the
    renderer names one failed card only while the line fits, else counts them. */
 .freshness {
