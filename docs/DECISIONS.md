@@ -788,6 +788,12 @@ the colour, so colour stays a design decision and a card stays valid on a
 greyscale display. The set is closed; a tone never reaches markup as free text.
 *2026-12-12*
 
+**Amended 2026-12-13 (D71).** "No script" now means the pages work with none: every
+page still renders, navigates and records an answer with scripting off. One
+first-party file, `edition.js`, may enhance interaction, under a Content-Security-Policy
+that allows scripts from the page's own origin only. Content, cards and writers still
+never produce script; see D71.
+
 ### D48. Edition answers: a fixed-answer tap, a second narrow exception to D2
 A card may ask a question with one to four fixed answers (an `ask` block), and
 a tap on the page is recorded and handed to the operator's existing action
@@ -1183,6 +1189,7 @@ custom theme that ignores them still renders. `$built` now carries the day name.
 **Revisit if:** the device photos show the 16px warn line is hard to read, the review
 loop needs per-channel answers on one day, or a channel title cannot fit 16 characters.
 *2026-12-13*
+**Amended 2026-12-13 (D71):** the end-page ask is no longer one answer per edition with an "All good" button. Each channel is its own button and its own ask, any number can be flagged, and there is no "All good".
 
 ### D57. Inbox notes declare a tier; `show: act` withholds the fyi ones
 D51 shows every inbox item (D46) and every verbatim item (D39) whatever its
@@ -1747,101 +1754,114 @@ rubric (D56), and one column would double the height.
 paged or collapsed ask rather than more spacing tweaks.
 *2026-12-13*
 
-### D71. A tap records in place: the reply shows in a frame under the ask
+**Amended 2026-12-13 (D71):** the twelve-button budget above is measured again in D71, now that the "All good" row is gone.
+
+### D71. Pages work without script; one first-party script enhances interaction
 D68 made one tap record, but the POST still navigated to the service's result page,
-so the reader left the edition and had to find the way back, which is what D68 had
-already tried to avoid. The page keeps D47's no-script rule, so the only way to
-keep the reader on the page is a frame the form can target.
+so the reader left the edition and had to find the way back. A frame the form targets
+(tried first) needs the service's replies to be frameable and breaks on browsers that
+do not mark the request; the straightforward fix is a script. D47's no-script rule was
+there for a paper-like display's browser, and that device runs script. The rule is
+amended (D47 carries a dated note): the pages must work with none, and one script may
+enhance them.
 
-- **Markup.** An ask that has live answers gets one
-  `<iframe name="ans-<first 12 hex of the ask's token>" class="ask-result" title="Answer status"></iframe>`
-  right after its `<ul class="ask-answers">`, and each of its forms gets
-  `target="<that name>"`. There is no `src`, so the frame is empty and nothing shows
-  before a tap. The name comes from the validated token (one per ask), never from
-  card text, so it is unique within a page and stable across re-renders. Card asks
-  and the end-page ask are the same code. A closed, expired or answered ask has
-  spans and no forms, so it gets no frame; with `answers_url` unset there is none.
-- **Theme.** `.ask-result` is `display: block; width: 100%; height: 1.6em; border: 0;
-  background: transparent`, at `--size-base` (20px), so 32px.
-- **Service.** A POST whose request carries `Sec-Fetch-Dest: iframe` (the browser
-  sets it for a form whose `target` is a frame; page script cannot set it) gets a one-line document instead of the
-  result page: the theme's font stack at 20px on a 1.6 line, transparent, no back
-  link, no heading, nothing to tap. The lines, with the label or verdict in bold
-  (800) and the rest at 400: `Recorded: <b>label</b>`;
-  `Already answered: <b>label</b>` on a repeat; `<b>Not recorded.</b> Try again.` when
-  the handler exited non-zero (the token is released, as before);
-  `May have run. Check before tapping again.` when the outcome is unknown or the
-  result write failed (the token is spent, as before, so this one does not say
-  "try again"); `No longer open.` for an expired or retired token; `<b>Not recorded.</b>`
-  for a bad Content-Length or an answer that is not offered. There is no check or
-  cross glyph: the default theme's recommended answer already shows a leading
-  check mark, so a check under the buttons read as that answer being chosen. The
-  line is `white-space: nowrap; overflow: hidden; text-overflow: ellipsis` on a
-  block inside the frame document, so a long label is cut with an ellipsis, never
-  wrapped into a second line the 1.6em frame cannot show. Measured in Chromium with
-  a 16-character label: `Already answered: Northwind Supply` fits 368px (412 wide)
-  and just fits 316px (360 wide) with the test font; a wider system font ellipsizes
-  there. `May have run. Check before tapping again.` is longer than the line at both
-  widths with that font and shows with an ellipsis. The handler's own text is not
-  shown in the frame. All text is escaped. Status codes are unchanged.
-- **Headers.** Only that compact reply replaces `frame-ancestors 'none'` with
-  `frame-ancestors 'self'` and sends `X-Frame-Options: SAMEORIGIN` instead of
-  `DENY`, so only a page on the same origin can frame it. Every GET (the confirm
-  page too), every HEAD, the view beacon, every POST without the header and every
-  refusal keep `DENY` and `frame-ancestors 'none'` exactly. The header is read only
-  after `_same_origin` has passed, so a cross-site POST that claims
-  `Sec-Fetch-Dest: iframe` gets the full refusal page, which cannot be framed. A
-  POST refused before that check (an unknown token, a login that is not allowed, a
-  wrong host) also gets the full page, so the reader sees a blank frame there, as
-  those are operator errors and not taps.
-- **Cap.** The end-page ask holds twelve channel buttons plus "All good" (D70).
-  `edition build` and `edition render` now print a `WARN` line on stderr when more
-  channels than that would get a button, naming the count and the
-  `end_feedback: false` remedy, and carry on: the pages are still written, with
-  the overflow the warning describes. The request state that picks the compact
-  reply is reset at the start of every request.
-- **Unchanged.** The route, token rules, one-answer-per-token, the at-most-once
-  handler, `_same_origin`, the log rows and the query/body rules of D48. A
-  browser's form POST into a same-origin frame sends `Sec-Fetch-Site: same-origin`,
-  `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: iframe` and `Origin` = the host (or
-  `null` under no-referrer); `_same_origin` accepted exactly that already and a
-  test now sends it. No query parameter or body was added to an answer URL.
-- **Fit.** Measured in headless Chrome at 412 x 714. End page with twelve channel
-  buttons plus "All good", open: last element bottom 653.75px before, 685.75px
-  after (+32; the fit gate allows 690, so no spacing changed), i.e. a page height of
-  678 and 710 of 714. The answered end page has no frame and stays at 702. Open is
-  now within 4px of the limit, so twelve answerable channels remains the cap and
-  there is no room for a further line. A card screen with a four-answer ask and a
-  two-answer ask under a three-line paragraph: last block bottom 422.5 before,
-  486.5 after (+64, two frames), footer top 638, so 152px of spare height remains.
-  No existing fixture left its budget. If one ever does, the smallest fix is to
-  draw the frame over the ask's own question line (`position: absolute` on the
-  frame, the section `relative`) rather than add a line; it needs an opaque
-  background and was not needed.
-- **What the page shows afterwards.** Nothing re-renders the site on a tap. The
-  service never renders, and the static pages change only on the next `edition
-  build` or `edition render`, which read the answered state then (`answers.ask_state`).
-  So until the next build the page still shows the live buttons, with the frame's
-  line gone after a reload or a return to the page (the frame is not stored). A second
-  tap on any answer of that ask shows `Already answered: <label>` and runs nothing.
-  After the next build the ask shows `Answered: <label>` with spans. A re-render
-  mechanism was not built.
-- **Known limit: browsers that send no `Sec-Fetch-Dest`.** That browser gets
-  today's full result page in the frame, which `DENY` stops it from showing (a blank
-  or an error icon in the frame). The tap still records, and a reload then shows
-  the same state as above. There is no fallback in the markup or URL: D48 forbids a
-  query or body on an answer URL, and a script would break D47.
-- **Operator note.** The pages must be allowed to frame the service: a
-  `Content-Security-Policy` on the edition pages needs `frame-src 'self'` (or
-  `child-src`), and a reverse proxy must not add its own `X-Frame-Options: DENY` or
-  `frame-ancestors` to the answers route, since it would override the service.
-  Verified end to end in headless Chromium at 412 x 714 with the pages and the
-  answer prefix on one origin: the page URL did not change, the frame showed
-  `Recorded: <label>` on a card screen's two asks and on the end page, and each
-  answer was in `answers list --json`.
+- **The file.** The theme ships `edition.js`, plain ES2017, no dependencies, no
+  animation, no network use except the answer service. The renderer copies it into the
+  site next to `theme.css`; a theme that has none gets the default theme's. Every page
+  references it as `<script src="edition.js?v=<hash>" defer></script>`, the same
+  relative path and content-hash scheme as the stylesheet. The renderer adds the tag to
+  the finished page (as the D69 beacon is added), so a theme needs no placeholder.
+- **The policy.** Every page also carries
+  `<meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">`
+  ahead of the script tag. It names those three directives only, with no `default-src`,
+  so the stylesheet, the inline SVG sparklines, links, the D69 beacon image and the
+  form POSTs (no `form-action`) are not restricted. Checked in headless Chromium on a
+  fixture edition with the beacon on: stylesheet, script and beacon (a 204) load, no
+  console error, the form posts. No page has inline script or an `on*` attribute, and
+  card or model text is never put in script (all of it is escaped markup, as before);
+  with the policy an injected inline script would not run either. A test checks every
+  page for the tag, the policy, and the absence of inline script and handlers.
+- **What it does.** On `submit` of a `.ask-form` it calls `preventDefault` and
+  `fetch`es the form's action with `POST`, `credentials: "same-origin"` and
+  `Accept: application/json`. The reply is applied to that ask: the tapped button
+  becomes the server's answered markup (`ask-answer-chosen`), the ask's other buttons
+  the closed markup (`ask-answer-off`; they are spans, so they are disabled), and one
+  line appears under the ask in an `aria-live="polite"` element
+  (`<p class="ask-note">`, created empty before the first tap so a screen reader sees
+  it change). The line is built with `textContent` and one `<b>`, never `innerHTML`:
+  `Recorded: <b>Label</b>`, `Already answered: <b>label</b>` (the answered label is the
+  first answer, not the tapped one), `<b>Not recorded.</b> Try again.` (the buttons stay
+  live), `May have run. Check before tapping again.` and `No longer open.` (the last two
+  close the ask with none chosen). "Recorded:" is weight 400 and the label 800. There is
+  no check or cross glyph: the default theme's recommended answer already shows a check
+  mark. The line is an ordinary block, so a long label wraps and never clips.
+  A second tap on the same token while a request is in flight is ignored.
+- **Fallback.** With no `fetch`, a network error, or a reply that is not the service's
+  JSON (a refusal page, a proxy error), the script calls `form.submit()`: today's D68
+  navigation, so nothing is lost silently. With scripting off the form works exactly
+  as in D68 and lands on the result page. A no-script run is in the e2e (below).
+- **Service.** A POST that passes `_same_origin` and has `Accept: application/json`
+  gets `{"result", "answer", "label"}` (`Content-Type: application/json; charset=utf-8`,
+  the usual security headers including `X-Frame-Options: DENY` and
+  `frame-ancestors 'none'`). `result` is `recorded` (200), `already` (410; `answer` and
+  `label` are the first answer), `failed` (500, the handler exited non-zero, the token
+  is released), `may_have_run` (500, or 410 for a token left `started`) or `closed`
+  (410, expired or retired). Status codes, the handler rules, token rules,
+  `_same_origin`, the log rows and the HTML pages are unchanged; a refusal before or at
+  the origin check, an answer that is not offered and a bad Content-Length stay HTML
+  (the script then falls back). A `fetch` POST from the page sends
+  `Sec-Fetch-Site: same-origin`, `Sec-Fetch-Mode: cors`, `Sec-Fetch-Dest: empty` and an
+  `Origin` (the host, the forwarded host, or `null`); `_same_origin` looks at
+  `Sec-Fetch-Site` and `Origin` only, and a test sends that set. The per-request
+  state that picks the JSON reply is reset at the start of each request. Nothing is
+  framed: the iframe approach is gone.
+- **Coming back to a page.** Nothing re-renders the site on a tap; the static pages
+  change only at the next `edition build` or `edition render`. So the script asks, on
+  load, which of the page's tokens are already answered, with one GET:
+  `<prefix>/s/<token>[/<token>...]` (up to 16 tokens, no query). It is read-only, writes
+  and logs nothing, applies the same host and login checks as an answer (421, 403) and
+  answers only about the tokens named: for each spent one the answer id, its label and
+  whether it is `started` (may have run) or done; unknown and open tokens are left out.
+  A holder of a token could learn the same by tapping it. The script marks those asks
+  as the server would render them and, for a card ask on its own, writes `Answered:
+  <b>label</b>`. A failed request leaves the page as built.
+- **End page: one button per channel, no "All good".** The end-page feedback (D56, D70)
+  is now multi-select. "Not useful today? Tap each one." is the one heading; each
+  channel is a 2-column button and its own ask with its own token. Tapping records that
+  channel as not worth it; with the script the button turns answered in place and the
+  rest stay live, without it each tap is the D68 POST and lands on the result page,
+  which links back. A viewed end page (D69 beacon) with no taps means nothing was
+  flagged; there is no "All good" answer. A repeat tap on a flagged channel says
+  "Already answered" and changes nothing; there is no undo in this version.
+  - **Store key.** `(edition date, "_end", ask id "not-worth-it:<channel id>")`, one
+    token each, one answer each: the answer id is the channel id and the label the
+    channel title cut to 16 characters. `ask id` grammar `[a-z0-9][a-z0-9._:-]{0,63}`
+    admits the colon; the longest is 29 characters. The question stored with each
+    token is "Not useful today?".
+  - **Handler call, unchanged.** `<handler> edition:_end <channel id> not-worth-it`:
+    the answer id is still the second argument, and for `_end` the third is the ask id
+    up to the colon (`answers.handler_item`). Checked against the pre-change code, which
+    passed `edition:_end`, the channel id and the ask id `not-worth-it`.
+  - **`answers list --json` rows.** `{"date", "channel": "_end", "ask_id":
+    "not-worth-it:<channel id>", "answer": "<channel id>", "outcome", "at"}`, one per
+    flagged channel. Consumers: for `channel == "_end"` and `ask_id` starting with
+    `not-worth-it`, the channel is `answer`; skip `answer == "all-good"`. Rows from
+    before D71 (`ask_id: "not-worth-it"`, `answer` a channel id or `all-good`, one per
+    edition) are unchanged and still listed, and the two shapes read the same way.
+    `all-good` stays barred as a channel id.
+  - **Fit.** Chromium, 412 x 714 and 360 x 740: twelve channel buttons plus the
+    heading, one ask line shown after three taps, put the Home link's bottom at 606px
+    at both sizes (the limit is 690) and the document at no more than the viewport; the
+    heading is one line (25px) at 360. Before the change the 12-button page was at
+    678px with "All good". The row's removal frees 68px. Measured limits with no tap line:
+    14 buttons 639px, 15 and 16 buttons 703px (over). So 14 would fit; the build's
+    warning stays at the D70 count of 12 (`build` and `render` print a `WARN` line on
+    stderr naming the count and `end_feedback: false`, and carry on).
+- **Not built.** Undo of a flag, any visual change to a button other than the answered
+  and closed markup, and a way to re-render the site on answer.
 
-**Revisit if:** the reader is on a browser without `Sec-Fetch-Dest` (the log shows
-taps that record while the reader reports no confirmation), or the page should show
-the answered state without a rebuild (a render on answer would need its own decision:
-the service has never written the site).
+**Revisit if:** a flag needs undoing (an unflag route and a second state per token),
+the warning count should follow the measured 14, a browser blocks the meta policy
+(the page then simply works without the script), or the owner wants the page to re-render
+on answer.
 *2026-12-13*
