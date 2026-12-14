@@ -1,4 +1,4 @@
-/* Edition enhancement (D71). Plain ES2017, no dependencies, no animation.
+/* Edition enhancement (D71, D73). Plain ES2017, no dependencies, no animation.
 
    The pages work without this file: an answer is a one-button form that posts
    to the answer service and lands on its result page (D68). This file records a
@@ -12,7 +12,15 @@
    "check, label" (white on black), the others close, and the ask's status slot
    (one fixed-height line above the buttons) says what happened. The end page's asks (`.b-feedback`) are toggles, one
    button per channel: a tap marks the button ("cross, label"), a second tap
-   clears it, and nothing else on the page changes, so there is no line. */
+   clears it, and nothing else on the page changes, so there is no line.
+
+   D73 adds three things, each optional and each silent when it cannot work:
+   the next and previous page are prefetched and a horizontal swipe turns the
+   page (the Next and Back links stay the way without script); the page asks
+   `stamp.json` whether a newer build exists and says so in one line, or
+   reloads itself once when its own content changed; and the time the page was
+   visible is sent as one beacon when the reader leaves it. Nothing here reads
+   card text, and nothing navigates anywhere the reader did not choose. */
 (function () {
   "use strict";
   if (typeof fetch !== "function" || typeof URL !== "function") return;
@@ -236,11 +244,202 @@
     }).catch(function () { /* the page stays as built */ });
   }
 
-  var forms = allForms();
-  if (!forms.length) return;
-  forms.forEach(function (f) {
-    f.addEventListener("submit", onSubmit);
-    if (!isToggle(f)) slotFor(f.closest(".b-ask") || f.parentNode);
-  });
-  restore(forms);
+  function answers() {
+    var forms = allForms();
+    if (!forms.length) return;
+    forms.forEach(function (f) {
+      f.addEventListener("submit", onSubmit);
+      if (!isToggle(f)) slotFor(f.closest(".b-ask") || f.parentNode);
+    });
+    restore(forms);
+  }
+
+  // ---- D73: turning pages -------------------------------------------------
+
+  var SWIPE_EDGE = 40;      // px: a swipe that starts this close to a side is the reader's own gesture
+  var SWIPE_MIN = 60;       // px: the least horizontal travel that turns a page
+  var SWIPE_SLOPE = 2;      // horizontal travel must be at least this times the vertical
+
+  // The pager's link, as an absolute URL on this origin, or null.
+  function pagerHref(cls) {
+    var a = document.querySelector("nav ." + cls);
+    if (!a) return null;
+    try {
+      var u = new URL(a.getAttribute("href"), document.baseURI);
+      return u.origin === window.location.origin ? u.href : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // A rel=prefetch link fills the browser's cache with the page, so the turn
+  // is served from it. Where that is not supported, a plain fetch warms it.
+  function prefetch(href) {
+    var l = document.createElement("link");
+    if (l.relList && l.relList.supports && l.relList.supports("prefetch")) {
+      l.rel = "prefetch";
+      l.href = href;
+      document.head.appendChild(l);
+    } else {
+      fetch(href, { credentials: "same-origin" }).catch(function () {});
+    }
+  }
+
+  function zoomed() {
+    return !!(window.visualViewport && window.visualViewport.scale > 1.01);
+  }
+
+  // A swipe that starts inside something that scrolls sideways belongs to it.
+  function scrollsSideways(el) {
+    for (; el && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1) {
+        var o = window.getComputedStyle(el).overflowX;
+        if (o === "auto" || o === "scroll") return true;
+      }
+    }
+    return false;
+  }
+
+  function turning() {
+    var next = pagerHref("nav-next"), back = pagerHref("nav-back");
+    if (!next && !back) return;
+    [next, back].forEach(function (h) { if (h) prefetch(h); });
+    var start = null;
+    // Passive listeners that never call preventDefault: vertical scroll is untouched.
+    document.addEventListener("touchstart", function (ev) {
+      start = null;
+      if (ev.touches.length !== 1 || zoomed()) return;
+      var t = ev.touches[0];
+      if (t.clientX < SWIPE_EDGE || t.clientX > window.innerWidth - SWIPE_EDGE) return;
+      if (scrollsSideways(ev.target)) return;
+      start = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+    document.addEventListener("touchcancel", function () { start = null; }, { passive: true });
+    document.addEventListener("touchend", function (ev) {
+      var from = start, t = ev.changedTouches[0];
+      start = null;
+      if (!from || !t) return;
+      var dx = t.clientX - from.x, dy = t.clientY - from.y;
+      if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < SWIPE_SLOPE * Math.abs(dy)) return;
+      var href = dx < 0 ? next : back;      // a swipe left turns forward, as in a book
+      if (href) window.location.assign(href);
+    }, { passive: true });
+  }
+
+  // ---- D73: is this page current? ----------------------------------------
+
+  var DATE_RE = /^\d{4}-\d\d-\d\d$/, HASH_RE = /^[0-9a-f]{8,64}$/;
+  var READY = "Today's edition is ready";
+
+  // `day` is the stamp's date: it goes in the link's query so a copy of the index
+  // the browser kept cannot come back for the same address. The class lets the
+  // theme hide the one header the line sits over (the line is out of the flow).
+  function readyLine(day) {
+    if (document.querySelector(".edition-ready")) return;
+    var p = document.createElement("p");
+    p.className = "edition-ready";
+    p.setAttribute("role", "status");
+    var a = document.createElement("a");
+    var u = new URL("index.html", document.baseURI);
+    u.search = "?d=" + day;
+    a.href = u.href;
+    a.textContent = READY + " \u203a";
+    p.appendChild(a);
+    document.body.insertBefore(p, document.body.firstChild);
+    document.documentElement.classList.add("edition-stale");
+  }
+
+  // One reload per new hash. If storage is blocked there is no guard, so no reload.
+  function reloadOnce(hash) {
+    var key = "edition-reload:" + hash;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch (e) {
+      return;
+    }
+    window.location.reload();
+  }
+
+  function freshness() {
+    var root = document.documentElement;
+    var date = root.getAttribute("data-edition-date");
+    var slug = root.getAttribute("data-page");
+    var hash = root.getAttribute("data-page-hash");
+    if (!DATE_RE.test(date || "") || !slug || !HASH_RE.test(hash || "")) return;
+    var url = new URL("stamp.json", document.baseURI);
+    if (url.origin !== window.location.origin) return;
+    var checking = false;
+    function judge(stamp) {
+      if (!stamp || typeof stamp.date !== "string" || !DATE_RE.test(stamp.date)) return;
+      if (stamp.date > date) return readyLine(stamp.date);
+      if (stamp.date !== date || !stamp.pages || typeof stamp.pages !== "object") return;
+      if (!Object.prototype.hasOwnProperty.call(stamp.pages, slug)) return;
+      var h = stamp.pages[slug];
+      if (typeof h === "string" && HASH_RE.test(h) && h !== hash) reloadOnce(h);
+    }
+    function check() {
+      if (checking) return;
+      checking = true;
+      fetch(url.href, { cache: "no-store", credentials: "same-origin" }).then(function (res) {
+        return res.ok ? res.json() : null;
+      }).then(function (stamp) {
+        checking = false;
+        judge(stamp);
+      }).catch(function () { checking = false; });   // no answer, no change
+    }
+    check();
+    window.addEventListener("pageshow", function (ev) { if (ev.persisted) check(); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") check();
+    });
+  }
+
+  // ---- D73: reading time -------------------------------------------------
+
+  var SEEN_PATH = /^(.*)\/v\/(\d{4}-\d\d-\d\d)\/([^\/]+)$/;
+  var DWELL_MAX = 600;                // seconds; what the service accepts
+
+  // One beacon for each stretch of time the page is visible, sent when the
+  // stretch ends. The service's address is read from the page's own view
+  // beacon, so a site built with `views: false` reports nothing.
+  function dwell() {
+    var root = document.documentElement;
+    var date = root.getAttribute("data-edition-date");
+    var slug = root.getAttribute("data-page");
+    var img = document.querySelector("img.seen");
+    if (!img || !date || !slug || typeof navigator.sendBeacon !== "function") return;
+    var base, m;
+    try {
+      var u = new URL(img.getAttribute("src"), document.baseURI);
+      m = SEEN_PATH.exec(u.pathname);
+      if (u.origin !== window.location.origin || !m) return;
+      base = u.origin + m[1];
+    } catch (e) {
+      return;
+    }
+    if (m[2] !== date || m[3] !== slug) return;
+    var since = null;
+    function begin() {
+      if (since === null && document.visibilityState === "visible") since = performance.now();
+    }
+    function end() {
+      if (since === null) return;
+      var s = Math.round((performance.now() - since) / 1000);
+      since = null;
+      s = Math.max(0, Math.min(DWELL_MAX, s));
+      navigator.sendBeacon(base + "/d/" + date + "/" + slug + "/" + s);   // POST, no body
+    }
+    begin();
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") end(); else begin();
+    });
+    window.addEventListener("pagehide", end);
+    window.addEventListener("pageshow", begin);
+  }
+
+  answers();
+  turning();
+  freshness();
+  dwell();
 })();

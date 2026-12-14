@@ -16,6 +16,11 @@ allows scripts from this origin only, both added to the finished page here, so a
 theme needs no placeholder. No page has inline script or an event handler attribute, and
 nothing from a card is ever put in script.
 
+D73: the same script turns pages (swipe, prefetch), checks `stamp.json` for a
+newer build and reports dwell time. For that every page's `<html>` tag carries
+`data-edition-date`, `data-page` and `data-page-hash`, and `stamp.json` lists the
+same hashes, so the script reads data and never text from a card.
+
 D48: an `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
 when a live token exists, and as plain text otherwise. D68: a live answer is a
 one-button POST form, so one tap records (a link would need a second page load
@@ -836,6 +841,24 @@ def _with_script(page, href) -> str:
     return page.replace("</head>", tags + "</head>", 1)
 
 
+STAMP = "stamp.json"
+_HTML_OPEN_RE = re.compile(r"<html\b")
+
+
+def _with_stamp(page, date, slug):
+    """D73: the page's own date, name and content hash as data attributes on its
+    `<html>` tag, which the script reads to tell whether a newer build exists.
+    The hash covers the finished page as written here, before the attributes, so
+    it changes exactly when the page's content does. Returns (page, hash), or
+    (page, None) for a page with no `<html` (left alone, and not in the stamp)."""
+    if not _HTML_OPEN_RE.search(page):
+        return page, None
+    digest = hashlib.sha256(page.encode("utf-8")).hexdigest()[:16]
+    attrs = (f'<html data-edition-date="{date}" data-page="{_e(slug)}" '
+             f'data-page-hash="{digest}"')
+    return _HTML_OPEN_RE.sub(lambda m: attrs, page, 1), digest
+
+
 def _with_seen(page, base, date, slug) -> str:
     """D69: the view beacon, last in the body so it never delays the visible
     page. Added here, not through a theme placeholder, so every theme gets it.
@@ -1383,4 +1406,14 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     for name in list(files):               # D71: every page, answers or not
         if name.endswith(".html"):
             files[name] = _with_script(files[name], js_href)
+    if DATE_RE.fullmatch(str(manifest["date"])):   # D73: pages carry their hash, one file lists them
+        hashes = {}
+        for name in list(files):
+            if name.endswith(".html"):
+                slug = name[:-len(".html")]
+                files[name], digest = _with_stamp(files[name], manifest["date"], slug)
+                if digest:
+                    hashes[slug] = digest
+        files[STAMP] = json.dumps({"date": manifest["date"], "pages": hashes},
+                                  sort_keys=True) + "\n"
     return files

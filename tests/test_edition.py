@@ -1252,7 +1252,7 @@ class TestSite(EditionCase):
         self.assertIn('name="viewport"', idx)
         self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
                                       "end.html", "theme.css", "edition.js",
-                                      "manifest.webmanifest", "icon.svg"})
+                                      "manifest.webmanifest", "icon.svg", "stamp.json"})
 
     def test_nav_chain_is_complete(self):
         files = self.make()
@@ -1680,7 +1680,7 @@ class TestSite(EditionCase):
         idx = files["index.html"]
         self.assertEqual(set(files), {"index.html", "a-1.html", "b-1.html", "end.html",
                                       "theme.css", "edition.js", "manifest.webmanifest",
-                                      "icon.svg"})
+                                      "icon.svg", "stamp.json"})
         self.assertNotIn("s-1.html", idx)
         self.assertNotIn(">S<", idx)
         self.assertIn("2 of 2 cards OK", idx)
@@ -1737,7 +1737,7 @@ class TestSite(EditionCase):
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         files = self.site_files("2026-01-02")
         self.assertEqual(set(files), {"index.html", "end.html", "theme.css", "edition.js",
-                                      "manifest.webmanifest", "icon.svg"})
+                                      "manifest.webmanifest", "icon.svg", "stamp.json"})
         idx = files["index.html"]
         self.assertNotIn('class="row', idx)
         self.assertNotIn('class="lead', idx)

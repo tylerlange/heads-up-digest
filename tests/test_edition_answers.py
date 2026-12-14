@@ -1171,6 +1171,9 @@ class TestScriptMarkup(AnswersCase):
                 self.assertNotRegex(page, r"(?i)\son[a-z]+\s*=")
                 self.assertNotIn("javascript:", page.lower())
                 self.assertNotRegex(page, r"<script(?![^>]*\ssrc=)")      # none without src
+                self.assertRegex(page, r'<html data-edition-date="\d{4}-\d\d-\d\d" data-page="[a-z0-9._-]+" '
+                                       r'data-page-hash="[0-9a-f]{16}" lang="en">')   # D73: data, not script
+                self.assertNotRegex(page, r"(?i)[\s\"']on[a-z]+\s*=")
                 self.assertIn('class="seen"', page)           # the D69 beacon is still there
                 self.assertIn('<link rel="stylesheet" href="theme.css?v=', page)
         self.assertIn('method="post" action="/m/a/', pages["a-1.html"])

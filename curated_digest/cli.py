@@ -568,6 +568,25 @@ def cmd_edition_answers_mint_external(a):
     return 0
 
 
+def cmd_edition_dwell_list(a):
+    """D73: recorded reading time, so other programs never open the database."""
+    from .edition import answers
+    cfg, _errors = _edition_config()
+    if cfg is None:
+        return 2
+    try:
+        rows = answers.dwell_listing(cfg, a.days)
+    except ValueError as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps(rows))
+    else:
+        for r in rows:
+            print(f"{r['at']}  {r['date']}  {r['page']}  {r['seconds']}s  {r['login'] or '-'}")
+    return 0
+
+
 def cmd_edition_views_list(a):
     """D69: recorded page views, so other programs never open the database."""
     from .edition import answers
@@ -778,6 +797,12 @@ def main(argv=None):
     vl.add_argument("--days", type=int, metavar="N", help="only the last N days")
     vl.add_argument("--json", action="store_true")
     vl.set_defaults(fn=cmd_edition_views_list)
+    dw = es.add_parser("dwell", help="recorded reading time per page view (D73)")
+    eds = dw.add_subparsers(dest="dwellcmd", required=True)
+    dl = eds.add_parser("list", help="print recorded reading time, oldest first")
+    dl.add_argument("--days", type=int, metavar="N", help="only the last N days")
+    dl.add_argument("--json", action="store_true")
+    dl.set_defaults(fn=cmd_edition_dwell_list)
     es.add_parser("check", help="validate edition.yaml and channel files"
                   ).set_defaults(fn=cmd_edition_check)
     es.add_parser("init", help="write a fictional sample edition; never overwrites"
