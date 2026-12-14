@@ -1766,12 +1766,23 @@ keep the reader on the page is a frame the form can target.
 - **Service.** A POST whose request carries `Sec-Fetch-Dest: iframe` (the browser
   sets it for a form whose `target` is a frame; page script cannot set it) gets a one-line document instead of the
   result page: the theme's font stack at 20px on a 1.6 line, transparent, no back
-  link, no heading, nothing to tap. The lines: `✓ Recorded: <label>`;
-  `Already answered: <label>` on a repeat; `✗ Not recorded. Try again.` when the
-  handler exited non-zero (the token is released, as before);
-  `May have run. Check first.` when the outcome is unknown or the result write
-  failed (the token is spent, as before, so this one does not say "try again");
-  `No longer open.` for an expired or retired token. The handler's own text is not
+  link, no heading, nothing to tap. The lines, with the label or verdict in bold
+  (800) and the rest at 400: `Recorded: <b>label</b>`;
+  `Already answered: <b>label</b>` on a repeat; `<b>Not recorded.</b> Try again.` when
+  the handler exited non-zero (the token is released, as before);
+  `May have run. Check before tapping again.` when the outcome is unknown or the
+  result write failed (the token is spent, as before, so this one does not say
+  "try again"); `No longer open.` for an expired or retired token; `<b>Not recorded.</b>`
+  for a bad Content-Length or an answer that is not offered. There is no check or
+  cross glyph: the default theme's recommended answer already shows a leading
+  check mark, so a check under the buttons read as that answer being chosen. The
+  line is `white-space: nowrap; overflow: hidden; text-overflow: ellipsis` on a
+  block inside the frame document, so a long label is cut with an ellipsis, never
+  wrapped into a second line the 1.6em frame cannot show. Measured in Chromium with
+  a 16-character label: `Already answered: Northwind Supply` fits 368px (412 wide)
+  and just fits 316px (360 wide) with the test font; a wider system font ellipsizes
+  there. `May have run. Check before tapping again.` is longer than the line at both
+  widths with that font and shows with an ellipsis. The handler's own text is not
   shown in the frame. All text is escaped. Status codes are unchanged.
 - **Headers.** Only that compact reply replaces `frame-ancestors 'none'` with
   `frame-ancestors 'self'` and sends `X-Frame-Options: SAMEORIGIN` instead of
@@ -1783,6 +1794,12 @@ keep the reader on the page is a frame the form can target.
   POST refused before that check (an unknown token, a login that is not allowed, a
   wrong host) also gets the full page, so the reader sees a blank frame there, as
   those are operator errors and not taps.
+- **Cap.** The end-page ask holds twelve channel buttons plus "All good" (D70).
+  `edition build` and `edition render` now print a `WARN` line on stderr when more
+  channels than that would get a button, naming the count and the
+  `end_feedback: false` remedy, and carry on: the pages are still written, with
+  the overflow the warning describes. The request state that picks the compact
+  reply is reset at the start of every request.
 - **Unchanged.** The route, token rules, one-answer-per-token, the at-most-once
   handler, `_same_origin`, the log rows and the query/body rules of D48. A
   browser's form POST into a same-origin frame sends `Sec-Fetch-Site: same-origin`,
@@ -1820,7 +1837,7 @@ keep the reader on the page is a frame the form can target.
   `frame-ancestors` to the answers route, since it would override the service.
   Verified end to end in headless Chromium at 412 x 714 with the pages and the
   answer prefix on one origin: the page URL did not change, the frame showed
-  `✓ Recorded: <label>` on a card screen's two asks and on the end page, and each
+  `Recorded: <label>` on a card screen's two asks and on the end page, and each
   answer was in `answers list --json`.
 
 **Revisit if:** the reader is on a browser without `Sec-Fetch-Dest` (the log shows
