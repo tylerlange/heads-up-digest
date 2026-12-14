@@ -21,6 +21,7 @@ channels:
 # views: false                   # D69: with answers_url set, pages report loads (owner logins only, kept locally); false turns that off
 # allowed_hosts: [tap.example.net]   # the host your proxy serves; others get 421
 # allowed_logins: [reader-login]   # Tailscale-User-Login values; see REFERENCE
+# external_asks: [rate-deck]       # D72: ids `edition answers mint-external` may mint asks under (not channels); needs answers_url
 """
 
 CHANNELS = {

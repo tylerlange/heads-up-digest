@@ -2049,6 +2049,215 @@ class TestBindAndCli(AnswersCase):
         self.assertEqual((rc, json.loads(out)), (0, []))
 
 
+class TestMintExternal(AnswersCase):
+    """D72: `edition answers mint-external`, tokens for asks no card declares."""
+
+    CH = "rate-deck"
+
+    def setUp(self):
+        super().setUp()
+        self.setup_edition(url=BASE, external_asks=[self.CH, "other-deck"])
+        self.asks_file = Path(self.tmp.name) / "asks.json"
+
+    def ext(self, aid="item-1", question="How was the second talk?", answers_=None):
+        return {"ask_id": aid, "question": question,
+                "answers": answers_ if answers_ is not None else
+                [{"id": "up", "label": "Good"}, {"id": "down", "label": "Poor"}]}
+
+    def mint(self, asks, channel=None, day=DAY, raw=None):
+        self.asks_file.write_text(raw if raw is not None else json.dumps(asks))
+        rc, out, err = self.run_cli("answers", "mint-external", "--date", day,
+                                    "--channel", channel or self.CH, "--file", str(self.asks_file))
+        return rc, (json.loads(out) if out.strip() else None), err
+
+    def rows(self):
+        return [dict(r) for r in self.db().execute(
+            "SELECT * FROM answer_tokens ORDER BY created_at, rowid")]
+
+    def test_happy_path_prints_a_token_per_ask(self):
+        rc, out, err = self.mint([self.ext("one"), self.ext("two", "Another?")])
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(list(out), ["one", "two"])
+        for t in out.values():
+            self.assertRegex(t, r"^[0-9a-f]{32}$")
+        self.assertEqual(len(set(out.values())), 2)
+        rows = self.rows()
+        self.assertEqual({(r["date"], r["channel"], r["ask_id"]) for r in rows},
+                         {(DAY, self.CH, "one"), (DAY, self.CH, "two")})
+        self.assertEqual(rows[0]["expires_at"] - rows[0]["created_at"], 36 * 3600)
+
+    def test_identical_ask_reuses_its_token(self):
+        first = self.mint([self.ext()])[1]
+        self.assertEqual(self.mint([self.ext()])[1], first)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_changed_ask_retires_the_old_token(self):
+        first = self.mint([self.ext()])[1]["item-1"]
+        second = self.mint([self.ext(question="A different question?")])[1]["item-1"]
+        self.assertNotEqual(first, second)
+        by = {r["token"]: r for r in self.rows()}
+        self.assertIsNotNone(by[first]["retired_at"])
+        self.assertIsNone(by[second]["retired_at"])
+
+    def test_spent_ask_is_null_and_nothing_new_is_minted(self):
+        tok = self.mint([self.ext()])[1]["item-1"]
+        srv = self.serve(argv=None)
+        self.assertEqual(self.req(srv, "POST", self.url(tok, "up"))[0], 200)
+        rc, out, _ = self.mint([self.ext(), self.ext("fresh", "New one?")])
+        self.assertEqual(rc, 0)
+        self.assertIsNone(out["item-1"])
+        self.assertRegex(out["fresh"], r"^[0-9a-f]{32}$")
+        # a changed text on a spent ask still mints nothing
+        self.assertIsNone(self.mint([self.ext(question="Changed?")])[1]["item-1"])
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_same_ask_id_in_another_channel_or_date_is_independent(self):
+        a = self.mint([self.ext()])[1]["item-1"]
+        b = self.mint([self.ext()], channel="other-deck")[1]["item-1"]
+        c = self.mint([self.ext()], day="2026-01-06")[1]["item-1"]
+        self.assertEqual(len({a, b, c}), 3)
+
+    def test_undeclared_channel_is_refused(self):
+        for ch in ("nope", "a", "_end", "all-good"):
+            with self.subTest(ch):
+                rc, out, err = self.mint([self.ext()], channel=ch)
+                self.assertEqual((rc, out), (2, None))
+                self.assertIn("external_asks", err)
+        self.assertEqual(self.rows(), [])
+
+    def test_no_external_asks_configured_refuses(self):
+        self.setup_edition()
+        rc, _, err = self.mint([self.ext()])
+        self.assertEqual(rc, 2)
+        self.assertIn("external_asks", err)
+
+    def test_answers_url_unset_refuses(self):
+        self.setup_edition(url=None, external_asks=[self.CH])
+        rc, _, err = self.mint([self.ext()])
+        self.assertEqual(rc, 2)
+        self.assertIn("answers_url", err)
+
+    def test_config_load_rejects_bad_external_ids(self):
+        bad = {"collides with a channel": ["a"], "end pseudo-channel": ["_end"],
+               "all-good": ["all-good"], "uppercase": ["Rate"], "empty list": [],
+               "not a list": "rate-deck", "duplicate": ["x", "x"], "too long": ["x" * 65],
+               "trailing newline": ["x\n"], "leading dash": ["-x"], "a number": [3]}
+        for name, v in bad.items():
+            with self.subTest(name):
+                self.setup_edition(external_asks=v)
+                cfg, errors = channels.load()
+                self.assertIsNone(cfg)
+                self.assertIn("external_asks", str(errors[0]))
+        self.assertEqual(self.run_cli("check")[0], 1)
+
+    def test_invalid_ask_fails_the_whole_call(self):
+        bad = {
+            "ask id uppercase": self.ext("Item"),
+            "ask id too long": self.ext("a" * 65),
+            "ask id empty": self.ext(""),
+            "question too long": self.ext(question="x" * 301),
+            "question empty": self.ext(question=" "),
+            "question control char": self.ext(question="a\x07b"),
+            "no answers": self.ext(answers_=[]),
+            "five answers": self.ext(answers_=[{"id": f"a{i}", "label": "x"} for i in range(5)]),
+            "duplicate answer ids": self.ext(answers_=[{"id": "up", "label": "A"},
+                                                       {"id": "up", "label": "B"}]),
+            "answer id bad": self.ext(answers_=[{"id": "Up", "label": "A"}]),
+            "label too long": self.ext(answers_=[{"id": "up", "label": "x" * 17}]),
+            "unknown key": {**self.ext(), "extra": 1},
+            "missing question": {"ask_id": "q", "answers": [{"id": "up", "label": "A"}]},
+            "not an object": "item",
+        }
+        for name, asks in bad.items():
+            with self.subTest(name):
+                rc, out, err = self.mint([self.ext("good-one"), asks])
+                self.assertEqual((rc, out), (2, None))
+                self.assertIn("ERROR", err)
+        rc, _, err = self.mint([self.ext("dup"), self.ext("dup")])
+        self.assertEqual(rc, 2)
+        self.assertIn("twice", err)
+        self.assertEqual(self.rows(), [])
+
+    def test_bad_files_are_refused(self):
+        for name, raw in {"not json": "{", "an object": "{}", "empty list": "[]",
+                          "a string": '"x"'}.items():
+            with self.subTest(name):
+                self.assertEqual(self.mint(None, raw=raw)[0], 2)
+        rc = self.run_cli("answers", "mint-external", "--date", DAY, "--channel",
+                          self.CH, "--file", str(Path(self.tmp.name) / "missing.json"))[0]
+        self.assertEqual(rc, 2)
+        rc = self.mint([self.ext()], day="2026-13-40")[0]
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.rows(), [])
+
+    def test_size_caps(self):
+        ok = [self.ext(f"q{i}") for i in range(answers.EXTERNAL_MAX_ASKS)]
+        rc, out, _ = self.mint(ok)
+        self.assertEqual((rc, len(out)), (0, 128))
+        rc, out, err = self.mint(ok + [self.ext("q-extra")])
+        self.assertEqual((rc, out), (2, None))
+        self.assertIn("limit 128", err)
+        self.assertEqual(len(self.rows()), 128)
+        big = " " * (answers.EXTERNAL_MAX_BYTES + 1)
+        rc, out, err = self.mint(None, raw=json.dumps([self.ext("big")]) + big)
+        self.assertEqual((rc, out), (2, None))
+        self.assertIn("KiB", err)
+        self.assertEqual(len(self.rows()), 128)
+        at_limit = json.dumps([self.ext("edge")])
+        rc, out, _ = self.mint(None, raw=at_limit + " " * (answers.EXTERNAL_MAX_BYTES - len(at_limit)))
+        self.assertEqual(rc, 0)
+
+    def test_failure_mid_transaction_mints_nothing(self):
+        cfg, _ = channels.load()
+        asks = [card.external_ask(self.ext("one")), card.external_ask(self.ext("two"))]
+        real = answers._mint_one
+        n = []
+
+        def boom(*a, **kw):
+            n.append(1)
+            if len(n) == 2:
+                raise sqlite3.OperationalError("disk full")
+            return real(*a, **kw)
+
+        with unittest.mock.patch.object(answers, "_mint_one", boom):
+            with self.assertRaises(sqlite3.OperationalError):
+                answers.mint_external(cfg, DAY, self.CH, asks)
+        self.assertEqual(self.rows(), [])
+
+    def test_end_to_end_tap_records_runs_the_handler_and_lists_the_row(self):
+        tok = self.mint([self.ext("talk-2")])[1]["talk-2"]
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        host = f"{LO}:{srv.server_address[1]}"
+        hdrs = {"Host": host, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty", "Origin": f"http://{host}",
+                "Accept": "application/json", "Content-Length": "0"}
+        status, h, body = self.req(srv, "POST", self.url(tok, "down"), hdrs, body=b"")
+        self.assertEqual(status, 200)
+        self.assertEqual(h["Content-Type"], "application/json; charset=utf-8")
+        self.assertEqual(json.loads(body), {"result": "recorded", "answer": "down", "label": "Poor"})
+        self.assertEqual([c[0] for c in run.calls],
+                         [["/bin/handler", f"edition:{self.CH}", "down", "talk-2"]])
+        rows = json.loads(self.run_cli("answers", "list", "--json")[1])
+        self.assertEqual([(r["date"], r["channel"], r["ask_id"], r["answer"], r["outcome"])
+                          for r in rows], [(DAY, self.CH, "talk-2", "down", "done")])
+        # the status route and a second tap behave as for any token
+        status, _h, body = self.req(srv, "GET", f"{BASE}/s/{tok}", {"Host": host})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["answered"][tok],
+                         {"answer": "down", "label": "Poor", "state": "done"})
+        status, _h, body = self.req(srv, "POST", self.url(tok, "up"), hdrs, body=b"")
+        self.assertEqual((status, json.loads(body)["result"]), (410, "already"))
+        self.assertEqual(len(run.calls), 1)
+        # and a rebuild of the edition leaves the external token alone
+        self.assertEqual(self.build()[0], 0)
+        self.assertIsNone(self.mint([self.ext("talk-2")])[1]["talk-2"])
+
+    def test_handler_item_is_the_ask_id_for_an_external_channel(self):
+        self.assertEqual(answers.handler_item(self.CH, "talk:2"), "talk:2")
+        self.assertEqual(answers.handler_item("_end", "not-worth-it:a"), "not-worth-it")
+
+
 class TestSample(AnswersCase):
     def test_sample_has_an_ask_and_builds(self):
         from curated_digest.edition import sample

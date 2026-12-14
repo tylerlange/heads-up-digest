@@ -303,6 +303,14 @@ configuration, none tested behaviour, and three failures shipped looking correct
   and changes no token. `views: false` removes the beacon and the route.
 - **R73.** Recorded views are read only through `edition views list --json [--days N]`
   (D69), never from the database.
+- **R74.** An operator tool outside the build can get answer tokens for asks that are in no
+  card with `edition answers mint-external` (D72), only under a channel id listed in
+  `external_asks` (none by default; it may not equal a channel id, `_end` or `all-good`).
+  Its asks are validated like a card's (R60) and the call is all or nothing: any invalid ask,
+  an undeclared channel, more than 128 asks or a file over 256 KiB exits 2 and mints nothing.
+  Tokens follow R62 (a spent ask mints nothing and is reported as `null`; an identical live
+  token is reused; a changed ask retires the old one) and the service and handler treat them as
+  any other (R61, R63).
 
 ## 12. Deferred
 

@@ -57,6 +57,10 @@ written by the answer service when the page's beacon image is fetched.
                  only what the beacon sends: no address, no user agent, no
                  token. Read it with `edition views list --json`.
 
+D72: asks that no card declares (an operator tool's own page) are minted by
+`mint_external` under a channel id listed in `external_asks`, with the same rows,
+rules and handler call as a card's ask.
+
 An ask is identified by (edition date, channel, ask id). Once any token for
 that triple is spent, a build mints nothing for it and the page shows it as
 answered; a changed ask before any answer retires the old token (D48).
@@ -262,6 +266,31 @@ def ask_state(conn, date, channel, ask, *, now=None):
     return ("open", tok) if tok else None
 
 
+def _mint_one(conn, cfg, date, channel, ask, at, counts):
+    """Inside the caller's transaction: the token for one ask, counted in
+    `counts`. Anything spent mints nothing (returns None); an identical live
+    token is reused; a changed ask retires the old token and mints a new one."""
+    if _spent(conn, date, channel, ask.id):
+        counts["answered"] += 1
+        return None
+    live = _live_token(conn, date, channel, ask, at)
+    if live:
+        counts["reused"] += 1
+        return live
+    counts["retired"] += conn.execute(
+        "UPDATE answer_tokens SET retired_at=? WHERE date=? AND channel=? "
+        "AND ask_id=? AND retired_at IS NULL AND expires_at > ?",
+        (at, date, channel, ask.id, at)).rowcount
+    token = secrets.token_hex(16)
+    conn.execute(
+        "INSERT INTO answer_tokens(token, date, channel, ask_id, ask_text, "
+        "answers, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+        (token, date, channel, ask.id, ask.text, _answers_json(ask), at,
+         at + cfg.answer_ttl_hours * 3600))
+    counts["minted"] += 1
+    return token
+
+
 def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
     """Mint a token for every ask in the cards just stored for `channel_ids`
     (the channels that validated in this build; a stale card is never in the
@@ -292,22 +321,7 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
         conn.execute("DELETE FROM answer_tokens WHERE created_at < ? AND token NOT IN "
                      "(SELECT token FROM token_state)", (at - TOKEN_KEEP,))
         for channel, ask in wanted:
-            if _spent(conn, date, channel, ask.id):
-                counts["answered"] += 1
-                continue
-            if _live_token(conn, date, channel, ask, at):
-                counts["reused"] += 1
-                continue
-            counts["retired"] += conn.execute(
-                "UPDATE answer_tokens SET retired_at=? WHERE date=? AND channel=? "
-                "AND ask_id=? AND retired_at IS NULL AND expires_at > ?",
-                (at, date, channel, ask.id, at)).rowcount
-            conn.execute(
-                "INSERT INTO answer_tokens(token, date, channel, ask_id, ask_text, "
-                "answers, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
-                (secrets.token_hex(16), date, channel, ask.id, ask.text,
-                 _answers_json(ask), at, at + cfg.answer_ttl_hours * 3600))
-            counts["minted"] += 1
+            _mint_one(conn, cfg, date, channel, ask, at, counts)
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:
@@ -316,6 +330,43 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
     finally:
         conn.close()
     return counts
+
+
+EXTERNAL_MAX_ASKS = 128                    # D72: asks in one mint-external call
+EXTERNAL_MAX_BYTES = 256 * 1024            # D72: size of the asks file
+
+
+def mint_external(cfg, date, channel, asks, *, now=None) -> dict:
+    """D72: tokens for asks that no card declares, under a channel the operator
+    listed in `external_asks`. `asks` are validated `card.Ask`s with distinct ids.
+    Per (date, channel, ask id) exactly as `mint_for_build`, in one transaction.
+    Returns {ask id: token, or None when that ask was already answered}.
+    Raises ValueError (nothing minted) for an undeclared channel, too many asks
+    or a repeated ask id."""
+    if channel not in cfg.external_asks:
+        raise ValueError(f"channel {channel!r} is not listed in external_asks")
+    if not asks:
+        raise ValueError("no asks")
+    if len(asks) > EXTERNAL_MAX_ASKS:
+        raise ValueError(f"{len(asks)} asks, limit {EXTERNAL_MAX_ASKS}")
+    if len({a.id for a in asks}) != len(asks):
+        raise ValueError("an ask id appears twice")
+    at = now if now is not None else _now()
+    counts = {"minted": 0, "reused": 0, "retired": 0, "answered": 0}
+    conn = connect(cfg)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM answer_tokens WHERE created_at < ? AND token NOT IN "
+                     "(SELECT token FROM token_state)", (at - TOKEN_KEEP,))
+        out = {a.id: _mint_one(conn, cfg, date, channel, a, at, counts) for a in asks}
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+    return out
 
 
 def token_lookup(cfg):

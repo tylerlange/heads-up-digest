@@ -169,6 +169,9 @@ class EditionConfig:
     # D69: the view beacon and its route. On by default, and only ever active
     # when answers_url is set; `views: false` removes both.
     views: bool = True
+    # D72: channel-like ids an operator tool outside the build may mint asks under
+    # (`edition answers mint-external`). Empty: the command refuses.
+    external_asks: tuple = ()
 
     @property
     def root(self) -> Path:
@@ -253,6 +256,31 @@ def _views_key(d, path) -> dict:
     return {"views": d["views"]}
 
 
+EXTERNAL_ID_MAX = 64
+RESERVED_CHANNEL_IDS = ("_end", "all-good")   # answers.FEEDBACK_CHANNEL, FEEDBACK_ALL_GOOD
+
+
+def _external_asks_key(d, path, channel_ids) -> dict:
+    """D72: validate `external_asks` of edition.yaml: channel-like ids, none of
+    them a channel of this edition, `_end` or `all-good`."""
+    if "external_asks" not in d:
+        return {}
+    v = d["external_asks"]
+    if (not isinstance(v, list) or not v
+            or not all(isinstance(x, str) and len(x) <= EXTERNAL_ID_MAX
+                       and ID_RE.fullmatch(x) for x in v)):
+        raise EditionConfigError(
+            path, f"external_asks must be a non-empty list of ids ({ID_RE.pattern}, "
+                  f"at most {EXTERNAL_ID_MAX} characters)")
+    if len(set(v)) != len(v):
+        raise EditionConfigError(path, "external_asks lists an id twice")
+    for x in v:
+        if x in channel_ids or x in RESERVED_CHANNEL_IDS:
+            raise EditionConfigError(
+                path, f"external_asks id {x!r} collides with a channel id or a reserved id")
+    return {"external_asks": tuple(v)}
+
+
 FEEDBACK_ANSWER_ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,15}")   # actions.ACTION_ID_RE
 FEEDBACK_ALL_GOOD = "all-good"
 
@@ -326,7 +354,7 @@ def load(edition_dir=None):
         _keys(d, path, {"title", "channels"},
               {"theme", "site_dir", "limits", "answers_url", "back_url",
                "allowed_logins", "answer_ttl_hours", "allowed_hosts", "end",
-               "views"})
+               "views", "external_asks"})
         title = _text(d, "title", path)
         ids = d["channels"]
         if (not isinstance(ids, list) or not ids
@@ -353,6 +381,7 @@ def load(edition_dir=None):
         answers_cfg = _answers_keys(d, path)
         answers_cfg.update(_end_keys(d, path, "answers_url" in answers_cfg))
         answers_cfg.update(_views_key(d, path))
+        answers_cfg.update(_external_asks_key(d, path, ids))
     except EditionConfigError as e:
         return None, [e]
 
