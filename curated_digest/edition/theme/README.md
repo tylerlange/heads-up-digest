@@ -116,17 +116,28 @@ An `ask` block is a question with one to four fixed answers. It renders as
   out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
   a large tap target (the default theme uses 56px, at least 48).
   D71: `edition.js` intercepts the submit and POSTs with `Accept: application/json`.
-  The tapped form is replaced by `<span class="ask-answer ask-answer-chosen">` and the
-  ask's other forms by `<span class="ask-answer ask-answer-off">`, the same markup the
-  server renders for an answered ask, so no extra style is needed. One
-  `<p class="ask-note" aria-live="polite">` is added last in the section (empty, no height
-  until used): `Recorded: <b>Label</b>`, `Already answered: <b>label</b>`,
+  The tapped form is replaced by `<span class="ask-answer ask-answer-chosen">` with the
+  text "check, no-break space, label" (white on black), and the ask's other forms by
+  `<span class="ask-answer ask-answer-off">` (dashed, plain): the same markup the
+  server renders for an answered ask, so no extra style is needed. A check means
+  "chosen" and nothing else, so an open ask draws none: `tone-good` marks the
+  recommended answer, which the renderer says in `<span class="ask-rec">Recommended:
+  <b>Label</b></span>` inside the question line and the theme shows as a heavier border
+  on the open `button` only (`button.ask-answer.tone-good`); the script removes the line
+  once the ask is answered. One `<p class="ask-note" aria-live="polite">` is added last
+  in the section (empty, no height until used): `Recorded: <b>Label</b>` or `Already
+  answered: <b>label</b>` on the tap, `Answered: <b>label</b>` after a restore,
   `<b>Not recorded.</b> Try again.` (buttons stay live), `May have run. Check before
   tapping again.` or `No longer open.` Style `.ask-note` as an ordinary wrapping block
-  (the default theme: 20px, `:empty` margin 0) with `.ask-note b` at 800; no glyph. On
-  load the script GETs `<answers_url>/s/<tokens>` and marks asks that are already
+  (the default theme: 18px, `:empty` margin 0) with `.ask-note b` at 800. On load the
+  script GETs `<answers_url>/s/<tokens>` (16 at a time) and marks asks that are already
   answered the same way. With no script, or on a reply it cannot read, the form posts
   normally to the result page.
+  Layout: the `<ul>` may also carry `ask-rows` (two buttons to a row, an odd last one
+  across both, 16px) or `ask-stack` (one to a row), chosen by the renderer when the
+  labels would not fit side by side at 360 without breaking one across lines. Side by
+  side the labels are `white-space: nowrap`. A theme must keep a label in one line in
+  every mode (never `overflow-wrap: anywhere`).
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
   `answers_url` is set but no live token exists (a stale channel, or an
   edition older than the token lifetime) the question line carries `<span class="ask-status">No longer open</span>`. With `answers_url` unset there is no note. An ask that
@@ -178,23 +189,29 @@ a row. A lead dek that only says "N min read" is not shown.
 ## End-page feedback (D56, D71)
 
 With `end: {feedback: true}` in `edition.yaml` the end page carries one `b-ask b-feedback`
-section: the heading "Not useful today? Tap each one." and one button per channel that
-has a card, in edition order. Each button is its own ask with its own form and token,
-so any number can be flagged; there is no "All good" (a viewed page with no taps means
-nothing was flagged). The list has the class `ask-grid`: a 2-column grid of 56px
-targets. A channel without a card has no button, and neither has one that sets
-`end_feedback: false` (D70). Twelve channel buttons and the heading fit 412 x 714 and
-360 x 740 without scrolling, open and after a tap with its note line. A flagged button
-is `ask-answer-chosen` and the rest stay live (script) or the tap lands on the result
-page with a link back (no script). Answer labels are channel titles cut to 16
-characters. The heading must stay on one line at 360 (the default theme sets it at 20px).
+section: the heading "Not useful today? Tap each one.", a one-line hint
+`<p class="ask-hint">Tap again to undo.</p>` and one button per channel that has a card,
+in edition order. Each button is its own ask with its own form and token, so any number
+can be flagged; there is no "All good" (a viewed page with no taps means nothing was
+flagged). The list has the class `ask-grid`: a 2-column grid of 56px targets. A channel
+without a card has no button, and neither has one that sets `end_feedback: false` (D70).
+The buttons are toggles: a flagged one is `<button class="ask-answer ask-answer-chosen"
+aria-pressed="true">` reading "cross, no-break space, label" (white on black), still a
+form, and a second tap clears it; an unflagged one has `aria-pressed="false"`. The script
+changes the button in place and writes no status line, so nothing on the page moves.
+Without the script a tap is the D68 POST to a result page ("Marked not useful: X" or
+"Unmarked: X") with a link back to the end page. Twelve channel buttons, the heading and
+the hint fit 412 x 714 and 360 x 740 without scrolling. Answer labels are channel
+titles cut to 16 characters. The heading must stay on one line at 360 (the default
+theme sets 20px).
 
 Closed state: with no live token and no answer given, the feedback ask is replaced by
 `<p class="ask-closed">Answers closed for this edition.</p>` (D62), and only Home
-remains. An answered ask keeps the grid. "Answered: <label>" (and "No longer open" on
-a card's own ask) is a `<span class="ask-status">`
-inside the question paragraph, drawn as a block of its own under the question
-(18px bold, D62), never run on after it. The answer that was
+remains. When tokens have expired but some channels were flagged, the grid stays with
+the flagged ones as spans (no form, no hint, "cross, label") and the rest dashed, and
+there is no status line. On a card's own ask, "Answered: <label>" (and "No longer
+open") is a `<span class="ask-status">` inside the question paragraph, drawn as a
+block of its own under the question (18px bold, D62), never run on after it. The answer that was
 given is `<span class="ask-answer ask-answer-chosen">`: filled black with white text.
 Other closed answers are `ask-answer-off` (dashed, regular weight). In the
 feedback grid each label is one line (`nowrap`, cut with an ellipsis rather than

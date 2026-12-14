@@ -1189,7 +1189,7 @@ custom theme that ignores them still renders. `$built` now carries the day name.
 **Revisit if:** the device photos show the 16px warn line is hard to read, the review
 loop needs per-channel answers on one day, or a channel title cannot fit 16 characters.
 *2026-12-13*
-**Amended 2026-12-13 (D71):** the end-page ask is no longer one answer per edition with an "All good" button. Each channel is its own button and its own ask, any number can be flagged, and there is no "All good".
+**Amended 2026-12-13 (D71):** the end-page ask is no longer one answer per edition with an "All good" button. Each channel is its own button and its own ask, any number can be flagged, a second tap clears a flag, and there is no "All good".
 
 ### D57. Inbox notes declare a tier; `show: act` withholds the fyi ones
 D51 shows every inbox item (D46) and every verbatim item (D39) whatever its
@@ -1781,87 +1781,134 @@ enhance them.
   card or model text is never put in script (all of it is escaped markup, as before);
   with the policy an injected inline script would not run either. A test checks every
   page for the tag, the policy, and the absence of inline script and handlers.
-- **What it does.** On `submit` of a `.ask-form` it calls `preventDefault` and
-  `fetch`es the form's action with `POST`, `credentials: "same-origin"` and
-  `Accept: application/json`. The reply is applied to that ask: the tapped button
-  becomes the server's answered markup (`ask-answer-chosen`), the ask's other buttons
-  the closed markup (`ask-answer-off`; they are spans, so they are disabled), and one
-  line appears under the ask in an `aria-live="polite"` element
-  (`<p class="ask-note">`, created empty before the first tap so a screen reader sees
-  it change). The line is built with `textContent` and one `<b>`, never `innerHTML`:
-  `Recorded: <b>Label</b>`, `Already answered: <b>label</b>` (the answered label is the
-  first answer, not the tapped one), `<b>Not recorded.</b> Try again.` (the buttons stay
-  live), `May have run. Check before tapping again.` and `No longer open.` (the last two
-  close the ask with none chosen). "Recorded:" is weight 400 and the label 800. There is
-  no check or cross glyph: the default theme's recommended answer already shows a check
-  mark. The line is an ordinary block, so a long label wraps and never clips.
-  A second tap on the same token while a request is in flight is ignored.
+- **What it does, for a card's ask.** On `submit` of a `.ask-form` it calls
+  `preventDefault` and `fetch`es the form's action with `POST`,
+  `credentials: "same-origin"` and `Accept: application/json`. The reply is applied to
+  that ask: the tapped button becomes the answered markup (`ask-answer-chosen`, text
+  "check, no-break space, label", white on black), every other button the closed markup
+  (`ask-answer-off`, dashed, plain, no check; they are spans, so they are disabled), the
+  recommendation line goes, and one line appears under the ask in an
+  `aria-live="polite"` element (`<p class="ask-note">`, created empty before the first tap
+  so a screen reader sees it change). It is built with `textContent` and one `<b>`, never
+  `innerHTML`. On the tap itself: `Recorded: <b>Label</b>` or `Already answered: <b>label</b>`
+  (the first answer, not the tapped one); after a reload the restore (below) writes
+  `Answered: <b>label</b>`. Also `<b>Not recorded.</b> Try again.` (the buttons stay live),
+  `May have run. Check before tapping again.` and `No longer open.` (the last two close the
+  ask with none chosen). "Recorded:" is weight 400 and the label 800. The line is an ordinary
+  block, so a long label wraps and never clips. A second tap on the same token while a
+  request is in flight is ignored.
+- **A check means "chosen", nothing else (revised 2026-12-13).** The default theme used to
+  draw a check on the recommended answer (`tone: good`) before any tap, which read as
+  already answered. Now an open ask has no check anywhere. The recommendation is a line
+  under the question, `Recommended: <b>Label</b>` (`<span class="ask-rec">`), and the
+  recommended button keeps a heavier solid border while the ask is open (warn and bad keep
+  theirs; those rules apply to open buttons only). After an answer, by tap, by the restore
+  or on a page rebuilt after the answer, the chosen answer reads "check, no-break space,
+  label" and every other answer is closed and plain; the recommendation line is gone.
+  The no-break space is in the text, so a label is not split from its glyph.
+- **Layout: whole buttons wrap, never a label (revised 2026-12-13).** A label such as
+  "Ask again" must not split across lines. The renderer estimates, conservatively and from
+  the character count (a bold character is taken as 9px at 16px type, 10px at 18px), whether
+  every label fits its equal-width column at 360 (316px usable) together with a check and a
+  space. If so, the answers sit in one row and do not wrap. If not, and the longest label is
+  12 characters or fewer, they sit two to a row (`ask-rows`, odd last one across both, 16px).
+  Longer labels sit one to a row (`ask-stack`): two to a row would need 15px type to hold a
+  16-character label with its check in Liberation Sans and would still overflow in a wider
+  font, so a label that needs the width gets all of it. The long-label case in the e2e
+  ("Approve quote A", "Hold both quotes", "Northwind Supply") stacks; "Quote A", "Quote B",
+  "Neither", "Ask again" are two by two.
 - **Fallback.** With no `fetch`, a network error, or a reply that is not the service's
-  JSON (a refusal page, a proxy error), the script calls `form.submit()`: today's D68
+  JSON (a refusal page, a proxy error), a card's ask calls `form.submit()`: today's D68
   navigation, so nothing is lost silently. With scripting off the form works exactly
-  as in D68 and lands on the result page. A no-script run is in the e2e (below).
+  as in D68 and lands on the result page. A no-script run is in the e2e.
 - **Service.** A POST that passes `_same_origin` and has `Accept: application/json`
   gets `{"result", "answer", "label"}` (`Content-Type: application/json; charset=utf-8`,
   the usual security headers including `X-Frame-Options: DENY` and
   `frame-ancestors 'none'`). `result` is `recorded` (200), `already` (410; `answer` and
   `label` are the first answer), `failed` (500, the handler exited non-zero, the token
-  is released), `may_have_run` (500, or 410 for a token left `started`) or `closed`
-  (410, expired or retired). Status codes, the handler rules, token rules,
-  `_same_origin`, the log rows and the HTML pages are unchanged; a refusal before or at
-  the origin check, an answer that is not offered and a bad Content-Length stay HTML
-  (the script then falls back). A `fetch` POST from the page sends
-  `Sec-Fetch-Site: same-origin`, `Sec-Fetch-Mode: cors`, `Sec-Fetch-Dest: empty` and an
+  is released), `may_have_run` (500, or 410 for a token left `started`), `closed`
+  (410, expired or retired) and, for an end-page ask only, `cleared` (200). Status codes,
+  the handler rules, token rules, `_same_origin`, the log rows and the HTML pages are
+  unchanged; a refusal before or at the origin check, an answer that is not offered and a
+  bad Content-Length stay HTML (the script then falls back). A `fetch` POST from the page
+  sends `Sec-Fetch-Site: same-origin`, `Sec-Fetch-Mode: cors`, `Sec-Fetch-Dest: empty` and an
   `Origin` (the host, the forwarded host, or `null`); `_same_origin` looks at
   `Sec-Fetch-Site` and `Origin` only, and a test sends that set. The per-request
-  state that picks the JSON reply is reset at the start of each request. Nothing is
-  framed: the iframe approach is gone.
+  state that picks the JSON reply and the end-page back link is reset at the start of
+  each request. Nothing is framed: the iframe approach is gone. The no-script result
+  page body now has 22px side padding, like the edition pages (it had 14px).
 - **Coming back to a page.** Nothing re-renders the site on a tap; the static pages
   change only at the next `edition build` or `edition render`. So the script asks, on
-  load, which of the page's tokens are already answered, with one GET:
-  `<prefix>/s/<token>[/<token>...]` (up to 16 tokens, no query). It is read-only, writes
-  and logs nothing, applies the same host and login checks as an answer (421, 403) and
-  answers only about the tokens named: for each spent one the answer id, its label and
-  whether it is `started` (may have run) or done; unknown and open tokens are left out.
-  A holder of a token could learn the same by tapping it. The script marks those asks
-  as the server would render them and, for a card ask on its own, writes `Answered:
-  <b>label</b>`. A failed request leaves the page as built.
-- **End page: one button per channel, no "All good".** The end-page feedback (D56, D70)
-  is now multi-select. "Not useful today? Tap each one." is the one heading; each
-  channel is a 2-column button and its own ask with its own token. Tapping records that
-  channel as not worth it; with the script the button turns answered in place and the
-  rest stay live, without it each tap is the D68 POST and lands on the result page,
-  which links back. A viewed end page (D69 beacon) with no taps means nothing was
-  flagged; there is no "All good" answer. A repeat tap on a flagged channel says
-  "Already answered" and changes nothing; there is no undo in this version.
+  load, which of the page's tokens are already answered, with GETs of
+  `<prefix>/s/<token>[/<token>...]`: up to 16 tokens each, no query, and the script sends
+  the tokens in batches of 16 so every ask on a page restores (a page with 20 asks or 20
+  channels is tested, in headless Chrome against the real service). The route is read-only,
+  writes and logs nothing, applies the same host and login checks as an answer (421, 403)
+  and answers only about the tokens named: for each spent one the answer id, its label and
+  whether it is `started` (may have run) or done; unknown and open tokens are left out. A
+  holder of a token could learn the same by tapping it. The script marks those asks as the
+  server would render them and, for a card ask on its own, writes `Answered: <b>label</b>`.
+  A token the reader has already tapped on this page is not overwritten by a late reply. A
+  failed request leaves the page as built.
+- **End page: one toggle button per channel, no "All good".** The end-page feedback (D56,
+  D70) is multi-select. "Not useful today? Tap each one." is the one heading, with
+  "Tap again to undo." under it; each channel is a 2-column button and its own ask with its
+  own token. Tapping flags that channel as not worth it, and a button that is flagged reads
+  "cross, no-break space, label" white on black. With the script the button changes in place
+  and the rest stay live; the page shows no status line, so nothing below the grid moves
+  when you tap (checked: the Home link's top is the same before and after taps and undo).
+  Without the script each tap is the D68 POST to the result page. A viewed end page (D69
+  beacon) with no flags means nothing was flagged; there is no "All good" answer. A flagged
+  button is still a form with `aria-pressed="true"` (an unflagged one `"false"`); the
+  label is cut to 16 characters and, in the 2-column grid, by the existing ellipsis rule if
+  the glyph pushes it past the button.
   - **Store key.** `(edition date, "_end", ask id "not-worth-it:<channel id>")`, one
-    token each, one answer each: the answer id is the channel id and the label the
-    channel title cut to 16 characters. `ask id` grammar `[a-z0-9][a-z0-9._:-]{0,63}`
-    admits the colon; the longest is 29 characters. The question stored with each
-    token is "Not useful today?".
-  - **Handler call, unchanged.** `<handler> edition:_end <channel id> not-worth-it`:
-    the answer id is still the second argument, and for `_end` the third is the ask id
-    up to the colon (`answers.handler_item`). Checked against the pre-change code, which
-    passed `edition:_end`, the channel id and the ask id `not-worth-it`.
-  - **`answers list --json` rows.** `{"date", "channel": "_end", "ask_id":
-    "not-worth-it:<channel id>", "answer": "<channel id>", "outcome", "at"}`, one per
-    flagged channel. Consumers: for `channel == "_end"` and `ask_id` starting with
-    `not-worth-it`, the channel is `answer`; skip `answer == "all-good"`. Rows from
-    before D71 (`ask_id: "not-worth-it"`, `answer` a channel id or `all-good`, one per
-    edition) are unchanged and still listed, and the two shapes read the same way.
+    token each: the answer id is the channel id and the label the channel title cut to 16
+    characters. The ask id grammar `[a-z0-9][a-z0-9._:-]{0,63}` admits the colon; the longest
+    is 29 characters. The question stored with each token is "Not useful today?".
+  - **Toggle semantics.** These asks are the one exception to "a token takes one answer,
+    ever" (R62). A POST on a flagged channel (a settled `done` or `recorded` token) clears
+    it: the token's `token_state` row is deleted in one transaction with a `cleared` row
+    appended to the append-only log, the service answers `cleared` (200), the token is open
+    again, and **no handler runs** (the handler contract has no "unflag"; a handler that acts
+    on a flag must read the effective state, below). A later tap flags it again and runs the
+    handler again, once. A flag whose handler may have run (`started`) cannot be cleared,
+    and neither can one whose token has expired or retired (410, closed). Every other ask
+    stays one-use. The no-script result page says `Marked not useful: <label>` or
+    `Unmarked: <label>` with a button "Back to end of edition" to `end.html` beside wherever
+    `back_url` points; a GET of a flagged token shows a confirm page that offers to unmark,
+    and changes nothing. A page built after a flag shows the flagged button as a form (a
+    toggle), or without a form once its token has expired.
+  - **Handler call, unchanged when marked.** `<handler> edition:_end <channel id> not-worth-it`:
+    the answer id is still the second argument, and for `_end` the third is the ask id up to
+    the colon (`answers.handler_item`).
+  - **`answers list --json`: the effective state.** Rows are
+    `{"date", "channel": "_end", "ask_id": "not-worth-it:<channel id>", "answer": "<channel id>",
+    "outcome": "recorded"|"done", "at"}`, one per channel flagged now. A flag that was
+    cleared is left out; a later re-tap lists as a new row after it. `--include-cleared`
+    (`answers.listing(include_cleared=True)`) returns the log as written, the flags and
+    the `cleared` rows between them. Consumers: for `channel == "_end"`
+    and `ask_id` starting with `not-worth-it`, the channel is `answer`; skip `answer ==
+    "all-good"`. Rows from before D71 (`ask_id: "not-worth-it"`, `answer` a channel id or
+    `all-good`, one per edition) are unchanged and still listed, and the two shapes read the
+    same way. A consumer that read the list earlier and acted on a flag has not been told
+    of the clear; it must read the list again, or the history with `--include-cleared`.
     `all-good` stays barred as a channel id.
-  - **Fit.** Chromium, 412 x 714 and 360 x 740: twelve channel buttons plus the
-    heading, one ask line shown after three taps, put the Home link's bottom at 606px
-    at both sizes (the limit is 690) and the document at no more than the viewport; the
-    heading is one line (25px) at 360. Before the change the 12-button page was at
-    678px with "All good". The row's removal frees 68px. Measured limits with no tap line:
-    14 buttons 639px, 15 and 16 buttons 703px (over). So 14 would fit; the build's
-    warning stays at the D70 count of 12 (`build` and `render` print a `WARN` line on
-    stderr naming the count and `end_feedback: false`, and carry on).
-- **Not built.** Undo of a flag, any visual change to a button other than the answered
-  and closed markup, and a way to re-render the site on answer.
+  - **Fit.** Headless Chromium, 412 x 714 and 360 x 740, twelve realistic channel names
+    (Weather, Markets, Long reads, Desk, Vendors, Local news, Sport, Science, Recipes,
+    Night, Pick, Calendar), the heading and the hint: the Home link's bottom is at 598px at
+    both sizes (the limit is 690), before taps, after three taps and after an undo, and the
+    document is no taller than the viewport. The heading is one line (25px). Measured limits
+    in the earlier, line-less layout: 14 buttons fit and 15 or more overflow; the build's
+    warning stays at the D70 count of 12 (`build` and `render` print a `WARN` line on stderr
+    naming the count and `end_feedback: false`, and carry on).
+- **Not built.** An undo for a card's ask, any visual change to a button other than the
+  answered, closed and marked markup, a way to re-render the site on answer, and a handler
+  call on a clear.
 
-**Revisit if:** a flag needs undoing (an unflag route and a second state per token),
-the warning count should follow the measured 14, a browser blocks the meta policy
-(the page then simply works without the script), or the owner wants the page to re-render
-on answer.
+**Revisit if:** a handler needs to be told about a clear (add an argv shape), the warning
+count should follow the measured 14, a browser blocks the meta policy (the page then simply
+works without the script), the layout estimate is wrong on the real device font (measure
+and tune `ROWS_MAX_LABEL` and the per-character widths), or the owner wants the page to
+re-render on answer.
 *2026-12-13*

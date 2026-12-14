@@ -243,7 +243,8 @@ configuration, none tested behaviour, and three failures shipped looking correct
   one-button POST form to the same URL, so one tap records; the GET confirm page remains
   for any other arrival. D71: `edition.js` sends that POST with `fetch` and
   `Accept: application/json`, and a POST that passed the same-origin check gets a JSON
-  result (`recorded`, `already`, `failed`, `may_have_run`, `closed`) instead of the
+  result (`recorded`, `already`, `failed`, `may_have_run`, `closed`, and `cleared` for an
+  end-page toggle) instead of the
   result page, so the reader stays on the page; with no script, or on any reply it does not
   understand, the form posts the ordinary way. Nothing is framed.
 - **R62.** A token takes one answer, ever, and its handler runs at most once: the token
@@ -251,6 +252,10 @@ configuration, none tested behaviour, and three failures shipped looking correct
   releases it; a timeout, crash or failed result write leaves it spent and the page
   says it may have run. An answered ask (date, channel, ask id) is never reopened by a
   rebuild; a changed unanswered ask retires its old token.
+  D71 exception: the end page's per-channel asks (`_end`, `not-worth-it:<channel id>`) are
+  toggles. A tap on a settled flag clears it (no handler runs; the token is open again;
+  a `cleared` row is logged), and a later tap flags it again and runs the handler again,
+  once. `answers list` reports the effective state.
 - **R63.** The handler is the operator's action handler run as in R53 (argv, no
   shell, scrubbed environment R32, timeout), given `edition:<channel>`, the answer id
   and the ask id. No model is in the path. With no handler the answer is recorded only.
