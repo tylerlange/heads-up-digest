@@ -12,7 +12,9 @@ and theme.css. See theme/README.md for the contract.
 D48: an `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
 when a live token exists, and as plain text otherwise. D68: a live answer is a
 one-button POST form, so one tap records (a link would need a second page load
-on the confirm page). The renderer never mints; it is handed a lookup function.
+on the confirm page). D71: each ask with live forms also holds one empty named
+frame that its forms target, so the service's reply shows without leaving the page.
+The renderer never mints; it is handed a lookup function.
 
 D69: with answers enabled, every page ends with a decorative 1x1 image that
 reports the page load to `<answers_base>/v/<edition date>/<page slug>`.
@@ -493,19 +495,25 @@ def _ask(b, base, state, grid=False) -> str:
     the configured answers url or None (answers disabled). Only a validated
     token (32 hex) and a validated answer id are ever put in a form action, and
     both are escaped. D68: an open answer is a form with one submit button
-    (a native button, so it is focusable and announced as one)."""
+    (a native button, so it is focusable and announced as one). D71: an ask with
+    open answers also holds one empty named frame, and each of its forms targets
+    it, so the service's one-line reply shows in place and the page stays."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
     if grid and base and not live and answered is None:
         # D62: a closed end-page ask is one line, not a question with dead buttons.
         return '<p class="ask-closed">Answers closed for this edition.</p>'
+    # D71: named from the validated token (32 hex, one per ask), never from card
+    # text; twelve hex digits are unique within a page.
+    frame = f"ans-{token[:12]}" if live else None
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
         if live:
             action = _e(f"{base}/{token}/{a.id}")
-            items.append(f'<li><form method="post" action="{action}" class="ask-form">'
+            items.append(f'<li><form method="post" action="{action}" class="ask-form" '
+                         f'target="{frame}">'
                          f'<button class="{cls}" type="submit">{_e(a.label)}</button>'
                          '</form></li>')
         elif answered is not None and a.label == answered:
@@ -519,9 +527,11 @@ def _ask(b, base, state, grid=False) -> str:
         status = (f' <span class="ask-status">Answered: {_e(state[1])}</span>'
                   if state and state[0] == "answered"
                   else ' <span class="ask-status">No longer open</span>')
+    result = (f'<iframe name="{frame}" class="ask-result" title="Answer status"></iframe>'
+              if live else "")
     return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}{status}</p>'
             f'<ul class="ask-answers ask-n-{len(items)}{" ask-grid" if grid else ""}">'
-            f'{"".join(items)}</ul></section>')
+            f'{"".join(items)}</ul>{result}</section>')
 
 
 SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)

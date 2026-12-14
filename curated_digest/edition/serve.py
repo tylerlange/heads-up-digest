@@ -31,6 +31,13 @@ for links that arrive any other way. The same-origin rule is unchanged (see
 `_same_origin`): a form POST from the edition's own page carries
 `Sec-Fetch-Site: same-origin`, and an Origin that is the host or "null".
 
+D71: the page's form targets an empty frame under the ask, and the browser marks
+that POST `Sec-Fetch-Dest: iframe`. Such a POST, once it has passed the
+same-origin check, gets a one-line document (no back link, no navigation) and
+only that document may be framed by its own origin (`frame-ancestors 'self'`,
+`X-Frame-Options: SAMEORIGIN`). Every other response, including every GET and
+every POST without the header, keeps DENY.
+
 D69: one more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
 target of the page's view beacon (an image). A GET by an allowed login appends
 one row to `views` (deduped, capped; see answers.record_view) and answers 204.
@@ -66,6 +73,7 @@ DRAIN_SECONDS = 2.0
 REQUEST_DEADLINE = 15.0            # wall clock to receive a request, headers included
 MAX_CONNECTIONS = 16               # beyond this, 503
 MAYBE_RAN = "This may have run. Check before trying again."
+SHORT_MAYBE_RAN = "May have run. Check first."     # D71: the same, in one line
 PREFIX_RE = re.compile(r"(/[A-Za-z0-9._~-]+)*")
 TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -85,6 +93,14 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
 }
 
+# D71: what the compact reply to a framed POST changes, and nothing else.
+FRAMED_HEADERS = {
+    "Content-Security-Policy":
+        SECURITY_HEADERS["Content-Security-Policy"].replace(
+            "frame-ancestors 'none'", "frame-ancestors 'self'"),
+    "X-Frame-Options": "SAMEORIGIN",
+}
+
 # Black on white, big targets: the default theme's look, self-contained.
 CSS = """\
 *{box-sizing:border-box}
@@ -98,6 +114,13 @@ p{margin:0 0 12px}
 button,.link{display:flex;align-items:center;justify-content:center;width:100%;min-height:72px;padding:0 14px;border:2px solid #000;background:#fff;color:#000;font:bold 24px system-ui,Arial,sans-serif;text-decoration:none;text-align:center;cursor:pointer}
 .link{min-height:56px;font-size:20px;margin-top:12px}
 form{margin:0}
+"""
+
+# D71: the one-line reply shown inside the ask's frame: the default theme's font
+# at its base size and a 1.6 line, so it fills the frame (1.6em of 20px) exactly.
+COMPACT_CSS = """\
+html,body{margin:0;padding:0;background:transparent;overflow:hidden}
+body{font:20px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#000;white-space:nowrap;text-overflow:ellipsis}
 """
 
 _UNSET = object()
@@ -204,6 +227,7 @@ class Handler(BaseHTTPRequestHandler):
     # Set before any request line is parsed, so an error page for an overlong
     # line can be written (send_response and log_request read these).
     command, requestline, request_version = None, "", "HTTP/1.0"
+    _framed = False      # D71: set per request, only after the same-origin check
 
     # -- plumbing ---------------------------------------------------------
 
@@ -269,15 +293,17 @@ class Handler(BaseHTTPRequestHandler):
         self.log_error("code %d", code)
         self._page(code, text, f'<p class="status">{_e(text)}</p>')
 
-    def _page(self, status, title, body, *, extra=None):
+    def _page(self, status, title, body, *, extra=None, compact=False):
+        css, wrap = (COMPACT_CSS, "{}") if compact else (CSS, "<main>{}</main>")
         doc = ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-               f"<title>{_e(title)}</title><style>{CSS}</style></head>"
-               f"<body><main>{body}</main></body></html>\n").encode("utf-8")
+               f"<title>{_e(title)}</title><style>{css}</style></head>"
+               f"<body>{wrap.format(body)}</body></html>\n").encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(doc)))
-        for k, v in {**SECURITY_HEADERS, **(extra or {})}.items():
+        for k, v in {**SECURITY_HEADERS, **(FRAMED_HEADERS if compact else {}),
+                     **(extra or {})}.items():
             self.send_header(k, v)
         if status == 405:
             self.send_header("Allow", "GET, HEAD, POST")
@@ -286,7 +312,11 @@ class Handler(BaseHTTPRequestHandler):
         if getattr(self, "command", None) != "HEAD":
             self.wfile.write(doc)
 
-    def _message(self, status, title, *lines):
+    def _message(self, status, title, *lines, short=None):
+        """A full result page, or (D71) when this request is a framed POST that
+        passed the same-origin check and the caller gave `short`, one line."""
+        if short is not None and self._framed:
+            return self._page(status, title, _e(short), compact=True)
         body = (f"<h1>{_e(title)}</h1>" + "".join(f"<p>{_e(ln)}</p>" for ln in lines)
                 + self._back_link())
         self._page(status, title, body)
@@ -370,10 +400,15 @@ class Handler(BaseHTTPRequestHandler):
                     log("refused", "cross-origin request: site=%.20r origin=%.80r" % (
                         self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")))
                     return self._message(403, "Not allowed", "Cross-site request refused.")
+                # D71: the browser says the POST is for a frame (the page's form
+                # targets the ask's empty frame). Trusted only for this request's
+                # reply, and only to pick a one-line document that may be framed.
+                self._framed = self.headers.get("Sec-Fetch-Dest") == "iframe"
                 cl = self.headers.get("Content-Length")
                 if cl is not None and not (cl.isascii() and cl.isdigit()):
                     log("invalid", "bad Content-Length")
-                    return self._message(400, "Bad request", "Malformed request.")
+                    return self._message(400, "Bad request", "Malformed request.",
+                                         short="Not recorded.")
             offered = {a["id"]: a for a in _loads_answers(row)}
             spent = answers.state(conn, token)
             if spent:
@@ -381,10 +416,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._already(row, offered, spent)
             if row["retired_at"] is not None or now > row["expires_at"]:
                 log("expired", "retired" if row["retired_at"] is not None else "expired")
-                return self._message(410, "Expired", "This question is no longer open.")
+                return self._message(410, "Expired", "This question is no longer open.",
+                                     short="No longer open.")
             if ans not in offered:
                 log("refused", "answer not offered")
-                return self._message(404, "Not found", "That answer is not offered.")
+                return self._message(404, "Not found", "That answer is not offered.",
+                                     short="Not recorded.")
             label = offered[ans]["label"]
             if method != "POST":
                 return self._confirm(row, label)
@@ -433,9 +470,10 @@ class Handler(BaseHTTPRequestHandler):
         first = offered.get(spent["answer_id"], {}).get("label", spent["answer_id"])
         if spent["state"] == "started":
             return self._message(410, "May have run", row["ask_text"],
-                                 f"You chose: {first}", MAYBE_RAN)
+                                 f"You chose: {first}", MAYBE_RAN, short=SHORT_MAYBE_RAN)
         self._message(410, "Already answered", row["ask_text"],
-                      f"already answered: {first}", f"at {_stamp(spent['at'])}")
+                      f"already answered: {first}", f"at {_stamp(spent['at'])}",
+                      short=f"Already answered: {first}")
 
     def _record(self, conn, row, token, ans, label, offered, login, log, now):
         """Reserve, run, settle. The reservation is the lock: whoever inserts the
@@ -468,17 +506,20 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error as e:
             self.log_message("could not write the result: %s", e)
             return self._message(500, "May have run", row["ask_text"],
-                                 f"You chose: {label}", MAYBE_RAN)
+                                 f"You chose: {label}", MAYBE_RAN, short=SHORT_MAYBE_RAN)
         if outcome == "failed":
             return self._message(500, "Failed", row["ask_text"], f"You chose: {label}",
-                                 text, "It did not happen. You can try again.")
+                                 text, "It did not happen. You can try again.",
+                                 short="\u2717 Not recorded. Try again.")
         if outcome == "uncertain":
             return self._message(500, "May have run", row["ask_text"],
-                                 f"You chose: {label}", text, MAYBE_RAN)
+                                 f"You chose: {label}", text, MAYBE_RAN,
+                                 short=SHORT_MAYBE_RAN)
         lines = [row["ask_text"], f"You chose: {label}"]
         if outcome == "done":
             lines.append(text)
-        self._message(200, "Recorded" if outcome == "recorded" else "Done", *lines)
+        self._message(200, "Recorded" if outcome == "recorded" else "Done", *lines,
+                      short=f"\u2713 Recorded: {label}")
 
 
 def _loads_answers(row) -> list:

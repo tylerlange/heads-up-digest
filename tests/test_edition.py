@@ -2052,6 +2052,101 @@ class TestPhoneFit(EditionCase):
                 self.assertLessEqual(self.bottom(d, "mk-1.html", size), size[1] - 24)
 
 
+_ASK_PROBE_JS = """<script>
+(function(){
+var d=document, nav=d.querySelector(".nav"), kids=d.querySelectorAll(".blocks > *"),
+    last=kids.length?kids[kids.length-1].getBoundingClientRect().bottom:0,
+    fr=d.querySelectorAll(".ask-result"), f=fr.length?fr[0].getBoundingClientRect():null,
+    mn=d.querySelector("main"), mb=mn&&mn.lastElementChild?mn.lastElementChild.getBoundingClientRect().bottom:0;
+parent.postMessage(JSON.stringify({
+  sh:d.documentElement.scrollHeight, navTop:nav?nav.getBoundingClientRect().top:null,
+  navBottom:nav?nav.getBoundingClientRect().bottom:null, last:last, mainBottom:mb, frames:fr.length,
+  frameH:f&&f.height, frameW:f&&f.width, shown:fr.length?getComputedStyle(fr[0]).display:null}), "*");
+})();
+</script>"""
+
+
+class TestAskFit(EditionCase):
+    """D71: the empty frame under an open ask adds one text line. A two-ask card
+    screen and the end page at its largest answerable size still fit 412 x 714
+    without scrolling. Skipped when no Chrome is installed."""
+    SIZE = (412, 714)
+
+    def probe(self, files, page):
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        d = Path(self.tmp.name) / f"askfit-{page}"
+        d.mkdir(exist_ok=True)
+        for n, text in files.items():
+            (d / n).write_text(text)
+        (d / "probe.html").write_text(files[page].replace("</body>", _ASK_PROBE_JS + "</body>"))
+        # Headless Chrome will not open a window under 500px, so the page is
+        # measured inside a frame of the exact phone size (as TestFrontFit does).
+        (d / "harness.html").write_text(
+            f'<html><body style="margin:0"><iframe src="probe.html" width="{self.SIZE[0]}" '
+            f'height="{self.SIZE[1]}" style="border:0"></iframe><script>addEventListener('
+            '"message",function(e){document.body.setAttribute("data-m",e.data)})</script>'
+            '</body></html>')
+        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+                              "--window-size=600,900", "--virtual-time-budget=3000",
+                              (d / "harness.html").as_uri()], capture_output=True, text=True,
+                             timeout=90).stdout
+        m = re.search(r'data-m="([^"]*)"', out)
+        self.assertIsNotNone(m, "the page did not report its measurements")
+        return json.loads(html.unescape(m.group(1)))
+
+    def two_ask_screen(self):
+        text = ("The vendor sent two quotes for the same work and the second is lower "
+                "but leaves out the install. Decide which to keep and whether to chase it.")
+        card_ = good("fit", screens=1)
+        card_["screens"] = [{"title": "Decide", "blocks": [
+            {"type": "text", "text": text},
+            {"type": "ask", "id": "quote", "text": "Which quote do we keep?", "answers": [
+                {"id": "a", "label": "Quote A", "tone": "good"}, {"id": "b", "label": "Quote B"},
+                {"id": "c", "label": "Neither"}, {"id": "d", "label": "Ask again"}]},
+            {"type": "ask", "id": "chase", "text": "Chase the vendor today?", "answers": [
+                {"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}]}]
+        self.edition(["fit"])
+        self.file_channel("fit", card_, title="Decide")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        tokens = {}
+        return site.render(
+            build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME, answers_base="/m/a",
+            token_for=lambda day, cid, a: ("open", tokens.setdefault(a.id, f"{len(tokens):032x}")))
+
+    def test_two_ask_screen_fits_with_both_frames(self):
+        files = self.two_ask_screen()
+        self.assertEqual(files["fit-1.html"].count('class="ask-result"'), 2)
+        r = self.probe(files, "fit-1.html")
+        self.assertEqual(r["frames"], 2)
+        self.assertEqual(r["shown"], "block")
+        self.assertEqual(r["frameH"], 32)                       # 1.6em of the 20px base
+        self.assertGreater(r["frameW"], 300)
+        self.assertLessEqual(r["sh"], self.SIZE[1], "the page scrolls")
+        self.assertLessEqual(r["last"], r["navTop"], "the last frame runs into the footer")
+        self.assertLessEqual(r["navBottom"], self.SIZE[1] - 24)
+
+    def test_end_page_with_twelve_open_channel_buttons_fits_with_its_frame(self):
+        ids = [f"c{i}" for i in range(12)]
+        self.edition(ids, answers_url="/m/a", end={"feedback": True})
+        for i, cid in enumerate(ids):
+            self.file_channel(cid, good(cid), title=f"Channel {i}")
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME,
+                            answers_base="/m/a", end_feedback=True,
+                            token_for=lambda day, cid, a: ("open", "b" * 32))
+        self.assertEqual(files["end.html"].count('class="ask-result"'), 1)
+        r = self.probe(files, "end.html")
+        self.assertEqual(r["frames"], 1)
+        self.assertEqual(r["frameH"], 32)
+        self.assertLessEqual(r["sh"], self.SIZE[1], "the end page scrolls")
+        self.assertLessEqual(r["mainBottom"], self.SIZE[1] - 24)    # the Home link, 24px clear
+
+
 class TestFrontPage(EditionCase):
     """D64: the home page is a lead block plus an index of the other channels."""
 

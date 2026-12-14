@@ -107,6 +107,12 @@ An `ask` block is a question with one to four fixed answers. It renders as
   `.ask-form` `margin: 0; height: 100%`. Lay the answers
   out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
   a large tap target (the default theme uses 56px, at least 48).
+  D71: the `<ul>` is followed by `<iframe name="ans-<12 hex>" class="ask-result"
+  title="Answer status"></iframe>`, and each form has `target="<that name>"`; the
+  service's one-line reply to a tap shows there and the reader stays on the page.
+  Style `.ask-result` as `display: block; width: 100%; height: 1.6em; border: 0;
+  background: transparent` at 20px (the reply is set at 20px on a 1.6 line, so one line
+  fills it); it is empty and invisible until a tap. An ask with no open answers has no frame.
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
   `answers_url` is set but no live token exists (a stale channel, or an
   edition older than the token lifetime) the question line carries `<span class="ask-status">No longer open</span>`. With `answers_url` unset there is no note. An ask that
