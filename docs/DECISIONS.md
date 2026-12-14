@@ -1746,3 +1746,85 @@ rubric (D56), and one column would double the height.
 **Revisit if:** more than twelve channels should be answerable, which would need a
 paged or collapsed ask rather than more spacing tweaks.
 *2026-12-13*
+
+### D71. A tap records in place: the reply shows in a frame under the ask
+D68 made one tap record, but the POST still navigated to the service's result page,
+so the reader left the edition and had to find the way back, which is what D68 had
+already tried to avoid. The page keeps D47's no-script rule, so the only way to
+keep the reader on the page is a frame the form can target.
+
+- **Markup.** An ask that has live answers gets one
+  `<iframe name="ans-<first 12 hex of the ask's token>" class="ask-result" title="Answer status"></iframe>`
+  right after its `<ul class="ask-answers">`, and each of its forms gets
+  `target="<that name>"`. There is no `src`, so the frame is empty and nothing shows
+  before a tap. The name comes from the validated token (one per ask), never from
+  card text, so it is unique within a page and stable across re-renders. Card asks
+  and the end-page ask are the same code. A closed, expired or answered ask has
+  spans and no forms, so it gets no frame; with `answers_url` unset there is none.
+- **Theme.** `.ask-result` is `display: block; width: 100%; height: 1.6em; border: 0;
+  background: transparent`, at `--size-base` (20px), so 32px.
+- **Service.** A POST whose request carries `Sec-Fetch-Dest: iframe` (the browser
+  sets it for a form whose `target` is a frame; page script cannot set it) gets a one-line document instead of the
+  result page: the theme's font stack at 20px on a 1.6 line, transparent, no back
+  link, no heading, nothing to tap. The lines: `✓ Recorded: <label>`;
+  `Already answered: <label>` on a repeat; `✗ Not recorded. Try again.` when the
+  handler exited non-zero (the token is released, as before);
+  `May have run. Check first.` when the outcome is unknown or the result write
+  failed (the token is spent, as before, so this one does not say "try again");
+  `No longer open.` for an expired or retired token. The handler's own text is not
+  shown in the frame. All text is escaped. Status codes are unchanged.
+- **Headers.** Only that compact reply replaces `frame-ancestors 'none'` with
+  `frame-ancestors 'self'` and sends `X-Frame-Options: SAMEORIGIN` instead of
+  `DENY`, so only a page on the same origin can frame it. Every GET (the confirm
+  page too), every HEAD, the view beacon, every POST without the header and every
+  refusal keep `DENY` and `frame-ancestors 'none'` exactly. The header is read only
+  after `_same_origin` has passed, so a cross-site POST that claims
+  `Sec-Fetch-Dest: iframe` gets the full refusal page, which cannot be framed. A
+  POST refused before that check (an unknown token, a login that is not allowed, a
+  wrong host) also gets the full page, so the reader sees a blank frame there, as
+  those are operator errors and not taps.
+- **Unchanged.** The route, token rules, one-answer-per-token, the at-most-once
+  handler, `_same_origin`, the log rows and the query/body rules of D48. A
+  browser's form POST into a same-origin frame sends `Sec-Fetch-Site: same-origin`,
+  `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: iframe` and `Origin` = the host (or
+  `null` under no-referrer); `_same_origin` accepted exactly that already and a
+  test now sends it. No query parameter or body was added to an answer URL.
+- **Fit.** Measured in headless Chrome at 412 x 714. End page with twelve channel
+  buttons plus "All good", open: last element bottom 653.75px before, 685.75px
+  after (+32; the fit gate allows 690, so no spacing changed), i.e. a page height of
+  678 and 710 of 714. The answered end page has no frame and stays at 702. Open is
+  now within 4px of the limit, so twelve answerable channels remains the cap and
+  there is no room for a further line. A card screen with a four-answer ask and a
+  two-answer ask under a three-line paragraph: last block bottom 422.5 before,
+  486.5 after (+64, two frames), footer top 638, so 152px of spare height remains.
+  No existing fixture left its budget. If one ever does, the smallest fix is to
+  draw the frame over the ask's own question line (`position: absolute` on the
+  frame, the section `relative`) rather than add a line; it needs an opaque
+  background and was not needed.
+- **What the page shows afterwards.** Nothing re-renders the site on a tap. The
+  service never renders, and the static pages change only on the next `edition
+  build` or `edition render`, which read the answered state then (`answers.ask_state`).
+  So until the next build the page still shows the live buttons, with the frame's
+  line gone after a reload or a return to the page (the frame is not stored). A second
+  tap on any answer of that ask shows `Already answered: <label>` and runs nothing.
+  After the next build the ask shows `Answered: <label>` with spans. A re-render
+  mechanism was not built.
+- **Known limit: browsers that send no `Sec-Fetch-Dest`.** That browser gets
+  today's full result page in the frame, which `DENY` stops it from showing (a blank
+  or an error icon in the frame). The tap still records, and a reload then shows
+  the same state as above. There is no fallback in the markup or URL: D48 forbids a
+  query or body on an answer URL, and a script would break D47.
+- **Operator note.** The pages must be allowed to frame the service: a
+  `Content-Security-Policy` on the edition pages needs `frame-src 'self'` (or
+  `child-src`), and a reverse proxy must not add its own `X-Frame-Options: DENY` or
+  `frame-ancestors` to the answers route, since it would override the service.
+  Verified end to end in headless Chromium at 412 x 714 with the pages and the
+  answer prefix on one origin: the page URL did not change, the frame showed
+  `✓ Recorded: <label>` on a card screen's two asks and on the end page, and each
+  answer was in `answers list --json`.
+
+**Revisit if:** the reader is on a browser without `Sec-Fetch-Dest` (the log shows
+taps that record while the reader reports no confirmation), or the page should show
+the answered state without a rebuild (a render on answer would need its own decision:
+the service has never written the site).
+*2026-12-13*

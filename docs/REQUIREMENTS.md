@@ -239,7 +239,9 @@ configuration, none tested behaviour, and three failures shipped looking correct
   same-origin, and carry an allowed `Tailscale-User-Login` when `allowed_logins` is
   set. No query parameters, no body, no free text. D68: an open answer on the page is a
   one-button POST form to the same URL, so one tap records; the GET confirm page remains
-  for any other arrival.
+  for any other arrival. D71: the form targets an empty frame under the ask, and a POST
+  the browser marks `Sec-Fetch-Dest: iframe` gets a one-line reply that only its own
+  origin may frame (every other response stays unframeable), so the reader stays on the page.
 - **R62.** A token takes one answer, ever, and its handler runs at most once: the token
   is reserved in the database before the handler runs. Only a clean non-zero exit
   releases it; a timeout, crash or failed result write leaves it spent and the page
