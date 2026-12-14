@@ -442,7 +442,7 @@ class TestCharts(unittest.TestCase):
         blocks[1].update(unit=EVIL[:12])
         blocks[2].update(label=EVIL[:40], text=EVIL[:20])
         h = self.html(*blocks)
-        self.assertNotIn("<script", h.lower())
+        self.assertNotIn("<script", _no_script(h).lower())
         self.assertNotIn("foreignObject", h)
         self.assertNotIn(" style=", h)
         self.assertNotIn("href=", h)
@@ -873,7 +873,7 @@ class TestSourceChips(unittest.TestCase):
 
     def test_hostile_label_is_escaped(self):
         h = self.page(self.T1, {"type": "link", "text": EVIL[:40], "url": "https://example.com/1"})
-        self.assertNotIn("<script", h.lower())
+        self.assertNotIn("<script", _no_script(h).lower())
         self.assertIn("&lt;script&gt;", h)
 
     def test_strip_prefix_only_when_leading(self):
@@ -1251,8 +1251,8 @@ class TestSite(EditionCase):
         self.assertRegex(idx, r'<a class="row tile-blue" href="a-1.html">')
         self.assertIn('name="viewport"', idx)
         self.assertEqual(set(files), {"index.html", "a-1.html", "a-2.html", "b-1.html",
-                                      "end.html", "theme.css", "manifest.webmanifest",
-                                      "icon.svg"})
+                                      "end.html", "theme.css", "edition.js",
+                                      "manifest.webmanifest", "icon.svg"})
 
     def test_nav_chain_is_complete(self):
         files = self.make()
@@ -1312,7 +1312,7 @@ class TestSite(EditionCase):
         for name, body in files.items():
             if name.endswith(".html"):
                 with self.subTest(name):
-                    self.assertNotIn("<script", body.lower())
+                    self.assertNotIn("<script", _no_script(body).lower())
         self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", files["a-1.html"])
         self.assertNotIn('"onmouseover="', files["a-1.html"])
 
@@ -1364,8 +1364,10 @@ class TestSite(EditionCase):
         for name, body in files.items():
             # The SVG namespace uri is an identifier, not a request.
             body = body.replace('xmlns="http://www.w3.org/2000/svg"', "")
+            if name == "edition.js":     # D71: its own checks, in TestScript
+                continue
             self.assertNotRegex(body, r"(?i)https?://|@import|url\(")
-            self.assertNotIn("<script", body.lower())
+            self.assertNotIn("<script", _no_script(body).lower())
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         for banned in ("transition", "animation", "gradient", "shadow", ":hover"):
             self.assertNotIn(banned, css)
@@ -1542,7 +1544,8 @@ class TestSite(EditionCase):
                             token_for=lambda d, c, ask: ("open", "0" * 32))
         idx = files["index.html"]
         self.assertEqual(set(files), {"index.html", "a-1.html", "b-1.html", "end.html",
-                                      "theme.css", "manifest.webmanifest", "icon.svg"})
+                                      "theme.css", "edition.js", "manifest.webmanifest",
+                                      "icon.svg"})
         self.assertNotIn("s-1.html", idx)
         self.assertNotIn(">S<", idx)
         self.assertIn("2 of 2 cards OK", idx)
@@ -1598,7 +1601,7 @@ class TestSite(EditionCase):
         self.file_channel("b", fresh_sit("b", now=BUILD_AT))
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 30))
         files = self.site_files("2026-01-02")
-        self.assertEqual(set(files), {"index.html", "end.html", "theme.css",
+        self.assertEqual(set(files), {"index.html", "end.html", "theme.css", "edition.js",
                                       "manifest.webmanifest", "icon.svg"})
         idx = files["index.html"]
         self.assertNotIn('class="row', idx)
@@ -1836,6 +1839,25 @@ class TestSite(EditionCase):
             self.assertIn(f"var({name})", css, name)  # used, not just declared
 
 
+def cid_token(ask_id):
+    """A distinct 32-hex token for an ask id, for fixtures that need one per ask."""
+    import hashlib
+    return hashlib.sha256(ask_id.encode()).hexdigest()[:32]
+
+
+def _no_script(page):
+    """A rendered page with its one first-party script tag (D71) removed, for
+    tests that assert nothing else puts script in a page."""
+    return re.sub(r'<script src="edition\.js\?v=[0-9a-f]{10}" defer></script>\n?', "", page)
+
+
+def _probe_copy(page, script):
+    """A copy of a rendered page for a measuring probe: the page's own CSP (D71:
+    scripts from this origin only) is dropped so the test's inline script runs."""
+    page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>\n?', "", page)
+    return page.replace("</body>", script + "</body>")
+
+
 def _chrome():
     import shutil
     for c in (os.environ.get("CHROME"), "/opt/google/chrome/chrome",
@@ -1944,7 +1966,7 @@ class TestHomeFit(EditionCase):
         self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
 
 
-    def end_page_bottom(self, n, answered):
+    def end_page_bottom(self, n, answered, size=(412, 714)):
         """Content bottom of the end page with `n` channel buttons plus "All good",
         open or with the ask answered (the status line adds a row of height)."""
         import subprocess
@@ -1957,9 +1979,10 @@ class TestHomeFit(EditionCase):
             self.file_channel(cid, good(cid), title=self.NAMES[i % len(self.NAMES)])
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
         cfg, _ = channels.load()
+        # D71: one ask (and token) per channel; "answered" is every channel flagged.
         state = (lambda day, cid, ask: ("answered", ask.answers[0].label)) if answered \
-            else (lambda day, cid, ask: ("open", "a" * 32))
-        d = Path(self.tmp.name) / f"end{n}{answered}"
+            else (lambda day, cid, ask: ("open", cid_token(ask.id)))
+        d = Path(self.tmp.name) / f"end{n}{answered}{size[0]}"
         d.mkdir()
         for name, text in site.render(build.editions_root(cfg) / "2026-01-02",
                                       channels.DEFAULT_THEME, answers_base="/m/a",
@@ -1967,16 +1990,17 @@ class TestHomeFit(EditionCase):
             (d / name).write_text(text)
         png = d / "end.png"
         subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
-                        "--window-size=412,714", f"--screenshot={png}",
+                        f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
                         (d / "end.html").as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
 
     def test_end_page_with_twelve_channels_fits_open_and_answered(self):
-        """D70: twelve channel buttons and "All good" fit 412 x 714, open (the
-        answered state was 2px over before the spacing was tightened)."""
-        for answered in (False, True):
-            with self.subTest(answered=answered):
-                self.assertLessEqual(self.end_page_bottom(12, answered), 714 - 24)
+        """D70, D71: twelve channel buttons (no "All good" row now) fit 412 x 714
+        and 360 x 740, open and with every channel flagged."""
+        for size in ((412, 714), (360, 740)):
+            for answered in (False, True):
+                with self.subTest(size=size, answered=answered):
+                    self.assertLessEqual(self.end_page_bottom(12, answered, size), size[1] - 24)
 
 
 class TestPhoneFit(EditionCase):
@@ -2050,101 +2074,6 @@ class TestPhoneFit(EditionCase):
         for size in self.SIZES:
             with self.subTest(size=size):
                 self.assertLessEqual(self.bottom(d, "mk-1.html", size), size[1] - 24)
-
-
-_ASK_PROBE_JS = """<script>
-(function(){
-var d=document, nav=d.querySelector(".nav"), kids=d.querySelectorAll(".blocks > *"),
-    last=kids.length?kids[kids.length-1].getBoundingClientRect().bottom:0,
-    fr=d.querySelectorAll(".ask-result"), f=fr.length?fr[0].getBoundingClientRect():null,
-    mn=d.querySelector("main"), mb=mn&&mn.lastElementChild?mn.lastElementChild.getBoundingClientRect().bottom:0;
-parent.postMessage(JSON.stringify({
-  sh:d.documentElement.scrollHeight, navTop:nav?nav.getBoundingClientRect().top:null,
-  navBottom:nav?nav.getBoundingClientRect().bottom:null, last:last, mainBottom:mb, frames:fr.length,
-  frameH:f&&f.height, frameW:f&&f.width, shown:fr.length?getComputedStyle(fr[0]).display:null}), "*");
-})();
-</script>"""
-
-
-class TestAskFit(EditionCase):
-    """D71: the empty frame under an open ask adds one text line. A two-ask card
-    screen and the end page at its largest answerable size still fit 412 x 714
-    without scrolling. Skipped when no Chrome is installed."""
-    SIZE = (412, 714)
-
-    def probe(self, files, page):
-        import subprocess
-        chrome = _chrome()
-        if not chrome:
-            self.skipTest("no Chrome to render with")
-        d = Path(self.tmp.name) / f"askfit-{page}"
-        d.mkdir(exist_ok=True)
-        for n, text in files.items():
-            (d / n).write_text(text)
-        (d / "probe.html").write_text(files[page].replace("</body>", _ASK_PROBE_JS + "</body>"))
-        # Headless Chrome will not open a window under 500px, so the page is
-        # measured inside a frame of the exact phone size (as TestFrontFit does).
-        (d / "harness.html").write_text(
-            f'<html><body style="margin:0"><iframe src="probe.html" width="{self.SIZE[0]}" '
-            f'height="{self.SIZE[1]}" style="border:0"></iframe><script>addEventListener('
-            '"message",function(e){document.body.setAttribute("data-m",e.data)})</script>'
-            '</body></html>')
-        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
-                              "--window-size=600,900", "--virtual-time-budget=3000",
-                              (d / "harness.html").as_uri()], capture_output=True, text=True,
-                             timeout=90).stdout
-        m = re.search(r'data-m="([^"]*)"', out)
-        self.assertIsNotNone(m, "the page did not report its measurements")
-        return json.loads(html.unescape(m.group(1)))
-
-    def two_ask_screen(self):
-        text = ("The vendor sent two quotes for the same work and the second is lower "
-                "but leaves out the install. Decide which to keep and whether to chase it.")
-        card_ = good("fit", screens=1)
-        card_["screens"] = [{"title": "Decide", "blocks": [
-            {"type": "text", "text": text},
-            {"type": "ask", "id": "quote", "text": "Which quote do we keep?", "answers": [
-                {"id": "a", "label": "Quote A", "tone": "good"}, {"id": "b", "label": "Quote B"},
-                {"id": "c", "label": "Neither"}, {"id": "d", "label": "Ask again"}]},
-            {"type": "ask", "id": "chase", "text": "Chase the vendor today?", "answers": [
-                {"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}]}]
-        self.edition(["fit"])
-        self.file_channel("fit", card_, title="Decide")
-        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
-        cfg, _ = channels.load()
-        tokens = {}
-        return site.render(
-            build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME, answers_base="/m/a",
-            token_for=lambda day, cid, a: ("open", tokens.setdefault(a.id, f"{len(tokens):032x}")))
-
-    def test_two_ask_screen_fits_with_both_frames(self):
-        files = self.two_ask_screen()
-        self.assertEqual(files["fit-1.html"].count('class="ask-result"'), 2)
-        r = self.probe(files, "fit-1.html")
-        self.assertEqual(r["frames"], 2)
-        self.assertEqual(r["shown"], "block")
-        self.assertEqual(r["frameH"], 32)                       # 1.6em of the 20px base
-        self.assertGreater(r["frameW"], 300)
-        self.assertLessEqual(r["sh"], self.SIZE[1], "the page scrolls")
-        self.assertLessEqual(r["last"], r["navTop"], "the last frame runs into the footer")
-        self.assertLessEqual(r["navBottom"], self.SIZE[1] - 24)
-
-    def test_end_page_with_twelve_open_channel_buttons_fits_with_its_frame(self):
-        ids = [f"c{i}" for i in range(12)]
-        self.edition(ids, answers_url="/m/a", end={"feedback": True})
-        for i, cid in enumerate(ids):
-            self.file_channel(cid, good(cid), title=f"Channel {i}")
-        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
-        cfg, _ = channels.load()
-        files = site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME,
-                            answers_base="/m/a", end_feedback=True,
-                            token_for=lambda day, cid, a: ("open", "b" * 32))
-        self.assertEqual(files["end.html"].count('class="ask-result"'), 1)
-        r = self.probe(files, "end.html")
-        self.assertEqual(r["frames"], 1)
-        self.assertEqual(r["frameH"], 32)
-        self.assertLessEqual(r["sh"], self.SIZE[1], "the end page scrolls")
-        self.assertLessEqual(r["mainBottom"], self.SIZE[1] - 24)    # the Home link, 24px clear
 
 
 class TestFrontPage(EditionCase):
@@ -2609,7 +2538,7 @@ class TestFrontFit(EditionCase):
         d.mkdir(exist_ok=True)
         for n, text in files.items():
             (d / n).write_text(text)
-        (d / "probe.html").write_text(files["index.html"].replace("</body>", _MEASURE_JS + "</body>"))
+        (d / "probe.html").write_text(_probe_copy(files["index.html"], _MEASURE_JS))
         (d / "harness.html").write_text(
             f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
             'style="border:0"></iframe><script>addEventListener("message",function(e){'
@@ -2990,7 +2919,7 @@ class TestInBrief(EditionCase):
             ("d", self.fyi("d", "Only a fact"), {"title": "Desk", "accent": "purple"}),
             ("e", self.fyi("e", "Desk ready: all clear"), {"title": "Desk"})])
         page = files["brief.html"]
-        self.assertNotIn("<script", page.lower())
+        self.assertNotIn("<script", _no_script(page).lower())
         self.assertIn("&lt;script&gt;", page)
         self.assertEqual(page.count('class="brief-item '), 4)
         self.assertLess(page.index("b-1.html"), page.index("c-1.html"))
@@ -3108,7 +3037,7 @@ class TestBriefFit(EditionCase):
         d.mkdir(exist_ok=True)
         for n, text in files.items():
             (d / n).write_text(text)
-        (d / "probe.html").write_text(files["brief.html"].replace("</body>", _BRIEF_JS + "</body>"))
+        (d / "probe.html").write_text(_probe_copy(files["brief.html"], _BRIEF_JS))
         (d / "harness.html").write_text(
             f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
             'style="border:0"></iframe><script>addEventListener("message",function(e){'

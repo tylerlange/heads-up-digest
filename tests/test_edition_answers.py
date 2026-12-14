@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import stat
@@ -28,9 +29,9 @@ from curated_digest import callbacks
 from curated_digest.edition import answers, build, card, channels, serve
 
 try:                                    # discover -s tests, or unittest tests.test_...
-    from test_edition import EVIL, EditionCase, check, good, one, fresh_sit
+    from test_edition import EVIL, EditionCase, _no_script, check, good, one, fresh_sit
 except ImportError:
-    from tests.test_edition import EVIL, EditionCase, check, good, one, fresh_sit
+    from tests.test_edition import EVIL, EditionCase, _no_script, check, good, one, fresh_sit
 
 DAY = "2026-01-05"
 BASE = "/m/a"
@@ -200,7 +201,7 @@ class TestMintAndRender(AnswersCase):
         self.assertEqual(rc, 0)
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 2)
         page = self.page()
-        self.assertNotIn("<script", page)
+        self.assertNotIn("<script", _no_script(page))
         links = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z]+)"', page)
         self.assertEqual(sorted(a for _, a in links), ["no", "ok", "yes"])
         self.assertEqual(len({t for t, _ in links}), 2)
@@ -311,8 +312,9 @@ class TestMintAndRender(AnswersCase):
 
 
 class TestEndFeedback(AnswersCase):
-    """D56: the end page's "anything not worth reading" ask, keyed
-    (date, "_end", "not-worth-it") with the channel id as the answer id."""
+    """D56, D71: the end page's "not useful today" buttons. One ask per channel,
+    each keyed (date, "_end", "not-worth-it:<channel id>") with its own token
+    and the channel id as its one answer, so any number can be tapped."""
 
     def setup_feedback(self, ids=("a", "b", "c"), **extra):
         extra.setdefault("end", {"feedback": True})
@@ -324,55 +326,34 @@ class TestEndFeedback(AnswersCase):
         return re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"[^>]*><button[^>]*>([^<]*)<',
                           self.page("end.html"))
 
-    def test_end_page_has_one_button_per_channel_in_order_then_all_good(self):
+    def end_tokens(self):
+        """{channel id: token} from the end page's forms."""
+        return {a: t for t, a, _ in self.end_links()}
+
+    def test_end_page_has_one_button_per_channel_in_order_and_no_all_good(self):
         self.setup_feedback()
         self.assertEqual(self.build()[0], 0)
         links = self.end_links()
         self.assertEqual([(a, label) for _, a, label in links],
-                         [("a", "A"), ("b", "B"), ("c", "C"), ("all-good", "All good")])
-        self.assertEqual(len({t for t, _, _ in links}), 1)
+                         [("a", "A"), ("b", "B"), ("c", "C")])
+        self.assertEqual(len({t for t, _, _ in links}), 3)       # a token each
         page = self.page("end.html")
-        self.assertIn("Anything not worth reading today?", page)
+        self.assertIn("Not useful today? Tap each one.", page)
+        self.assertNotIn("All good", page)
+        self.assertNotIn("all-good", page)
+        self.assertEqual(page.count("<form "), 3)
+        self.assertEqual(page.count('class="ask-text"'), 1)       # one heading, not one per channel
         self.assertIn("ask-grid", page)
-        self.assertNotIn("<script", page)
-        self.assertEqual(len(re.findall(r'<iframe name="ans-[0-9a-f]{12}" class="ask-result" '
-                                        r'title="Answer status"></iframe>', page)), 1)   # D71
-        name = re.search(r'<iframe name="([^"]*)"', page).group(1)
-        self.assertEqual(re.findall(r'<form [^>]*target="([^"]*)"', page), [name] * 4)
+        self.assertNotIn("<script", _no_script(page))
         css = (self.state / "edition/site/theme.css").read_text()
         rule = re.search(r"\.ask-grid \.ask-answer \{([^}]*)\}", css).group(1)
         self.assertIn("min-height: var(--target)", rule)          # D56: 56px targets
         self.assertIn("white-space: nowrap", rule)                 # D62: never a letter per line
         self.assertIn("overflow-wrap: normal", rule)
         self.assertNotIn("anywhere", rule)
-        self.assertRegex(css, r"\.ask-grid > li:last-child \{ grid-column: 1 / -1; \}")
+        self.assertNotIn("last-child", css[css.index(".ask-grid {"):css.index(".ask-closed")])
         self.assertRegex(css, r"\.ask-status \{ display: block;")      # D62: own line
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
-
-    def test_more_than_twelve_answerable_channels_warns_and_still_builds(self):
-        """D71: twelve channel buttons plus "All good" is what the page holds."""
-        ids = [f"c{i}" for i in range(13)]
-        self.setup_feedback(ids)
-        rc, _, err = self.build()
-        self.assertEqual(rc, 0)
-        self.assertIn("WARN", err)
-        self.assertIn("13 channel buttons", err)
-        self.assertIn("1 more than the 12", err)
-        self.assertIn("end_feedback: false", err)
-        self.assertEqual(len(self.end_links()), 14)           # still rendered, not trimmed
-        rc, _, err = self.run_cli("render", "--date", DAY)[0:3]
-        self.assertEqual(rc, 0)
-        self.assertIn("13 channel buttons", err)
-        # Opting one channel out brings it back to twelve: no warning.
-        self.channel("c12", {"type": "file", "path": "c12.card.json"}, end_feedback=False)
-        rc, _, err = self.build()
-        self.assertEqual(rc, 0)
-        self.assertNotIn("WARN", err)
-
-    def test_twelve_answerable_channels_do_not_warn(self):
-        self.setup_feedback([f"c{i}" for i in range(12)])
-        rc, _, err = self.build()
-        self.assertEqual((rc, err), (0, ""))
 
     def test_closed_end_page_is_one_line_and_home(self):
         """D62: a closed end-page ask is the single line "Answers closed for this
@@ -385,33 +366,31 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
         page = self.page("end.html")
         self.assertIn('<p class="ask-closed">Answers closed for this edition.</p>', page)
-        self.assertNotIn("Anything not worth reading today?", page)
+        self.assertNotIn("Not useful today", page)
         self.assertNotIn("ask-answer", page)
-        self.assertNotIn("<iframe", page)
         self.assertNotIn("No longer open", page)
         self.assertIn('<a class="home" href="index.html">Home</a>', page)
         self.assertNotRegex(page, r"[0-9a-f]{32}")
 
-    def test_token_row_is_keyed_by_date_pseudo_channel_and_ask(self):
+    def test_token_rows_are_keyed_by_date_pseudo_channel_and_ask(self):
         self.setup_feedback()
         self.build()
-        rows = self.db().execute("SELECT * FROM answer_tokens").fetchall()
-        self.assertEqual(len(rows), 1)
-        r = rows[0]
-        self.assertEqual((r["date"], r["channel"], r["ask_id"], r["ask_text"]),
-                         (DAY, "_end", "not-worth-it", "Anything not worth reading today?"))
-        self.assertEqual([a["id"] for a in json.loads(r["answers"])],
-                         ["a", "b", "c", "all-good"])
+        rows = self.db().execute("SELECT * FROM answer_tokens ORDER BY ask_id").fetchall()
+        self.assertEqual([(r["date"], r["channel"], r["ask_id"], r["ask_text"]) for r in rows],
+                         [(DAY, "_end", f"not-worth-it:{c}", "Not useful today?") for c in "abc"])
+        for r, c in zip(rows, "abc"):
+            self.assertEqual(json.loads(r["answers"]), [{"id": c, "label": c.upper(), "tone": None}])
+            self.assertRegex(r["ask_id"], card.ASK_ID_RE.pattern)   # passes the ask id rules
 
     def test_off_by_default_and_without_answers_url(self):
         self.edition(["a"], answers_url=BASE)
         self.file_channel("a")
         self.build()
-        self.assertNotIn("not worth", self.page("end.html"))
+        self.assertNotIn("not useful", self.page("end.html").lower())
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 0)
         self.setup_feedback(ids=("a",), end={"feedback": False})
         self.build()
-        self.assertNotIn("not worth", self.page("end.html"))
+        self.assertNotIn("not useful", self.page("end.html").lower())
         self.setup_feedback(ids=("a",))
         (self.edir / "edition.yaml").write_text(
             "title: T\nchannels: [a]\nend: {feedback: true}\n")
@@ -437,21 +416,21 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.run_cli("check")[0], 0)
 
     def test_a_channel_can_opt_out_of_the_feedback_ask(self):
-        """D70: `end_feedback: false` on a channel leaves it out of the ask, in
-        the manifest, in the minted token and on the page, which agree."""
+        """D70: `end_feedback: false` on a channel leaves it out of the asks, in
+        the manifest, in the minted tokens and on the page, which agree."""
         self.setup_feedback()
         self.file_channel("b", end_feedback=False)
         self.assertIs(channels.load()[0].channels[1].end_feedback, False)
         self.assertEqual(self.build()[0], 0)
-        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c"])
         entries = {e["id"]: e for e in build.read_manifest(channels.load()[0], DAY)["channels"]}
         self.assertIs(entries["b"]["end_feedback"], False)
         self.assertNotIn("end_feedback", entries["a"])       # default: not stored
-        row = self.db().execute("SELECT * FROM answer_tokens WHERE channel='_end'").fetchone()
-        self.assertEqual([a["id"] for a in json.loads(row["answers"])], ["a", "c", "all-good"])
-        self.assertEqual(len(self.end_links()), 3)           # the page found the token
+        rows = self.db().execute(
+            "SELECT ask_id FROM answer_tokens WHERE channel='_end' ORDER BY ask_id").fetchall()
+        self.assertEqual([r["ask_id"] for r in rows], ["not-worth-it:a", "not-worth-it:c"])
         srv = self.serve(argv=["/bin/handler"], runner=FakeRun())
-        tok = {a: t for t, a, _ in self.end_links()}
+        tok = self.end_tokens()
         self.assertEqual(self.req(srv, "GET", self.url(tok["a"], "b"))[0], 404)   # not offered
         self.assertEqual(self.req(srv, "POST", self.url(tok["c"], "c"))[0], 200)
         # the card itself is still on the edition
@@ -475,14 +454,14 @@ class TestEndFeedback(AnswersCase):
         self.file_channel("1st.x", end_feedback=True)
         self.assertEqual(self.run_cli("check")[0], 1)
 
-    def test_every_channel_opting_out_leaves_no_feedback_ask(self):
+    def test_every_channel_opting_out_leaves_no_feedback(self):
         self.setup_feedback(ids=("a", "b"))
         for cid in ("a", "b"):
             self.file_channel(cid, end_feedback=False)
         self.assertEqual(self.build()[0], 0)
         page = self.page("end.html")
         self.assertNotIn("<form", page)
-        self.assertNotIn("Anything not worth reading", page)
+        self.assertNotIn("Not useful today", page)
         self.assertEqual(self.db().execute(
             "SELECT COUNT(*) FROM answer_tokens WHERE channel='_end'").fetchone()[0], 0)
 
@@ -490,14 +469,16 @@ class TestEndFeedback(AnswersCase):
         entries = [{"id": "a", "title": "A", "status": "ok"},
                    {"id": "b", "title": "B", "status": "ok", "end_feedback": True},
                    {"id": "c", "title": "C", "status": "ok", "end_feedback": False}]
-        self.assertEqual([a.id for a in answers.feedback_ask(entries).answers],
-                         ["a", "b", "all-good"])
+        self.assertEqual([c for c, _ in answers.feedback_asks(entries)], ["a", "b"])
+        ask = answers.feedback_asks(entries)[0][1]
+        self.assertEqual((ask.id, ask.text, [(x.id, x.label) for x in ask.answers]),
+                         ("not-worth-it:a", "Not useful today?", [("a", "A")]))
 
     def test_unavailable_channel_has_no_button(self):
         self.setup_feedback()
         self.channel("b", {"type": "file", "path": "missing.json"})
         self.build()
-        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c"])
 
     def test_stale_channel_keeps_its_button_and_the_ask_is_still_minted(self):
         self.setup_feedback()
@@ -506,7 +487,7 @@ class TestEndFeedback(AnswersCase):
         path.write_text("{broken")
         rc, summary, _ = self.build("2026-01-06")
         self.assertEqual(summary["stale"], ["b"])
-        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "b", "c", "all-good"])
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "b", "c"])
 
     def test_labels_are_cut_to_the_answer_label_limit(self):
         self.setup_feedback(ids=("a",))
@@ -514,7 +495,7 @@ class TestEndFeedback(AnswersCase):
         self.build()
         self.assertEqual(self.end_links()[0][2], "A" * 16)
 
-    def test_rerender_and_rebuild_reuse_the_token(self):
+    def test_rerender_and_rebuild_reuse_the_tokens(self):
         self.setup_feedback()
         self.build()
         first = self.end_links()
@@ -522,49 +503,68 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.end_links(), first)
         self.build()
         self.assertEqual(self.end_links(), first)
-        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 1)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 3)
 
-    def test_tap_records_date_and_channel_id_and_closes_the_ask(self):
+    def test_each_tap_records_one_channel_and_the_rest_stay_open(self):
+        """D71: tapping several channels records each, once; a channel's page
+        shows its own button answered and the others still live."""
         self.setup_feedback()
         self.build()
-        tok = {a: t for t, a, _ in self.end_links()}
+        tok = self.end_tokens()
         run = FakeRun()
         srv = self.serve(argv=["/bin/handler"], runner=run)
         status, _, body = self.req(srv, "GET", self.url(tok["b"], "b"))
         self.assertEqual(status, 200)
         self.assertIn("You chose: B", body)
         self.assertEqual(run.calls, [])                      # a GET records nothing
-        status, _, body = self.req(srv, "POST", self.url(tok["b"], "b"))
-        self.assertEqual(status, 200)
-        self.assertEqual(run.calls[0][0][1:], ["edition:_end", "b", "not-worth-it"])
+        self.assertEqual(self.req(srv, "POST", self.url(tok["b"], "b"))[0], 200)
+        self.assertEqual(self.req(srv, "POST", self.url(tok["c"], "c"))[0], 200)
+        # The handler is called as it always was: edition:_end <channel id> not-worth-it.
+        self.assertEqual([c[0][1:] for c in run.calls],
+                         [["edition:_end", "b", "not-worth-it"], ["edition:_end", "c", "not-worth-it"]])
         cfg, _ = channels.load()
         self.assertEqual(
             [(r["date"], r["channel"], r["ask_id"], r["answer"], r["outcome"])
              for r in answers.listing(cfg)],
-            [(DAY, "_end", "not-worth-it", "b", "done")])
-        # Any other button of the same ask is now spent too; the page says so.
-        self.assertEqual(self.req(srv, "POST", self.url(tok["a"], "a"))[0], 410)
+            [(DAY, "_end", "not-worth-it:b", "b", "done"), (DAY, "_end", "not-worth-it:c", "c", "done")])
+        # A repeat tap on a flagged channel says so and changes nothing.
+        status, _, body = self.req(srv, "POST", self.url(tok["b"], "b"))
+        self.assertEqual(status, 410)
+        self.assertIn("already answered: B", body)
+        self.assertEqual(len(run.calls), 2)
         self.run_cli("render", "--date", DAY)
         end = self.page("end.html")
-        self.assertIn("Answered: B", end)
-        # The closed state sits in the question line, and the chosen answer is
-        # the one filled button (D56).
-        self.assertRegex(end, r'class="ask-text">[^<]*<span class="ask-status">Answered: B</span>')
-        self.assertEqual(end.count("ask-answer-chosen"), 1)
+        self.assertEqual(end.count("ask-answer-chosen"), 2)
         self.assertRegex(end, r'<span class="ask-answer ask-answer-chosen">B</span>')
-        self.assertNotIn("ask-note", end)
-        self.assertNotRegex(end, r"[0-9a-f]{32}")
-        self.build()                                         # a rebuild does not reopen it
-        self.assertIn("Answered: B", self.page("end.html"))
+        self.assertRegex(end, r'<span class="ask-answer ask-answer-chosen">C</span>')
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a"])      # A is still live
+        self.assertNotRegex(end, r"[0-9a-f]{32}/[bc]\b")
+        self.build()                                         # a rebuild does not reopen them
+        self.assertEqual(self.page("end.html").count("ask-answer-chosen"), 2)
 
-    def test_all_good_is_recorded_as_an_answer(self):
+    def test_no_handler_records_the_channel_id(self):
         self.setup_feedback()
         self.build()
-        tok = {a: t for t, a, _ in self.end_links()}
+        tok = self.end_tokens()
         srv = self.serve(argv=None)
-        self.assertEqual(self.req(srv, "POST", self.url(tok["all-good"], "all-good"))[0], 200)
+        self.assertEqual(self.req(srv, "POST", self.url(tok["a"], "a"))[0], 200)
         cfg, _ = channels.load()
-        self.assertEqual([r["answer"] for r in answers.listing(cfg, DAY)], ["all-good"])
+        self.assertEqual([(r["ask_id"], r["answer"]) for r in answers.listing(cfg, DAY)],
+                         [("not-worth-it:a", "a")])
+
+    def test_old_rows_stay_readable(self):
+        """Before D71 the end page had one ask, ask id "not-worth-it", with an
+        "all-good" answer. Such rows still come out of `answers list`."""
+        self.setup_feedback()
+        self.build()
+        with self.db() as c:
+            for ans in ("b", "all-good"):
+                c.execute("INSERT INTO answer_log(at, token, date, channel, ask_id, answer_id, "
+                          "login, outcome, detail) VALUES (1, NULL, ?, '_end', 'not-worth-it', ?, "
+                          "NULL, 'done', NULL)", (DAY, ans))
+        cfg, _ = channels.load()
+        self.assertEqual([(r["ask_id"], r["answer"]) for r in answers.listing(cfg, DAY)],
+                         [("not-worth-it", "b"), ("not-worth-it", "all-good")])
 
     def test_a_channel_that_sat_out_has_no_answer_slot(self):
         """D63: nothing of it is on the edition, so nothing to call not worth it;
@@ -572,10 +572,10 @@ class TestEndFeedback(AnswersCase):
         self.setup_feedback()
         self.file_channel("b", fresh_sit("b"))
         self.assertEqual(self.build()[0], 0)
-        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c", "all-good"])
+        self.assertEqual([a for _, a, _ in self.end_links()], ["a", "c"])
         cfg, _ = channels.load()
-        fb = answers.feedback_ask(build.read_manifest(cfg, DAY)["channels"])
-        self.assertEqual([a.id for a in fb.answers], ["a", "c", "all-good"])
+        fb = answers.feedback_asks(build.read_manifest(cfg, DAY)["channels"])
+        self.assertEqual([c for c, _ in fb], ["a", "c"])
         self.assertEqual(self.db().execute(
             "SELECT COUNT(*) FROM answer_tokens WHERE channel='b'").fetchone()[0], 0)
 
@@ -586,7 +586,7 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual((rc, summary["sat_out"]), (0, ["a"]))
         self.assertNotIn("ask-grid", self.page("end.html"))
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 0)
-        self.assertIsNone(answers.feedback_ask([{"id": "a", "title": "A", "status": "sat_out"}]))
+        self.assertEqual(answers.feedback_asks([{"id": "a", "title": "A", "status": "sat_out"}]), [])
 
     def test_a_sit_out_card_carries_no_ask_to_mint(self):
         self.setup_edition(fresh_sit("a"))
@@ -595,13 +595,37 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(answers.mint_for_build(cfg, DAY, ["a"]),
                          {"minted": 0, "reused": 0, "retired": 0, "answered": 0})
 
-    def test_another_day_gets_a_fresh_ask(self):
+    def test_another_day_gets_fresh_asks(self):
         self.setup_feedback()
         self.build("2026-01-05")
         first = self.end_links()
         self.build("2026-01-06")
         self.assertNotEqual(self.end_links()[0][0], first[0][0])
-        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 2)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 6)
+
+    def test_more_than_twelve_channels_warns_and_still_builds(self):
+        """D70: twelve channel buttons is what the page holds at 412 x 714."""
+        self.setup_feedback([f"c{i}" for i in range(13)])
+        rc, _, err = self.build()
+        self.assertEqual(rc, 0)
+        self.assertIn("WARN", err)
+        self.assertIn("13 channel buttons", err)
+        self.assertIn("1 more than the 12", err)
+        self.assertIn("end_feedback: false", err)
+        self.assertEqual(len(self.end_links()), 13)           # still rendered, not trimmed
+        rc, _, err = self.run_cli("render", "--date", DAY)
+        self.assertEqual(rc, 0)
+        self.assertIn("13 channel buttons", err)
+        # Opting one channel out brings it back to twelve: no warning.
+        self.channel("c12", {"type": "file", "path": "c12.card.json"}, end_feedback=False)
+        rc, _, err = self.build()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("WARN", err)
+
+    def test_twelve_channels_do_not_warn(self):
+        self.setup_feedback([f"c{i}" for i in range(12)])
+        rc, _, err = self.build()
+        self.assertEqual((rc, err), (0, ""))
 
 
 class TestOneTap(AnswersCase):
@@ -618,8 +642,7 @@ class TestOneTap(AnswersCase):
         """The form action of every open answer on the page, in page order."""
         return re.findall(
             rf'<form method="post" action="({re.escape(BASE)}/[0-9a-f]{{32}}/{answer})" '
-            r'class="ask-form" target="ans-[0-9a-f]{12}"><button class="ask-answer[^"]*" '
-            r'type="submit">', self.page())
+            r'class="ask-form"><button class="ask-answer[^"]*" type="submit">', self.page())
 
     def test_open_answers_are_one_button_forms(self):
         self.setup_edition()
@@ -630,8 +653,8 @@ class TestOneTap(AnswersCase):
         self.assertRegex(page, r'<button class="ask-answer tone-good" type="submit">Yes</button>')
         self.assertRegex(page, r'<button class="ask-answer" type="submit">No</button>')
         self.assertNotRegex(page, r'<a [^>]*class="ask-answer')
-        self.assertNotIn("<script", page)
-        self.assertNotIn("onclick", page)
+        self.assertNotIn("<script", _no_script(page))
+        self.assertNotRegex(page, r"(?i)\son[a-z]+=")
         css = (self.state / "edition/site/theme.css").read_text()
         self.assertRegex(css, r"button\.ask-answer \{[^}]*width: 100%")        # looks like the link did
         self.assertRegex(css, r"button\.ask-answer \{[^}]*appearance: none")
@@ -644,7 +667,6 @@ class TestOneTap(AnswersCase):
         page = self.page()
         self.assertNotIn("<form", page)
         self.assertNotIn("<button", page)
-        self.assertNotIn("<iframe", page)                  # D71: nothing to show a reply in
         self.assertIn('<span class="ask-answer ask-answer-chosen">No</span>', page)
         self.assertIn('<span class="ask-answer tone-good ask-answer-off">Yes</span>', page)
         self.assertIn("Answered: No", page)
@@ -654,7 +676,6 @@ class TestOneTap(AnswersCase):
         self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
         page = self.page()
         self.assertNotIn("<form", page)
-        self.assertNotIn("<iframe", page)
         self.assertIn("No longer open", page)
         self.assertIn('<span class="ask-answer ask-answer-off">No</span>', page)
 
@@ -662,60 +683,6 @@ class TestOneTap(AnswersCase):
         self.setup_edition(url=None)
         self.build()
         self.assertNotIn("<form", self.page())
-        self.assertNotIn("<iframe", self.page())
-
-    def frames(self, name="a-1.html"):
-        """[(frame name, [form targets of the ask's answers])] in page order,
-        one entry per ask section."""
-        out = []
-        for sec in re.findall(r'<section class="b-ask">.*?</section>', self.page(name), re.S):
-            out.append((re.findall(r'<iframe ([^>]*)></iframe>', sec),
-                        re.findall(r'<form [^>]*target="([^"]*)"', sec)))
-        return out
-
-    def test_every_open_ask_has_one_empty_named_frame_its_forms_target(self):
-        """D71."""
-        self.setup_edition(one(ask("q1"), ask("q2", answers_=[
-            {"id": "a", "label": "A"}, {"id": "b", "label": "B"}, {"id": "c", "label": "C"}]),
-            ask("q3"), cid="a"))
-        self.build()
-        sections = self.frames()
-        self.assertEqual(len(sections), 3)
-        names = []
-        for frame, targets in sections:
-            self.assertEqual(len(frame), 1)                # exactly one frame per ask
-            m = re.fullmatch(r'name="(ans-[0-9a-f]{12})" class="ask-result" '
-                             r'title="Answer status"', frame[0])
-            self.assertIsNotNone(m, frame)
-            self.assertNotIn("src=", frame[0])             # empty until a tap
-            self.assertEqual(set(targets), {m.group(1)})   # every form targets its own ask's frame
-            names.append(m.group(1))
-        self.assertEqual([len(t) for _, t in sections], [2, 3, 2])
-        self.assertEqual(len(set(names)), 3)               # unique within the page
-        page = self.page()
-        self.assertEqual(page.count("<iframe"), 3)
-        self.assertNotIn("<script", page)
-        # Named from the token, not from card text.
-        tok = {t for t, _ in re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', page)}
-        self.assertEqual({n[4:] for n in names}, {t[:12] for t in tok})
-        css = (self.state / "edition/site/theme.css").read_text()
-        rule = re.search(r"\.ask-result \{([^}]*)\}", css).group(1)
-        for want in ("display: block", "width: 100%", "height: 1.6em", "border: 0",
-                     "background: transparent"):
-            self.assertIn(want, rule)
-
-    def test_an_answered_ask_beside_an_open_one_gets_a_frame_only_on_the_open_one(self):
-        self.setup_edition(one(ask("q1"), ask("q2"), cid="a"))
-        self.build()
-        tok = {t for t, _ in re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', self.page())}
-        srv = self.serve(argv=["/bin/handler"], runner=FakeRun())
-        first = re.search(rf'action="({BASE}/[0-9a-f]{{32}}/yes)"', self.page()).group(1)
-        self.assertEqual(self.req(srv, "POST", first)[0], 200)
-        self.build()
-        page = self.page()
-        self.assertEqual(page.count("<iframe"), 1)
-        self.assertEqual(len(tok), 2)
-        self.assertIn("Answered: Yes", page)
 
     def test_posting_the_page_form_records_once(self):
         srv, run = self.three_asks()
@@ -779,246 +746,345 @@ class TestOneTap(AnswersCase):
         self.assertEqual(run.calls, [])
 
 
-class TestFramedReply(AnswersCase):
-    """D71: a POST the browser marks `Sec-Fetch-Dest: iframe` (the page's form
-    targets the ask's empty frame) gets a one-line reply that its own origin may
-    frame. Nothing else does."""
-    DENY_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; "
-                "base-uri 'none'; frame-ancestors 'none'")
+class TestScriptMarkup(AnswersCase):
+    """D71: every page names the one first-party script and a policy that allows
+    nothing else; no page has inline script or an event handler attribute."""
+    CSP = '<meta http-equiv="Content-Security-Policy" content="script-src \'self\'; object-src \'none\'; base-uri \'none\'">'
 
-    def framed(self, srv, **over):
-        """The headers a browser sends for a form POST from a same-origin page
-        into a same-origin iframe."""
+    def build_site(self):
+        self.setup_edition(one(ask(), cid="a"), end={"feedback": True},
+                           views=True)
+        self.assertEqual(self.build()[0], 0)
+        site_dir = self.state / "edition/site"
+        return {p.name: p.read_text("utf-8") for p in site_dir.glob("*.html")}
+
+    def test_every_page_has_the_script_tag_and_the_policy_and_nothing_inline(self):
+        pages = self.build_site()
+        self.assertTrue({"index.html", "a-1.html", "end.html"} <= set(pages))
+        for name, page in pages.items():
+            with self.subTest(name):
+                self.assertEqual(page.count("<script"), 1)
+                self.assertRegex(page, r'<script src="edition\.js\?v=[0-9a-f]{10}" defer></script>')
+                self.assertEqual(page.count(self.CSP), 1)
+                self.assertLess(page.index(self.CSP), page.index("<script"))   # policy first
+                self.assertLess(page.index("<script"), page.index("</head>"))
+                self.assertNotRegex(page, r"(?i)\son[a-z]+\s*=")
+                self.assertNotIn("javascript:", page.lower())
+                self.assertNotRegex(page, r"<script(?![^>]*\ssrc=)")      # none without src
+                self.assertIn('class="seen"', page)           # the D69 beacon is still there
+                self.assertIn('<link rel="stylesheet" href="theme.css?v=', page)
+        self.assertIn('method="post" action="/m/a/', pages["a-1.html"])
+        site_dir = self.state / "edition/site"
+        self.assertTrue((site_dir / "edition.js").is_file())
+        # The href carries the file's content hash, as the stylesheet's does.
+        import hashlib
+        h = hashlib.sha256((site_dir / "edition.js").read_bytes()).hexdigest()[:10]
+        self.assertIn(f'edition.js?v={h}', pages["index.html"])
+
+    def test_policy_leaves_forms_css_images_and_inline_svg_alone(self):
+        """The policy names script-src, object-src and base-uri only: no
+        default-src, so form-action, img-src and style-src are not restricted."""
+        csp = re.search(r'content="([^"]*)"', self.CSP).group(1)
+        self.assertEqual(sorted(d.split()[0] for d in csp.split("; ")),
+                         ["base-uri", "object-src", "script-src"])
+        for banned in ("default-src", "form-action", "img-src", "style-src", "unsafe"):
+            self.assertNotIn(banned, csp)
+
+    def test_a_theme_without_edition_js_gets_the_default_one(self):
+        self.setup_edition()
+        theme = Path(self.tmp.name) / "theme"
+        theme.mkdir()
+        for n in ("home.html", "screen.html", "end.html", "theme.css"):
+            (theme / n).write_text((channels.DEFAULT_THEME / n).read_text())
+        self.assertEqual(self.build()[0], 0)
+        rc, _, _ = self.run_cli("render", "--theme", str(theme), "--out", str(Path(self.tmp.name) / "o"))
+        self.assertEqual(rc, 0)
+        out = Path(self.tmp.name) / "o"
+        self.assertEqual((out / "edition.js").read_text(),
+                         (channels.DEFAULT_THEME / "edition.js").read_text())
+        self.assertIn("edition.js?v=", (out / "a-1.html").read_text())
+
+    def test_a_theme_can_bring_its_own_edition_js(self):
+        self.setup_edition()
+        theme = Path(self.tmp.name) / "theme"
+        theme.mkdir()
+        for n in ("home.html", "screen.html", "end.html", "theme.css"):
+            (theme / n).write_text((channels.DEFAULT_THEME / n).read_text())
+        (theme / "edition.js").write_text("// mine\n")
+        self.assertEqual(self.build()[0], 0)
+        self.run_cli("render", "--theme", str(theme), "--out", str(Path(self.tmp.name) / "o"))
+        self.assertEqual((Path(self.tmp.name) / "o/edition.js").read_text(), "// mine\n")
+
+    def test_hostile_card_text_never_reaches_script_or_an_attribute(self):
+        self.setup_edition(one(ask(text=EVIL, answers_=[{"id": "yes", "label": "<b>&\"'"},
+                                                          {"id": "no", "label": EVIL[:16]}]),
+                               {"type": "text", "text": EVIL}, cid="a"))
+        self.build()
+        page = self.page()
+        self.assertEqual(page.count("<script"), 1)
+        self.assertNotIn("<b>", page)
+        js = (self.state / "edition/site/edition.js").read_text()
+        for bad in ("<script", "alert", "unsafe"):
+            self.assertNotIn(bad, js)
+
+    def test_theme_js_has_no_dynamic_code_markup_or_network_beyond_the_answer_service(self):
+        js = (channels.DEFAULT_THEME / "edition.js").read_text()
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", js, flags=re.S)
+        for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function",
+                       "document.write", "setTimeout", "setInterval", "XMLHttpRequest",
+                       "http://", "https://", "transition", "animat", "localStorage",
+                       "\u2713", "\u2717"):
+            self.assertNotIn(banned, code, banned)
+        self.assertIn('"POST"', code)
+        self.assertIn('same-origin', code)
+        self.assertIn('"Accept": "application/json"', code)
+        self.assertIn("form.submit()", code)             # the fallback
+        self.assertIn("preventDefault", code)
+        self.assertIn("aria-live", code)
+        for line in ("Recorded: ", "Already answered: ", "Not recorded.", " Try again.",
+                     "May have run. Check before tapping again."):
+            self.assertIn(line, code)
+        node = shutil.which("node")
+        if node:                              # a syntax check where node exists
+            r = subprocess.run([node, "--check", str(channels.DEFAULT_THEME / "edition.js")],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class TestJsonReply(AnswersCase):
+    """D71: a POST that passes the same-origin check and asks for JSON gets the
+    result as JSON, same status codes; nothing else about the POST changes."""
+
+    def fetch(self, srv, **over):
+        """The headers a browser sends for fetch() from the edition page."""
         host = f"{LO}:{srv.server_address[1]}"
-        return {"Host": host, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate",
-                "Sec-Fetch-Dest": "iframe", "Sec-Fetch-User": "?1",
-                "Origin": f"http://{host}", "Content-Type": "application/x-www-form-urlencoded",
-                "Content-Length": "0", **over}
+        return {"Host": host, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty", "Origin": f"http://{host}",
+                "Accept": "application/json", "Content-Length": "0", **over}
 
-    def assert_denied(self, hdrs):
-        self.assertEqual(hdrs["X-Frame-Options"], "DENY")
-        self.assertEqual(hdrs["Content-Security-Policy"], self.DENY_CSP)
+    def post(self, srv, path, **over):
+        status, hdrs, body = self.req(srv, "POST", path, self.fetch(srv, **over), body=b"")
+        return status, hdrs, body
 
-    def assert_frameable(self, hdrs):
-        self.assertEqual(hdrs["X-Frame-Options"], "SAMEORIGIN")
-        self.assertEqual(hdrs["Content-Security-Policy"],
-                         self.DENY_CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"))
+    def assert_json_headers(self, hdrs):
+        self.assertEqual(hdrs["Content-Type"], "application/json; charset=utf-8")
         self.assertEqual(hdrs["Cache-Control"], "no-store")
         self.assertEqual(hdrs["X-Content-Type-Options"], "nosniff")
         self.assertEqual(hdrs["Referrer-Policy"], "no-referrer")
+        self.assertEqual(hdrs["X-Frame-Options"], "DENY")
+        self.assertIn("frame-ancestors 'none'", hdrs["Content-Security-Policy"])
 
-    def assert_one_line(self, body):
-        for bad in ("<a ", "<h1", "<nav", "<button", "<form", "<main", "href", "Back to"):
-            self.assertNotIn(bad, body)
-        self.assertEqual(body.count("<body>"), 1)
-        self.assertNotIn("<script", body)
-
-    def line(self, body):
-        return re.search(r"<body><p>(.*)</p></body>", body, re.S).group(1)
-
-    def test_a_browser_framed_form_post_passes_the_origin_check_and_records(self):
+    def test_a_browser_fetch_passes_the_origin_check_and_records(self):
         srv, toks, run = self.ready()
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv),
-                                      body=b"")
+        status, hdrs, body = self.post(srv, self.url(toks["yes"]))
         self.assertEqual(status, 200)
-        self.assert_frameable(hdrs)
-        self.assert_one_line(body)
-        self.assertEqual(self.line(body), "Recorded: <b>Yes</b>")
+        self.assert_json_headers(hdrs)
+        self.assertEqual(json.loads(body), {"result": "recorded", "answer": "yes", "label": "Yes"})
         self.assertEqual([c[0] for c in run.calls], [["/bin/handler", "edition:a", "yes", "move-it"]])
         self.assertEqual([r["outcome"] for r in self.log()], ["started", "done"])
 
-    def test_the_other_header_sets_a_browser_sends_into_a_frame(self):
-        """Origin null under no-referrer, and behind a proxy."""
+    def test_other_header_sets_a_fetch_sends(self):
         self.setup_edition(one(ask("q1"), ask("q2"), cid="a"))
         srv, toks, run = self.ready()
-        a1, a2 = [m for m in re.findall(rf'action="({BASE}/[0-9a-f]{{32}}/yes)"', self.page())]
-        for action, over in (
-                (a1, {"Origin": "null"}),
-                (a2, {"Host": "upstream.internal", "X-Forwarded-Host": "tap.example.net",
-                      "Origin": "https://tap.example.net"})):
+        a1, a2 = re.findall(rf'action="({BASE}/[0-9a-f]{{32}}/yes)"', self.page())
+        for action, over in ((a1, {"Origin": "null"}),
+                             (a2, {"Host": "upstream.internal", "X-Forwarded-Host": "tap.example.net",
+                                   "Origin": "https://tap.example.net"})):
             with self.subTest(over):
-                status, hdrs, body = self.req(srv, "POST", action, self.framed(srv, **over), body=b"")
+                status, hdrs, body = self.post(srv, action, **over)
                 self.assertEqual(status, 200)
-                self.assert_frameable(hdrs)
-                self.assertEqual(self.line(body), "Recorded: <b>Yes</b>")
+                self.assertEqual(json.loads(body)["result"], "recorded")
         self.assertEqual(len(run.calls), 2)
 
-    def test_no_handler_reply_is_the_same_line(self):
-        srv, toks, run = self.ready(handler=False)
-        _, hdrs, body = self.req(srv, "POST", self.url(toks["no"], "no"), self.framed(srv), body=b"")
-        self.assert_frameable(hdrs)
-        self.assertEqual(self.line(body), "Recorded: <b>No</b>")
+    def test_accept_header_forms(self):
+        cases = (("application/json", True), ("application/json, text/plain, */*", True),
+                 ("text/html,application/json;q=0.9", True), ("APPLICATION/JSON", True),
+                 ("text/html,application/xhtml+xml,*/*;q=0.8", False), ("*/*", False),
+                 ("application/jsonx", False), ("", False))
+        self.setup_edition(one(*[ask(f"q{i}") for i in range(len(cases))], cid="a"))
+        srv, _t, _run = self.ready()
+        actions = re.findall(rf'action="({BASE}/[0-9a-f]{{32}}/yes)"', self.page())
+        for (accept, want), action in zip(cases, actions):
+            with self.subTest(accept):
+                status, hdrs, body = self.post(srv, action, Accept=accept)
+                self.assertEqual(status, 200)
+                self.assertEqual(hdrs["Content-Type"].startswith("application/json"), want)
 
-    def test_repeat_tap_says_already_answered_in_one_line(self):
+    def test_repeat_failed_may_have_run_and_closed_results(self):
         srv, toks, run = self.ready()
-        self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["no"], "no"), self.framed(srv),
-                                      body=b"")
-        self.assertEqual(status, 410)                          # status codes are unchanged
-        self.assert_frameable(hdrs)
-        self.assert_one_line(body)
-        self.assertEqual(self.line(body), "Already answered: <b>Yes</b>")
-        self.assertEqual(len(run.calls), 1)
-        self.assertEqual(self.log()[-1]["outcome"], "duplicate")
-
-    def test_a_failed_handler_says_it_did_not_record_and_the_token_is_released(self):
-        srv, toks, run = self.ready()
-        run.code, run.stdout = 1, "no route\nsecond"
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual(status, 500)
-        self.assert_frameable(hdrs)
-        self.assert_one_line(body)
-        self.assertEqual(self.line(body), "<b>Not recorded.</b> Try again.")
-        self.assertNotIn("no route", body)
+        yes, no = self.url(toks["yes"]), self.url(toks["no"], "no")
+        run.code, run.stdout = 1, "no route"
+        status, hdrs, body = self.post(srv, yes)
+        self.assertEqual((status, json.loads(body)),
+                         (500, {"result": "failed", "answer": "yes", "label": "Yes"}))
+        self.assert_json_headers(hdrs)
         run.code = 0
-        status, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual((status, self.line(body)), (200, "Recorded: <b>Yes</b>"))
+        self.assertEqual(json.loads(self.post(srv, yes)[2])["result"], "recorded")
+        status, hdrs, body = self.post(srv, no)
+        self.assertEqual((status, json.loads(body)),
+                         (410, {"result": "already", "answer": "yes", "label": "Yes"}))
+        self.assert_json_headers(hdrs)
+        self.assertEqual(len(run.calls), 2)
 
-    def test_a_may_have_run_outcome_does_not_claim_it_failed(self):
+    def test_may_have_run_and_closed(self):
         srv, toks, run = self.ready()
-        run.exc = OSError("gone")                              # not knowing: spent
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual(status, 500)
-        self.assert_frameable(hdrs)
-        self.assertEqual(self.line(body), "May have run. Check before tapping again.")
-        status, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual((status, self.line(body)), (410, "May have run. Check before tapping again."))
-        self.assertEqual(len(run.calls), 1)
-
-    def test_a_bad_content_length_and_an_unoffered_answer_are_one_line_too(self):
-        srv, toks, run = self.ready()
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]),
-                                      self.framed(srv, **{"Content-Length": "abc"}), body=b"")
-        self.assertEqual(status, 400)
-        self.assert_frameable(hdrs)
-        self.assert_one_line(body)
-        self.assertEqual(self.line(body), "<b>Not recorded.</b>")
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"], "zzz"), self.framed(srv),
-                                      body=b"")
-        self.assertEqual(status, 404)
-        self.assert_frameable(hdrs)
-        self.assert_one_line(body)
-        self.assertEqual(self.line(body), "<b>Not recorded.</b>")
-        self.assertEqual(run.calls, [])
-        self.assertEqual([r["outcome"] for r in self.log()], ["invalid", "refused"])
-
-    def test_framed_state_is_per_request(self):
-        """A framed POST must not make the next plain POST on the same handler
-        class answer compactly or frameably."""
-        srv, toks, _ = self.ready()
-        self.assertEqual(self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv),
-                                  body=b"")[0], 200)
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]),
-                                      {k: v for k, v in self.framed(srv).items()
-                                       if k != "Sec-Fetch-Dest"}, body=b"")
-        self.assertEqual(status, 410)
-        self.assert_denied(hdrs)
-        self.assertIn('class="link"', body)
-
-    def test_expired_is_one_line_too(self):
-        srv, toks, run = self.ready()
+        run.exc = OSError("gone")                        # not knowing: the token stays spent
+        status, hdrs, body = self.post(srv, self.url(toks["yes"]))
+        self.assertEqual((status, json.loads(body)),
+                         (500, {"result": "may_have_run", "answer": "yes", "label": "Yes"}))
+        self.assertEqual(self.post(srv, self.url(toks["yes"]))[0], 410)
+        self.assertEqual(json.loads(self.post(srv, self.url(toks["no"], "no"))[2]),
+                         {"result": "may_have_run", "answer": "yes", "label": "Yes"})
         with self.db() as c:
+            c.execute("DELETE FROM token_state")
             c.execute("UPDATE answer_tokens SET expires_at = 1")
-        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertEqual(status, 410)
-        self.assert_frameable(hdrs)
-        self.assertEqual(self.line(body), "No longer open.")
-        self.assertEqual(run.calls, [])
+        status, hdrs, body = self.post(srv, self.url(toks["no"], "no"))
+        self.assertEqual((status, json.loads(body)),
+                         (410, {"result": "closed", "answer": "no", "label": "No"}))
+        self.assert_json_headers(hdrs)
 
-    def test_text_is_escaped(self):
+    def test_label_is_json_not_html(self):
         self.setup_edition(one(ask(answers_=[{"id": "yes", "label": "<b>&\"'"}]), cid="a"))
         srv, toks, run = self.ready()
-        _, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertNotIn("<b><b>", body)
-        self.assertEqual(self.line(body), "Recorded: <b>&lt;b&gt;&amp;&quot;&#x27;</b>")
-        _, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertNotIn("<b><b>", body)
-        self.assertEqual(self.line(body), "Already answered: <b>&lt;b&gt;&amp;&quot;&#x27;</b>")
+        status, hdrs, body = self.post(srv, self.url(toks["yes"]))
+        self.assertEqual(json.loads(body)["label"], "<b>&\"'")
+        self.assertTrue(hdrs["Content-Type"].startswith("application/json"))
 
-    def test_compact_reply_uses_the_theme_line_and_nothing_else(self):
-        srv, toks, _ = self.ready()
-        _, _, body = self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        css = re.search(r"<style>(.*?)</style>", body, re.S).group(1)
-        for want in ("margin:0", "font:400 20px/1.6 system-ui", "background:transparent",
-                     "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
-                     "b{font-weight:800}"):
-            self.assertIn(want, css)
-        self.assertNotIn("\u2713", body)             # a recommended button already shows one
-        self.assertNotIn("\u2717", body)
-        # The frame the page ships is 1.6em of the same 20px base.
-        theme = (self.state / "edition/site/theme.css").read_text()
-        self.assertRegex(theme, r"\.ask-result \{[^}]*height: 1\.6em;[^}]*font-size: var\(--size-base\)")
-        self.assertRegex(theme, r"--size-base: 20px;")
-
-    def test_only_a_framed_post_relaxes_the_headers(self):
+    def test_refusals_keep_todays_responses(self):
+        """Before or at the origin check: the HTML page, even when JSON was asked for."""
+        self.edition(["a"], answers_url=BASE, allowed_logins=[login("ada")])
+        self.file_channel("a", one(ask(), cid="a"))
         srv, toks, run = self.ready()
         url = self.url(toks["yes"])
-        plain = {k: v for k, v in self.framed(srv).items() if k != "Sec-Fetch-Dest"}
-        for dest in ("document", "empty", "frame", "iframe ", "IFRAME", ""):
-            with self.subTest(dest=dest):
-                _, hdrs, body = self.req(srv, "GET", url, {"Sec-Fetch-Dest": dest})
-                self.assert_denied(hdrs)                      # a GET never, even with the header
-                self.assertIn("Confirm", body)
-        for name, hdrs_in in (("no Sec-Fetch-Dest", plain),
-                              ("document", self.framed(srv, **{"Sec-Fetch-Dest": "document"})),
-                              ("frame", self.framed(srv, **{"Sec-Fetch-Dest": "frame"}))):
+        ok = {"Tailscale-User-Login": login("ada")}
+        cases = [
+            ("cross-site", url, {**ok, "Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, 403),
+            ("same-site", url, {**ok, "Sec-Fetch-Site": "same-site", "Origin": "https://evil.example"}, 403),
+            ("foreign origin", url, {**ok, "Origin": "https://evil.example"}, 403),
+            ("login", url, {"Tailscale-User-Login": login("eve")}, 403),
+            ("unknown token", self.url("1" * 32), ok, 404),
+        ]
+        for name, path, over, want in cases:
             with self.subTest(name):
-                # The first POST records, the rest hit the repeat page; each keeps the
-                # full page and DENY.
-                status, hdrs, body = self.req(srv, "POST", url, hdrs_in, body=b"")
-                self.assert_denied(hdrs)
-                self.assertIn('class="link"', body)           # the full page, with its back link
-        self.assertEqual(len(run.calls), 1)
-        # The confirm page and a HEAD of the route keep DENY.
-        self.assert_denied(self.req(srv, "HEAD", url, {"Sec-Fetch-Dest": "iframe"})[1])
-
-    def test_a_refused_framed_post_gets_the_full_denying_page(self):
-        """A cross-site page cannot get a frameable reply: the header is only
-        honoured after the same-origin check."""
-        srv, toks, run = self.ready()
-        url = self.url(toks["yes"])
-        for over in ({"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
-                     {"Sec-Fetch-Site": "same-site", "Origin": "https://evil.example"},
-                     {"Sec-Fetch-Site": "cross-site", "Origin": "null"}):
-            with self.subTest(over):
-                status, hdrs, body = self.req(srv, "POST", url, self.framed(srv, **over), body=b"")
-                self.assertEqual(status, 403)
-                self.assert_denied(hdrs)
-                self.assertIn("Cross-site request refused.", body)
-        bare = self.framed(srv)
+                status, hdrs, body = self.post(srv, path, **over)
+                self.assertEqual(status, want)
+                self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
+                self.assertIn("<main>", body)
+        bare = self.fetch(srv, **ok)
         del bare["Sec-Fetch-Site"], bare["Origin"]
         bare["_bare"] = 1
         status, hdrs, _ = self.req(srv, "POST", url, bare, body=b"")
         self.assertEqual(status, 403)
-        self.assert_denied(hdrs)
+        self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
         self.assertEqual(run.calls, [])
 
-    def test_unknown_token_and_login_refusals_stay_full_pages(self):
-        self.edition(["a"], answers_url=BASE, allowed_logins=[login("ada")])
-        self.file_channel("a", one(ask(), cid="a"))
+    def test_unoffered_answer_and_bad_length_stay_html(self):
         srv, toks, run = self.ready()
-        status, hdrs, body = self.req(srv, "POST", self.url("1" * 32),
-                                      self.framed(srv, **{"Tailscale-User-Login": login("ada")}),
-                                      body=b"")
+        status, hdrs, body = self.post(srv, self.url(toks["yes"], "zzz"))
         self.assertEqual(status, 404)
-        self.assert_denied(hdrs)
-        status, hdrs, _ = self.req(srv, "POST", self.url(toks["yes"]),
-                                   self.framed(srv, **{"Tailscale-User-Login": login("other")}),
-                                   body=b"")
-        self.assertEqual(status, 403)
-        self.assert_denied(hdrs)
+        self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
+        status, hdrs, _ = self.post(srv, self.url(toks["yes"]), **{"Content-Length": "abc"})
+        self.assertEqual(status, 400)
+        self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
         self.assertEqual(run.calls, [])
 
-    def test_framed_post_logs_like_any_other(self):
+    def test_without_the_accept_header_the_post_is_unchanged(self):
         srv, toks, run = self.ready()
-        self.req(srv, "POST", self.url(toks["yes"]), self.framed(srv), body=b"")
-        self.assertNotIn(toks["yes"], srv.logfile.getvalue())
-        self.assertEqual(len(self.log()), 2)
+        browser = {k: v for k, v in self.fetch(srv).items() if k != "Accept"}
+        browser.update({"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document",
+                        "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+        status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), browser, body=b"")
+        self.assertEqual(status, 200)
+        self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
+        self.assertIn("You chose: Yes", body)
+        self.assertIn('href="../../"', body)
 
-    def test_view_beacon_route_is_unchanged(self):
-        srv, toks, _ = self.ready()
-        _, hdrs, _ = self.req(srv, "GET", f"{BASE}/v/{DAY}/index", {"Sec-Fetch-Dest": "iframe"})
-        self.assert_denied(hdrs)
+    def test_json_never_for_a_get_and_every_response_keeps_deny(self):
+        srv, toks, run = self.ready()
+        status, hdrs, body = self.req(srv, "GET", self.url(toks["yes"]), {"Accept": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
+        self.assertIn("Confirm", body)
+        for h in (hdrs, self.post(srv, self.url(toks["yes"]))[1]):
+            self.assertEqual(h["X-Frame-Options"], "DENY")
+            self.assertEqual(h["Content-Security-Policy"],
+                             "default-src 'none'; style-src 'self' 'unsafe-inline'; "
+                             "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+
+    def test_json_state_does_not_leak_between_requests(self):
+        srv, toks, run = self.ready()
+        self.post(srv, self.url(toks["yes"]))
+        plain = {k: v for k, v in self.fetch(srv).items() if k != "Accept"}
+        status, hdrs, body = self.req(srv, "POST", self.url(toks["no"], "no"), plain, body=b"")
+        self.assertEqual(status, 410)
+        self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
+        self.assertIn("already answered: Yes", body)
+
+
+class TestStateRoute(AnswersCase):
+    """D71: `<prefix>/s/<token>[/<token>...]` tells a page which of its tokens
+    are already answered. Read-only, same checks as an answer."""
+
+    def tokens_of(self, n=3):
+        self.setup_edition(one(*[ask(f"q{i}") for i in range(n)], cid="a"))
+        srv, _toks, run = self.ready()
+        toks = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/yes"', self.page())
+        return srv, toks, run
+
+    def get(self, srv, toks, headers=None):
+        status, hdrs, body = self.req(srv, "GET", f"{BASE}/s/" + "/".join(toks), headers)
+        return status, hdrs, body
+
+    def test_reports_only_spent_tokens_and_what_was_chosen(self):
+        srv, toks, run = self.tokens_of()
+        self.assertEqual(json.loads(self.get(srv, toks)[2]), {"answered": {}})
+        self.req(srv, "POST", self.url(toks[1], "no"))
+        status, hdrs, body = self.get(srv, toks)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"answered": {toks[1]: {"answer": "no", "label": "No",
+                                                                   "state": "done"}}})
+        self.assertTrue(hdrs["Content-Type"].startswith("application/json"))
+        self.assertEqual(hdrs["Cache-Control"], "no-store")
+        self.assertEqual(hdrs["X-Frame-Options"], "DENY")
+        # An unknown token is simply absent; nothing says it is unknown.
+        self.assertEqual(json.loads(self.get(srv, ["1" * 32, toks[1]])[2])["answered"].keys(),
+                         {toks[1]})
+
+    def test_a_started_row_says_so(self):
+        srv, toks, run = self.tokens_of(1)
+        run.exc = OSError("gone")
+        self.req(srv, "POST", self.url(toks[0]))
+        self.assertEqual(json.loads(self.get(srv, toks)[2])["answered"][toks[0]]["state"], "started")
+
+    def test_read_only_and_not_logged(self):
+        srv, toks, run = self.tokens_of(2)
+        before = (self.log(), self.db().execute("SELECT COUNT(*) FROM token_state").fetchone()[0])
+        for _ in range(5):
+            self.get(srv, toks)
+        self.assertEqual((self.log(), self.db().execute("SELECT COUNT(*) FROM token_state").fetchone()[0]), before)
+        self.assertEqual(run.calls, [])
+        self.assertEqual(self.req(srv, "POST", f"{BASE}/s/{toks[0]}")[0], 405)
+        self.assertEqual(self.req(srv, "PUT", f"{BASE}/s/{toks[0]}")[0], 405)
+
+    def test_route_shape_is_anchored_and_bounded(self):
+        srv, toks, run = self.tokens_of(1)
+        t = toks[0]
+        for bad in (f"{BASE}/s/", f"{BASE}/s/{t[:31]}", f"{BASE}/s/{t}/", f"{BASE}/s/{t}?x=1",
+                    f"{BASE}/s/{t}/{t[:5]}", f"{BASE}/s/" + "/".join([t] * 17),
+                    f"{BASE}/s/{t.upper()}", f"{BASE}/s/../{t}"):
+            with self.subTest(bad[:60]):
+                self.assertEqual(self.req(srv, "GET", bad)[0], 404)
+        self.assertEqual(self.req(srv, "GET", f"{BASE}/s/" + "/".join([t] * 16))[0], 200)
+
+    def test_same_login_and_host_checks_as_an_answer(self):
+        self.edition(["a"], answers_url=BASE, allowed_logins=[login("ada")], allowed_hosts=["tap.example.net"])
+        self.file_channel("a", one(ask(), cid="a"))
+        srv, _t, run = self.ready()
+        tok = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/yes"', self.page())
+        good_hdr = {"Host": "tap.example.net", "Tailscale-User-Login": login("ada")}
+        self.assertEqual(self.get(srv, tok, good_hdr)[0], 200)
+        self.assertEqual(self.get(srv, tok, {**good_hdr, "Tailscale-User-Login": login("eve")})[0], 403)
+        self.assertEqual(self.get(srv, tok, {"Host": "other.example", "Tailscale-User-Login": login("ada")})[0], 421)
 
 
 class TestServe(AnswersCase):

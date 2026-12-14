@@ -494,14 +494,9 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .ask-form { margin: 0; height: 100%; }
 button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inherit; line-height: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
-/* D71: where the service's one-line reply to a tap shows. An empty frame under the
-   answers: nothing is visible before a tap, and no tap leaves the page. One text
-   line at the size the reply is set in (the service's compact page uses the same). */
-.ask-result { display: block; width: 100%; height: 1.6em; margin: 0; border: 0; background: transparent; font-size: var(--size-base); }
-/* End-page feedback (D56): up to ten answers as a 2-column grid of 56px targets (the reader rubric);
-   the last answer ("All good") spans the row. */
+/* End-page feedback (D56, D71): one button per channel in a 2-column grid of 56px
+   targets (the reader rubric); each is its own form, so any number can be tapped. */
 .ask-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-columns: auto; gap: 8px; }
-.ask-grid > li:last-child { grid-column: 1 / -1; }
 .ask-grid .ask-answer {
   display: block;
   height: auto;
@@ -517,17 +512,11 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
   overflow-wrap: normal;
   text-overflow: ellipsis;
 }
-/* "All good" is set apart from the channels, and carries no check mark: a tick
-   would read as already chosen. */
-.ask-grid > li:last-child { margin-top: 12px; }
-.ask-grid .ask-answer.tone-good { border-width: 3px; font-weight: 800; }   /* D56: the default reads as the default */
-.ask-grid .ask-answer.tone-good.ask-answer-off { border-width: 2px; font-weight: 400; }
 /* Closed (D62): the question is said once with its status below it, and the
    answers are dimmed: dashed, regular weight, no bold (an `opacity` would turn
    the text grey, which a low-contrast reader loses). The one that was chosen
    stays solid black. */
 .ask-grid .ask-answer-off { border-style: dashed; font-weight: 400; }
-.ask-grid .ask-answer.tone-good::before { content: none; }
 .end-feedback .ask-text { text-align: left; font-size: 20px; }
 .ask-answer-off { border-style: dashed; font-weight: 500; }
 /* A closed end-page ask (D62) is one line, then Home. */
@@ -544,6 +533,11 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 /* Closed state (D56, line D62): the status sits on its own line under the
    question, never run on after it ("...today? No longer open"). */
 .ask-status { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 700; }
+/* D71: the line edition.js writes under an ask after a tap (aria-live). A normal
+   block, so a long label wraps instead of clipping. */
+.ask-note { margin: 8px 0 0; font-size: var(--size-row); line-height: 1.25; font-weight: 400; text-align: left; }
+.ask-note:empty { margin: 0; }   /* present before a tap so a screen reader sees it change */
+.ask-note b { font-weight: 800; }
 .ask-text .ask-status { font-size: 18px; }
 
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under

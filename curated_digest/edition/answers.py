@@ -23,14 +23,19 @@ worst reach is this one file, which holds questions and taps and no credentials.
                  retry. A timeout, a crash, a killed service or a failed
                  write leaves `started`: spent, and shown as "may have run".
 
-D56: the end page can carry one more ask that no card declares, "Anything not
-worth reading today?", with one answer per channel plus "All good". It is an
-ask like any other, keyed (edition date, "_end", "not-worth-it"); the answer id
-is the channel id (or "all-good"). "_end" cannot be a channel id (ids start
-with a letter or digit), so it never collides with a card's ask. A recorded
-answer therefore carries the edition date and the channel id, and
-`answers list --json` returns them as `date`, `channel: "_end"`, `ask_id:
-"not-worth-it"` and `answer`. One answer per edition, by the one-use rule.
+D56, reworked in D71: the end page can carry asks that no card declares, one per
+channel, "Not useful today?", each with the one answer "<channel title>". A tap
+flags that channel as not worth reading. Each is an ask like any other with its
+own token, keyed (edition date, "_end", "not-worth-it:<channel id>"); the answer
+id is the channel id. "_end" cannot be a channel id (ids start with a letter or
+digit), so it never collides with a card's ask. A recorded tap therefore carries
+the edition date and the channel id, and `answers list --json` returns them as
+`date`, `channel: "_end"`, `ask_id: "not-worth-it:<channel id>"` and `answer:
+<channel id>`. The handler is still run as `<handler> edition:_end <channel id>
+not-worth-it`. Any number of channels may be flagged in an edition; each only
+once (the one-use rule per token). Rows from before D71 have `ask_id:
+"not-worth-it"` and `answer` a channel id or "all-good" (one answer per edition);
+they stay readable. A viewed end page (D69) with no taps means nothing was flagged.
 
 D69: `views` is the reading signal: one row per page load of an edition page,
 written by the answer service when the page's beacon image is fetched.
@@ -67,9 +72,10 @@ VIEW_DEDUPE_SECONDS = 10                   # D69: an identical view inside this 
 VIEWS_PER_HOUR_MAX = 600                   # D69: a flood stops growing the table (one reader makes dozens a day)
 
 FEEDBACK_CHANNEL = "_end"               # D56: the pseudo-channel the end page's ask lives under
-FEEDBACK_ASK_ID = "not-worth-it"
-FEEDBACK_ALL_GOOD = "all-good"
-FEEDBACK_TEXT = "Anything not worth reading today?"
+FEEDBACK_ASK_ID = "not-worth-it"        # the handler's third argument; the stored ask id is this + ":<channel id>"
+FEEDBACK_ALL_GOOD = "all-good"          # D71: no longer offered; old rows keep it, and no channel may take it as an id
+FEEDBACK_TEXT = "Not useful today?"     # the question stored with each channel's token
+FEEDBACK_HEADING = "Not useful today? Tap each one."   # the end page's one heading
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS answer_tokens (
@@ -142,15 +148,16 @@ def connect(cfg, *, create=True):
     return conn
 
 
-def feedback_ask(channels):
-    """D56: the end-page ask for these manifest channel entries, in edition
-    order: one answer per channel that has a card (not `unavailable`, and D63 not
-    `sat_out`: there is nothing on the edition to call not worth it) and has not
-    opted out (D70: manifest `end_feedback: false`), then
-    "All good". The same function mints and renders, so the page finds the
-    token the build minted. A channel id that is not a valid answer id is
-    left out (config load refuses such ids when the feedback is on). Returns
-    None when no channel qualifies."""
+def feedback_asks(channels):
+    """D56, D71: the end page's asks for these manifest channel entries, in
+    edition order: one per channel that has a card (not `unavailable`, and D63
+    not `sat_out`: there is nothing on the edition to call not worth it) and has
+    not opted out (D70: manifest `end_feedback: false`). Each is an Ask with the
+    one answer "<channel title>" (answer id = channel id) and ask id
+    "not-worth-it:<channel id>". The same function mints and renders, so the
+    page finds the token the build minted. A channel id that is not a valid
+    answer id is left out (config load refuses such ids when the feedback is
+    on). Returns [(channel id, Ask)]; empty when no channel qualifies."""
     out = []
     for e in channels:
         cid, title = e.get("id"), e.get("title")
@@ -159,21 +166,26 @@ def feedback_ask(channels):
                 or not isinstance(title, str) or not title.strip()
                 or not actions.ACTION_ID_RE.fullmatch(cid) or cid == FEEDBACK_ALL_GOOD):
             continue
-        out.append(cardmod.Answer(cid, title.strip()[:actions.LABEL_MAX]))
-    if not out:
-        return None
-    out.append(cardmod.Answer(FEEDBACK_ALL_GOOD, "All good", "good"))
-    return cardmod.Ask(FEEDBACK_ASK_ID, FEEDBACK_TEXT, tuple(out))
+        out.append((cid, cardmod.Ask(
+            f"{FEEDBACK_ASK_ID}:{cid}", FEEDBACK_TEXT,
+            (cardmod.Answer(cid, title.strip()[:actions.LABEL_MAX]),))))
+    return out
 
 
-FEEDBACK_MAX_CHANNELS = 12    # D70: channel buttons (plus "All good") the end page holds at 412 x 714
+FEEDBACK_MAX_CHANNELS = 12    # D70: channel buttons the end page holds at 412 x 714
 
 
 def feedback_overflow(channels) -> int:
-    """D70/D71: how many channel buttons the end-page ask has beyond what the
-    page fits (0 when it fits or there is no ask)."""
-    fb = feedback_ask(channels)
-    return max(0, len(fb.answers) - 1 - FEEDBACK_MAX_CHANNELS) if fb else 0
+    """D70/D71: how many channel buttons the end page has beyond what it fits
+    (0 when it fits or there is nothing to ask)."""
+    return max(0, len(feedback_asks(channels)) - FEEDBACK_MAX_CHANNELS)
+
+
+def handler_item(channel, ask_id) -> str:
+    """The third argument the handler receives. For a card's ask it is the ask
+    id; for the end page it is "not-worth-it" (the channel flagged is the second
+    argument), the shape handlers have always been called with (D56)."""
+    return ask_id.split(":", 1)[0] if channel == FEEDBACK_CHANNEL else ask_id
 
 
 def _now() -> int:
@@ -247,9 +259,8 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
         wanted += [(ch.id, b) for s in c.screens for b in s.blocks
                    if isinstance(b, cardmod.Ask)]
     if getattr(cfg, "end_feedback", False):
-        fb = feedback_ask(buildmod.read_manifest(cfg, date).get("channels", []))
-        if fb:
-            wanted.append((FEEDBACK_CHANNEL, fb))
+        wanted += [(FEEDBACK_CHANNEL, ask) for _cid, ask in
+                   feedback_asks(buildmod.read_manifest(cfg, date).get("channels", []))]
     if not wanted:
         return counts
     conn = connect(cfg)
