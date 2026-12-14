@@ -1,6 +1,6 @@
 # Heads Up
 
-![A Telegram digest on a phone beside the morning edition front page on a reading device](docs/assets/banner.png)
+![The Telegram digest on a phone beside the morning edition front page on an eReader, drawn to scale](docs/assets/banner.png)
 
 ## What it is
 
