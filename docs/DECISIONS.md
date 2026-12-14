@@ -2263,3 +2263,61 @@ a percentage of the plot width) per character.
 should check it in greyscale first); the text-width estimate is wrong on a face wider
 than Noto Sans (the same remedy as D74's margin); the right strip's extra width costs
 a chart too much plot (then shorten the label to the value).
+### D77. Per-story reactions: "More like this" and "Not for me" on a story screen
+The reader had no way to say, on the page, that a story was the kind of thing they want
+more of or less of. The only inbound taps were an ask a writer wrote (D48) and the end
+page's per-channel "not worth it" (D56, D71), which is a verdict on a channel, not a
+story. Editorial rule upstream is one story per screen, so the unit is a screen.
+
+- **Card.** A screen may carry `react: {"id": "<item key>"}`. The id matches
+  `[a-z0-9][a-z0-9._-]{0,47}`; the object is closed (an unknown key rejects the card);
+  ids are unique within a card; a screen with an `ask` block may not also carry `react`
+  (one question per screen); and a card ask may not use the id `react:<id>` of a reaction
+  it also declares. It is stored only when set, as `{"id": ...}`. Like tile `fyi` (D67) it
+  is never accepted from a model: `model_writer.check_reply` rejects it and the instance
+  attaches it after the model has written.
+- **Build.** For each screen with `react`, `mint_for_build` mints an ask by the same path
+  as a card ask (`_mint_one`, so tokens are stable per D48 and an answered one mints
+  nothing), keyed (date, channel, ask id `react:<id>`), from `answers.react_ask`: answers
+  `more` "More like this" and `less` "Not for me", no tone (nothing is recommended), and
+  a stored question that is never drawn. With `answers_url` unset nothing is minted and
+  nothing is drawn. The handler runs unchanged as
+  `<handler> edition:<channel> more|less react:<id>` and `answers list --json` rows carry
+  that ask id. A channel that opted out of the end-page ask (D70) is unaffected.
+- **Render.** One row at the end of the screen's content, above the pager, on the last
+  page of the screen when D74 split it; never on the front, In brief or end page. It is
+  just the two D68 one-tap forms: plain outlined pill buttons (2px border, 28px radius,
+  regular 17px black labels, a leading "+" on More like this and a minus on Not for me), each
+  56px tall, inset 12px each side so their edges miss the pager's; a first look read as a
+  second pager row. No question text, no "Recommended", no rule, no top
+  margin and no status slot: state lives in the buttons. Chosen is "check, label", bold
+  with a 4px border; the other is dashed. A failed record (or a network error) shows
+  "Not recorded" in the tapped button and leaves it open, so the next tap on either button of the ask restores the label and retries; the box never changes size. The row is anchored above the pager (`.blocks` is a
+  flex column, the row has `margin-top: auto`), 8px clear of it, and is told apart from
+  the filled pager by being outlined on white. `edition.js` handles it as a card ask
+  (in place, `textContent` only, a second tap ignored while in flight, restored after a
+  reload) minus the slot. With script off the form posts to the service (D68). The row is
+  drawn only for an open or answered token; a stale channel's (D48) or an expired one gets
+  none, so there is no dead button.
+- **Fit (D74) and the writers' budget.** `site.REACT_ROW_PX = 64` (56px of buttons plus the
+  8px gap) is what a writer budgets for a story that carries a reaction: the instance
+  trims that story's fit budget by 64px. `paginate` appends the row to the screen's last
+  unit, so every cut is measured with it, a page that fit and gains the row is split
+  rather than scrolled, and it travels with the closing button. It is not reserved when
+  answers are off or the channel is stale. The D74 sweep runs again with a reaction on
+  every story screen at 412 x 714 and 360 x 740.
+- **Why this small.** Measured on two real editions (12-13 and 12-14), a 128px row (rule,
+  status slot, margins, 24px gap) pushed 6 of 7 one-page story screens onto a second page,
+  and a 74px row still pushed 3 of 7. Fewer screens is a core rule of the edition, so the
+  row is only what a tap needs, and the cost is paid in the writers' budget instead.
+- **Why a row and not an ask block.** An ask is a question the writer wrote and the
+  reader is asked to answer; this is an optional signal the reader volunteers about the
+  story in front of them. A writer-declared ask would have cost a block of height on every
+  story and invited a different question each day; the key is a fixed pair so the signal
+  is comparable across days, and it is the instance that attaches it.
+
+**Revisit if:** a story needs more than two reactions, a screen carries more than one
+story (the unit would then be a block), a reader taps these by mistake next to the pager
+(the row is 8px above the pager), or the signal should be undoable (a
+toggle, as the end page's flags are).
+*2026-12-14*

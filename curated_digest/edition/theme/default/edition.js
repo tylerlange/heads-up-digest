@@ -14,6 +14,11 @@
    button per channel: a tap marks the button ("cross, label"), a second tap
    clears it, and nothing else on the page changes, so there is no line.
 
+   D77: a story screen's reaction row ("More like this", "Not for me") is two
+   one-use forms like a card's ask, but with no status slot: the chosen button
+   reads "check, label", the other closes, and a failed record shows "Not recorded"
+   in the tapped button and leaves it open; the next tap retries.
+
    D73 adds three things, each optional and each silent when it cannot work:
    the next and previous page are prefetched and a horizontal swipe turns the
    page (the Next and Back links stay the way without script); the page asks
@@ -60,7 +65,8 @@
   }
 
   function labelOf(el) {
-    return el.textContent.replace(GLYPH, "");
+    var kept = el.getAttribute("data-label");   // D77: a flashed button's own label
+    return kept || el.textContent.replace(GLYPH, "");
   }
 
   // The status slot of a card's ask, between the question and the buttons. The
@@ -73,12 +79,13 @@
       n.className = "ask-slot";
       n.setAttribute("aria-live", "polite");
       var list = section.querySelector(".ask-answers");
-      section.insertBefore(n, list);
+      list.parentNode.insertBefore(n, list);
     }
     return n;
   }
 
   function say(form, parts) {
+    if (form.closest(".b-react")) return;   // D77: the reaction row has no slot; its buttons say it
     var section = form.closest(".b-ask") || form.parentNode;
     var n = slotFor(section);
     while (n.firstChild) n.removeChild(n.firstChild);
@@ -134,7 +141,38 @@
     window.location.assign(form.action);
   }
 
+  // D77: a failed record shows "Not recorded" in the tapped button (textContent, the same
+  // box) and leaves it open. The next tap on either button of the ask puts the label back (unflash) and retries.
+  function flash(form) {
+    var button = form.querySelector("button");
+    if (!button || button.getAttribute("data-label")) return;
+    button.setAttribute("data-label", button.textContent);
+    button.textContent = "Not recorded";
+  }
+
+  function unflash(form) {
+    var button = form.querySelector("button");
+    var label = button && button.getAttribute("data-label");
+    if (!label) return;
+    button.textContent = label;
+    button.removeAttribute("data-label");
+  }
+
+  function applyReact(form, info, reply) {
+    switch (reply.result) {
+      case "recorded":
+        return close(info.token, info.answer);
+      case "already":
+        return close(info.token, reply.answer);
+      case "failed":
+        return flash(form);
+      default:                        // may_have_run, closed: nothing chosen
+        return close(info.token, null);
+    }
+  }
+
   function apply(form, info, reply) {
+    if (form.closest(".b-react")) return applyReact(form, info, reply);
     if (isToggle(form)) {
       switch (reply.result) {
         case "recorded":
@@ -169,6 +207,7 @@
   }
 
   function fallback(form) {
+    if (form.closest(".b-react")) return flash(form);   // D77: say so in the button, stay put
     if (isToggle(form)) return toPage(form);   // a second POST could undo the first
     form.submit();                              // the ordinary D68 navigation
   }
@@ -179,6 +218,7 @@
     ev.preventDefault();
     if (!info) return fallback(form);
     if (busy[info.token]) return;     // a second tap while the first is in flight
+    formsOf(info.token).forEach(unflash);   // D77: any button of this ask that says "Not recorded"
     busy[info.token] = touched[info.token] = true;
     fetch(form.action, {
       method: "POST",
@@ -249,7 +289,7 @@
     if (!forms.length) return;
     forms.forEach(function (f) {
       f.addEventListener("submit", onSubmit);
-      if (!isToggle(f)) slotFor(f.closest(".b-ask") || f.parentNode);
+      if (!isToggle(f) && !f.closest(".b-react")) slotFor(f.closest(".b-ask") || f.parentNode);
     });
     restore(forms);
   }

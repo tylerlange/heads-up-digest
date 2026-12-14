@@ -251,6 +251,12 @@ class TestRejections(ModelCase):
             d["tile"]["fyi"] = value
             self.assertIn("tile fyi is not allowed", self.rejected(json.dumps(d)), value)
 
+    def test_screen_react_is_not_model_output(self):
+        # D77: which stories take a reaction row is the instance's call, not a model's.
+        d = json.loads(reply())
+        d["screens"][0]["react"] = {"id": "story-1"}
+        self.assertIn("screen react is not allowed", self.rejected(json.dumps(d)))
+
     def test_unknown_block_and_extra_key(self):
         d = json.loads(reply())
         d["screens"][0]["blocks"].append({"type": "html", "text": "x"})

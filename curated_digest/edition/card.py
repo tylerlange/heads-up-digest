@@ -42,6 +42,12 @@ card needs the reader today. The renderer moves such a channel off the front
 page onto an "In brief" page, unless the channel is stale or unavailable. Like
 `trend` it is never accepted from a model: the instance sets it afterwards.
 
+D77: a screen may add `react`: `{"id": "<item key>"}` (REACT_ID_RE), the story this
+screen is about. The build mints a "More like this" / "Not for me" pair for it and the
+page draws one compact row at the end of the screen. Ids are unique within a card, a
+screen with an `ask` block may not carry one (one question per screen), and like `fyi`
+it is never accepted from a model: the instance attaches it after the model has written.
+
 R31: a card is untrusted however it was made, because a writer may be a
 script that read the open web or, later, a model. Validation is strict and
 closed: an unknown key, an unknown block type, a wrong type, an over-limit
@@ -66,6 +72,10 @@ TITLE_MAX = 120
 # starts with a letter or digit (never reads as an option) and stays short.
 ASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9._:-]{0,63}")
 ASK_TEXT_MAX = 300
+# D77: a screen's reaction key. The ask it mints is "react:<id>", so the longest key
+# keeps the ask id inside ASK_ID_RE's 64 characters.
+REACT_PREFIX = "react:"   # the minted ask id is REACT_PREFIX + id (answers.react_ask)
+REACT_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")
 
 # type -> (required keys, optional keys). Closed: anything else is rejected.
 BLOCK_KEYS = {
@@ -271,6 +281,7 @@ class Spark:
 class Screen:
     title: str
     blocks: tuple
+    react: str | None = None   # D77: the story key a reaction row is minted for
 
 
 @dataclass(frozen=True)
@@ -581,6 +592,15 @@ def _ask(raw, where) -> Ask:
     return Ask(aid, text, tuple(out))
 
 
+def _react(raw, where) -> str:
+    """D77: a screen's `react` block, `{"id": ...}`; returns the id."""
+    _obj(raw, where, {"id"})
+    rid = _str(raw["id"], f"{where}.id", limit=48)
+    if not REACT_ID_RE.fullmatch(rid):
+        _fail(f"{where}.id", f"must match {REACT_ID_RE.pattern}")
+    return rid
+
+
 def external_ask(raw, where="asks[0]") -> Ask:
     """D72: an ask from outside any card, as `{"ask_id", "question", "answers"}`.
     It goes through the same rules as a card's ask (`_ask`): ask id and answer id
@@ -667,7 +687,7 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
     screens = []
     for i, rs in enumerate(raw_screens):
         w = f"card.screens[{i}]"
-        _obj(rs, w, {"title", "blocks"})
+        _obj(rs, w, {"title", "blocks"}, {"react"})
         title = _str(rs["title"], f"{w}.title", limit=TITLE_MAX)
         raw_blocks = _list(rs["blocks"], f"{w}.blocks")
         if len(raw_blocks) > max_blocks_per_screen:
@@ -676,14 +696,24 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
         chars = len(title) + sum(_size(b) for b in blocks)
         if chars > max_chars_per_screen:
             _fail(w, f"{chars} characters, limit {max_chars_per_screen}")
-        screens.append(Screen(title, blocks))
-    seen = set()
+        react = _react(rs.get("react"), f"{w}.react") if "react" in rs else None
+        if react and any(isinstance(b, Ask) for b in blocks):
+            _fail(w, "react and an ask on one screen (one question per screen, D77)")
+        screens.append(Screen(title, blocks, react))
+    seen, reacts = set(), set()
     for sc in screens:
         for b in sc.blocks:
             if isinstance(b, Ask):
                 if b.id in seen:
                     _fail("card", f"duplicate ask id {b.id!r}")
                 seen.add(b.id)
+        if sc.react:
+            if sc.react in reacts:
+                _fail("card", f"duplicate react id {sc.react!r}")
+            reacts.add(sc.react)
+    for b_id in seen:   # D77: the minted ask is "react:<id>"; a card's own ask may not take it
+        if b_id.startswith(REACT_PREFIX) and b_id[len(REACT_PREFIX):] in reacts:
+            _fail("card", f"ask id {b_id!r} collides with a react id")
     return Card(channel_id, stamp, tile, tuple(screens))
 
 
@@ -711,4 +741,7 @@ def to_json(card: "Card | SitOut") -> str:
         card = asdict(card)
         if not card["tile"]["fyi"]:   # D67: stored only when set, so older cards round-trip unchanged
             del card["tile"]["fyi"]
+        for sc in card["screens"]:    # D77: the wire form is {"id": ...}, stored only when set
+            if sc["react"]:
+                sc["react"] = {"id": sc["react"]}
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
