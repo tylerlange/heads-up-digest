@@ -270,6 +270,19 @@ class TestFit(unittest.TestCase):
         self.assertTrue(all(p.react is None for p in a))
         self.assertTrue(all(isinstance(x, cardmod.Text) for p in b for x in p.blocks))
 
+    def test_a_react_screen_with_no_blocks_is_one_page_with_the_row(self):
+        for s in (cardmod.Screen("T", (), "s1"),
+                  cardmod.Screen("T", (cardmod.Heading("T"),), "s1")):    # heading promoted to h1
+            pages = site.paginate("Chan", s, answers=True)
+            self.assertEqual([p.react for p in pages], ["s1"])
+            self.assertEqual([p.closing for p in pages], [True])
+
+    def test_a_screen_of_three_or_more_pages_has_the_row_on_the_last_only(self):
+        s = cardmod.Screen("T", tuple(cardmod.Text(fit.prose(900, i)) for i in range(6)), "s1")
+        pages = site.paginate("Chan", s, answers=True)
+        self.assertGreaterEqual(len(pages), 3)
+        self.assertEqual([p.react for p in pages], [None] * (len(pages) - 1) + ["s1"])
+
     def test_no_answers_url_no_row_no_split(self):
         s = cardmod.Screen("T", (cardmod.Text(fit.prose(700)),), "s1")
         pages = site.paginate("Chan", s, answers=False)
@@ -339,7 +352,8 @@ class TestInBrowser(unittest.TestCase):
                             rows += 1
                             m = json.loads(row)
                             self.assertAlmostEqual(m["h"], site.REACT_ROW_PX, delta=0.5)
-                            self.assertLessEqual(m["bottom"], m["nav"], "row overlaps the pager")
+                            self.assertGreaterEqual(m["nav"] - m["bottom"], 24 - 0.5,
+                                                    "row under 24px from the pager")
                             for h, left, right in m["t"]:
                                 self.assertGreaterEqual(h, 56)
                                 self.assertGreaterEqual(left, 16)
@@ -409,7 +423,7 @@ class TestTapInPlace(ReactCase):
         self.assertEqual(c.eval("window.__stay"), 1, "the page navigated")
         self.assertEqual(c.eval("location.pathname"), c.eval("window.__path"))
         self.assertEqual(c.eval("document.querySelector('.b-react .ask-slot').textContent"),
-                         "✓ Recorded")
+                         "Recorded")
         self.assertEqual(c.eval("document.querySelectorAll('.b-react form').length"), 0)
         self.assertEqual(c.eval(
             "document.querySelector('.react-answer.ask-answer-off').textContent"),

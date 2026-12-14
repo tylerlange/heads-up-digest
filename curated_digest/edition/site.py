@@ -700,7 +700,11 @@ def _ask(b, base, state) -> str:
             f'{"".join(items)}</ul></section>')
 
 
-REACT_ROW_PX = 88   # D77: 2px rule, 8px, the 18px status slot, 4px, one 56px button (measured, test_edition_react)
+# D77: 16px clear above, 2px rule, 8px, the 18px status slot, 4px, one 56px button (measured,
+# test_edition_react). The row is anchored above the pager (flex column, margin-top auto) with
+# 14px (normal) or 20px (tight) below it, which with the pager's 10px or 4px makes 24px.
+REACT_ROW_PX = 104
+REACT_BELOW_PX = {False: 14, True: 20}
 
 
 def _react(react_id, base, state) -> str:
@@ -733,8 +737,9 @@ def _react(react_id, base, state) -> str:
             items.append(f'<li><span class="ask-answer react-answer ask-answer-off">'
                          f'{_e(a.label)}</span></li>')
     slot = "" if live else "<b>Answered</b>"
-    return (f'<section class="b-react"><p class="ask-slot" aria-live="polite">{slot}</p>'
-            f'<ul class="ask-answers ask-n-2 react-answers">{"".join(items)}</ul></section>')
+    return (f'<section class="b-react"><div class="react-in">'
+            f'<p class="ask-slot" aria-live="polite">{slot}</p>'
+            f'<ul class="ask-answers ask-n-2 react-answers">{"".join(items)}</ul></div></section>')
 
 
 def _feedback(asks, base, token_for, date) -> str:
@@ -1639,7 +1644,7 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
     if isinstance(b, cardmod.Link):
         return 0, max(56.0, 34 + 23.4 * _wrap(b.text, w - 32, 18, True)), gap
     if isinstance(b, _ReactRow):
-        return 0, REACT_ROW_PX, gap
+        return 0, REACT_ROW_PX, REACT_BELOW_PX[tight]
     if isinstance(b, cardmod.Ask):
         n = len(b.answers)
         layout = _ask_layout([a.label for a in b.answers])
@@ -1677,7 +1682,8 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
                            marks=len(attach.get(i, ())) if multi else 0))
     if strip:
         items.append(strip)
-    flex = any(isinstance(blocks[i], cardmod.Spark) for i in kept)   # a flex column: margins add
+    # a flex column: margins add (a chart page, and a page with the D77 row, which is anchored)
+    flex = any(isinstance(blocks[i], (cardmod.Spark, _ReactRow)) for i in kept)
     main, prev = 0.0, None
     for mt, h, mb in items:
         main += (mt if prev is None else mt + prev if flex else max(mt, prev)) + h

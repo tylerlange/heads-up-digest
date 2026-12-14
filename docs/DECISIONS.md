@@ -2286,7 +2286,7 @@ story. Editorial rule upstream is one story per screen, so the unit is a screen.
   that ask id. A channel that opted out of the end-page ask (D70) is unaffected.
 - **Render.** One compact row at the end of the screen's content, above the pager, on the
   last page of the screen when D74 split it; never on the front, In brief or end page. A
-  2px rule, the D71 status slot (a fixed 18px line, so a tap moves nothing), then two
+  2px rule (16px clear above it so it never reads as an underline), the D71 status slot (a fixed 18px line, so a tap moves nothing), then two
   D68 one-tap forms with plain outlined buttons, 17px black labels, each 56px tall and
   inside the side margins like every other control. There is no question text and no
   "Recommended", so it reads below a real ask. The chosen answer is "check, label" in bold
@@ -2296,7 +2296,7 @@ story. Editorial rule upstream is one story per screen, so the unit is a screen.
   `.b-ask, .b-react`. With script off the form posts to the service (D68). The row is
   drawn only for an open or answered token; a stale channel's (D48) or an expired one gets
   none, so there is no dead button.
-- **Fit (D74).** The row is a block of 88px (`REACT_ROW_PX`) that `paginate` appends to
+- **Fit (D74).** The row is a block of 104px (`REACT_ROW_PX`), anchored above the pager (a flex column, `margin-top: auto`, 24px clear of the pager) so it sits in the same place on every story. `paginate` appends to
   the screen's last unit, so every cut is measured with it, a page that fit and gains the
   row is split rather than scrolled, and it travels with the closing button. It is not
   reserved when answers are off or the channel is stale. The fit sweep of D74 runs again

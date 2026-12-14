@@ -223,7 +223,7 @@ def feedback_overflow(channels) -> int:
     return max(0, len(feedback_asks(channels)) - FEEDBACK_MAX_CHANNELS)
 
 
-REACT_PREFIX = "react:"
+REACT_PREFIX = cardmod.REACT_PREFIX
 REACT_TEXT = "More like this?"     # stored with the token, never drawn on the page (D77)
 REACT_ANSWERS = (cardmod.Answer("more", "More like this"), cardmod.Answer("less", "Not for me"))
 

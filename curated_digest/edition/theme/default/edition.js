@@ -78,7 +78,7 @@
       n.className = "ask-slot";
       n.setAttribute("aria-live", "polite");
       var list = section.querySelector(".ask-answers");
-      section.insertBefore(n, list);
+      list.parentNode.insertBefore(n, list);
     }
     return n;
   }
@@ -153,7 +153,8 @@
     }
     switch (reply.result) {
       case "recorded":
-        say(form, [{ bold: CHECK + "Recorded" }]);
+        // the reaction row's chosen button carries the check; its status is plain
+        say(form, [{ bold: (form.closest(".b-react") ? "" : CHECK) + "Recorded" }]);
         close(info.token, info.answer);
         return;
       case "already":

@@ -74,6 +74,7 @@ ASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9._:-]{0,63}")
 ASK_TEXT_MAX = 300
 # D77: a screen's reaction key. The ask it mints is "react:<id>", so the longest key
 # keeps the ask id inside ASK_ID_RE's 64 characters.
+REACT_PREFIX = "react:"   # the minted ask id is REACT_PREFIX + id (answers.react_ask)
 REACT_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")
 
 # type -> (required keys, optional keys). Closed: anything else is rejected.
@@ -711,7 +712,7 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
                 _fail("card", f"duplicate react id {sc.react!r}")
             reacts.add(sc.react)
     for b_id in seen:   # D77: the minted ask is "react:<id>"; a card's own ask may not take it
-        if b_id.startswith("react:") and b_id[len("react:"):] in reacts:
+        if b_id.startswith(REACT_PREFIX) and b_id[len(REACT_PREFIX):] in reacts:
             _fail("card", f"ask id {b_id!r} collides with a react id")
     return Card(channel_id, stamp, tile, tuple(screens))
 
