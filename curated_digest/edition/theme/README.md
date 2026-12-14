@@ -118,6 +118,15 @@ other tones: meaning, never the only carrier of it. The theme receives no new
 placeholder; the renderer produces the whole block, escaped, and no script or
 event handler is needed.
 
+## View beacon (D69)
+
+With answers enabled and `views` not `false`, the renderer adds
+`<img class="seen" src="..." alt="" width="1" height="1" aria-hidden="true">` last in
+the body of every page, after the theme's own markup (a page with no `</body>` gets
+none). No placeholder is involved. The theme should give `.seen` no space and no tap
+target (the default: `position: absolute; width: 1px; height: 1px; opacity: 0;
+pointer-events: none`). The image is never visible content.
+
 ## Freshness line (D56)
 
 `$freshness` sits in the home masthead on its own row under the long date (the

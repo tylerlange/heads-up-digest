@@ -14,6 +14,9 @@ when a live token exists, and as plain text otherwise. D68: a live answer is a
 one-button POST form, so one tap records (a link would need a second page load
 on the confirm page). The renderer never mints; it is handed a lookup function.
 
+D69: with answers enabled, every page ends with a decorative 1x1 image that
+reports the page load to `<answers_base>/v/<edition date>/<page slug>`.
+
 R29/R31: card text is untrusted. Every piece of it goes through `_e`, and a
 url is re-checked here even though card.validate already rejected a bad one,
 because the stored file is read back from disk. Nothing from a card is ever
@@ -699,6 +702,21 @@ def _fill(template: Template, name, **values) -> str:
         raise ThemeError(f"{name}: {e}") from e
 
 
+DATE_RE = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+def _with_seen(page, base, date, slug) -> str:
+    """D69: the view beacon, last in the body so it never delays the visible
+    page. Added here, not through a theme placeholder, so every theme gets it.
+    `slug` is the page's file name without `.html`. A page with no `</body>`
+    is left alone."""
+    if not base or not DATE_RE.fullmatch(str(date)):
+        return page
+    tag = (f'<img class="seen" src="{_e(f"{base}/v/{date}/{slug}")}" alt="" '
+           'width="1" height="1" aria-hidden="true">\n')
+    return page.replace("</body>", tag + "</body>", 1)
+
+
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -1093,8 +1111,9 @@ def _screen_parts(channel_title, screen):
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
-           token_for=None, end_feedback=False) -> dict:
+           token_for=None, end_feedback=False, views=False) -> dict:
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
+    `views` (D69) adds the view beacon to every page; it needs `answers_base`.
     `token_for(date, channel id, ask)` returns ("open", token),
     ("answered", label) or None (answers.ask_state); it
     is not consulted for a stale channel, whose asks are never open (D48)."""
@@ -1222,4 +1241,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                               end_class=" end-feedback" if feedback else "",
                               home='<a class="home" href="index.html">Home</a>',
                               css=css_href)
+    if views and answers_base:    # D69: every page reports its own load
+        for name in list(files):
+            if name.endswith(".html"):
+                files[name] = _with_seen(files[name], answers_base,
+                                         manifest["date"], name[:-len(".html")])
     return files

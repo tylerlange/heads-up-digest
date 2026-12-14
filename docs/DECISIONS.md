@@ -1670,3 +1670,45 @@ at all. The cost of the second page was the reason.
 (the service then refuses every tap with 403 and the log row says which headers it saw),
 or the reader needs a confirmation step back for some asks.
 *2026-12-13*
+
+### D69. Reading signal: an optional view beacon
+An operator could not tell whether, or when, an edition was read, so a build that
+quietly stopped being opened looked the same as one that was.
+
+- **Beacon.** With `answers_url` set and `views` not `false`, the renderer adds
+  `<img class="seen" src="<answers_url>/v/<edition date>/<page slug>" alt="" width="1" height="1" aria-hidden="true">`
+  last in the body of every page it writes (`index`, `<channel id>-<n>`, `brief`, `end`).
+  The renderer adds it to the finished page, so a theme needs no placeholder and an
+  existing theme gets it. The default theme gives `.seen` no space and no tap target.
+- **Route.** `edition answers serve` gains one anchored route,
+  `<prefix>/v/<YYYY-MM-DD>/<slug>`. The date must be a real date and the slug one of
+  `index`, `brief`, `end` or `<channel id>-<1 to 6>`; anything else is a 404 before the
+  database is touched. Host and `allowed_logins` are checked as for an answer (421,
+  403). A GET by an allowed login appends one row and answers `204 No Content` with
+  `Cache-Control: no-store` and the service's usual security headers. A HEAD records
+  nothing, a POST is 405. It runs no handler and reads or changes no token.
+- **Store.** A `views` table (`at`, `login`, `date`, `slug`) in `answers.db`, created by
+  the schema's `CREATE ... IF NOT EXISTS` like every other table, append-only by trigger
+  as `answer_log` is. It holds no address, user agent, token or query.
+- **Bounded growth.** An identical (login, date, slug) inside 10 seconds is not a new
+  row, so a reload storm is one row. A hard cap of 600 rows an hour (one reader makes
+  dozens a day) stops any other flood; both still answer 204. The slug is not checked
+  against the edition's own channel list, so a name that fits the pattern but is not a
+  page is recorded; the cap bounds that.
+- **Read surface.** `edition views list --json [--days N]`, rows
+  `{date, page, login, at}` oldest first. Operators never read the database directly
+  (D48).
+- **Privacy.** It records the page loads of the configured owner logins, on a private
+  network, kept locally in that one file, and it is never sent anywhere. With
+  `allowed_logins` unset the login is empty and the proxy is the only wall. A page
+  embedded by a hostile site can make the owner's browser fetch the image and so add a
+  row; a row is all it can do. `views: false` in `edition.yaml` removes the beacon from
+  the pages and the route from the service, which then answers 404.
+
+**Why an image and not script or a redirect:** the pages carry no script (D47), and the
+beacon must not change what the reader sees or how long it takes. An image fetched
+after the visible page is the smallest thing that can report a load.
+
+**Revisit if:** the signal is wanted per card rather than per page, or rows should be
+pruned (the trigger forbids deletes today, and the volume does not need it).
+*2026-12-13*

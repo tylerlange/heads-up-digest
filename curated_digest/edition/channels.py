@@ -163,6 +163,9 @@ class EditionConfig:
     # D56: `end: {feedback: true}` puts the "anything not worth reading" ask on
     # the end page.
     end_feedback: bool = False
+    # D69: the view beacon and its route. On by default, and only ever active
+    # when answers_url is set; `views: false` removes both.
+    views: bool = True
 
     @property
     def root(self) -> Path:
@@ -238,6 +241,15 @@ def _answers_keys(d, path) -> dict:
     return out
 
 
+def _views_key(d, path) -> dict:
+    """D69: validate `views` of edition.yaml."""
+    if "views" not in d:
+        return {}
+    if not isinstance(d["views"], bool):
+        raise EditionConfigError(path, "views must be true or false")
+    return {"views": d["views"]}
+
+
 FEEDBACK_ANSWER_ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,15}")   # actions.ACTION_ID_RE
 FEEDBACK_ALL_GOOD = "all-good"
 
@@ -306,7 +318,8 @@ def load(edition_dir=None):
         d = _yaml(path)
         _keys(d, path, {"title", "channels"},
               {"theme", "site_dir", "limits", "answers_url", "back_url",
-               "allowed_logins", "answer_ttl_hours", "allowed_hosts", "end"})
+               "allowed_logins", "answer_ttl_hours", "allowed_hosts", "end",
+               "views"})
         title = _text(d, "title", path)
         ids = d["channels"]
         if (not isinstance(ids, list) or not ids
@@ -332,6 +345,7 @@ def load(edition_dir=None):
                 paths[k] = p if p.is_absolute() else root / p
         answers_cfg = _answers_keys(d, path)
         answers_cfg.update(_end_keys(d, path, "answers_url" in answers_cfg))
+        answers_cfg.update(_views_key(d, path))
     except EditionConfigError as e:
         return None, [e]
 

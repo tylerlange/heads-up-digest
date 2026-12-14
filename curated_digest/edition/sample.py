@@ -18,6 +18,7 @@ channels:
 # answers_url: /morning/a
 # end: {feedback: true}            # D56: end-page ask "Anything not worth reading today?"; needs answers_url
 # back_url: ../../                 # where "Cancel" and "Back" go from a confirm page
+# views: false                   # D69: with answers_url set, pages report loads (owner logins only, kept locally); false turns that off
 # allowed_hosts: [tap.example.net]   # the host your proxy serves; others get 421
 # allowed_logins: [reader-login]   # Tailscale-User-Login values; see REFERENCE
 """

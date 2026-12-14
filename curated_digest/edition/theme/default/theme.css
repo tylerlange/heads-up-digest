@@ -600,3 +600,7 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
   .q-compact .q-changes { column-gap: 12px; }
   .b-quotes .q-spark, .q-compact .q-spark { width: 88px; height: 44px; }
 }
+
+/* D69: the view beacon. A 1px transparent image out of the flow, so it takes no
+   space and no tap. */
+.seen { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
