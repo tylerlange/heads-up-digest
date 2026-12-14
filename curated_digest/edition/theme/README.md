@@ -99,9 +99,12 @@ An `ask` block is a question with one to four fixed answers. It renders as
 `<section class="b-ask">` holding `<p class="ask-text">` and
 `<ul class="ask-answers ask-n-<count>">`, one `<li>` per answer:
 
-- Open (answers enabled and a live token exists): `<a class="ask-answer"
-  href="<answers_url>/<token>/<answer id>">`. The link is a plain GET to a
-  confirm page; nothing is recorded by following it. Lay the answers
+- Open (answers enabled and a live token exists, D68): `<form method="post"
+  action="<answers_url>/<token>/<answer id>" class="ask-form"><button
+  class="ask-answer" type="submit">`. One tap records; a native button needs no
+  script or ARIA. Reset it so it looks like a plain box (`button.ask-answer`:
+  `width: 100%`, `appearance: none`, inherited font, square corners) and give
+  `.ask-form` `margin: 0; height: 100%`. Lay the answers
   out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
   a large tap target (the default theme uses 56px, at least 48).
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When

@@ -1409,7 +1409,8 @@ class TestSite(EditionCase):
                                     state=("open", "0" * 32))
             with self.subTest(n=n):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
-                self.assertEqual(out.count('<li><a class="ask-answer'), n)
+                self.assertEqual(out.count('<li><form method="post" action="/a/'), n)
+                self.assertEqual(out.count('<button class="ask-answer" type="submit">'), n)
 
     # D52: theme v3.
     def test_linked_list_row_is_one_anchor_around_the_whole_row(self):

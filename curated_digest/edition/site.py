@@ -9,9 +9,10 @@ whole pages cleanly and scrolls badly). Block markup is generated here with
 stable class names; a theme supplies page skeletons (string.Template files)
 and theme.css. See theme/README.md for the contract.
 
-D48: an `ask` block renders its answers as plain links to
-`<answers_base>/<token>/<answer id>` when a live token exists, and as plain
-text otherwise. The renderer never mints; it is handed a lookup function.
+D48: an `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
+when a live token exists, and as plain text otherwise. D68: a live answer is a
+one-button POST form, so one tap records (a link would need a second page load
+on the confirm page). The renderer never mints; it is handed a lookup function.
 
 R29/R31: card text is untrusted. Every piece of it goes through `_e`, and a
 url is re-checked here even though card.validate already rejected a bad one,
@@ -487,8 +488,9 @@ def _spark_block(b) -> str:
 def _ask(b, base, state, grid=False) -> str:
     """D48. `state` is ("open", token), ("answered", label) or None; `base` is
     the configured answers url or None (answers disabled). Only a validated
-    token (32 hex) and a validated answer id are ever put in an href, and
-    both are escaped."""
+    token (32 hex) and a validated answer id are ever put in a form action, and
+    both are escaped. D68: an open answer is a form with one submit button
+    (a native button, so it is focusable and announced as one)."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
@@ -499,8 +501,10 @@ def _ask(b, base, state, grid=False) -> str:
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
         if live:
-            href = _e(f"{base}/{token}/{a.id}")
-            items.append(f'<li><a class="{cls}" href="{href}">{_e(a.label)}</a></li>')
+            action = _e(f"{base}/{token}/{a.id}")
+            items.append(f'<li><form method="post" action="{action}" class="ask-form">'
+                         f'<button class="{cls}" type="submit">{_e(a.label)}</button>'
+                         '</form></li>')
         elif answered is not None and a.label == answered:
             answered = None   # the first match is the one that was chosen
             items.append(f'<li><span class="{cls} ask-answer-chosen">{_e(a.label)}</span></li>')

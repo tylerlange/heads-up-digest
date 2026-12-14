@@ -489,6 +489,10 @@ a.src::after { content: "\203a"; font-size: 24px; }
   padding: 4px;
   overflow-wrap: anywhere;
 }
+/* D68: an open answer is a one-button form. The reset makes the button look
+   exactly like the link it replaced: same box, same type, no native chrome. */
+.ask-form { margin: 0; height: 100%; }
+button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inherit; line-height: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
 /* End-page feedback (D56): up to ten answers as a 2-column grid of 56px targets (the reader rubric);
    the last answer ("All good") spans the row. */

@@ -237,7 +237,9 @@ configuration, none tested behaviour, and three failures shipped looking correct
   untrusted: one anchored pattern, 404 before the database is touched; everything
   shown or run comes from the token's row. A GET never changes state; a POST must be
   same-origin, and carry an allowed `Tailscale-User-Login` when `allowed_logins` is
-  set. No query parameters, no body, no free text.
+  set. No query parameters, no body, no free text. D68: an open answer on the page is a
+  one-button POST form to the same URL, so one tap records; the GET confirm page remains
+  for any other arrival.
 - **R62.** A token takes one answer, ever, and its handler runs at most once: the token
   is reserved in the database before the handler runs. Only a clean non-zero exit
   releases it; a timeout, crash or failed result write leaves it spent and the page

@@ -1628,3 +1628,45 @@ rule belongs to the instance, not the engine).
 of the scale, the left axis keeps that end's tick but not its number; the end point's own
 label says it at the same height. Why: the design gate read "75" twice on one baseline.
 *2026-12-13*
+
+### D68. One tap records: an open answer is a one-button form
+D48 made an answer a link to a confirm page, and only the POST from that page recorded
+(a GET must never change state: browsers and proxies prefetch). On a slow-refresh reader
+that is two page loads per answer, and the instance that used it had recorded no answer
+at all. The cost of the second page was the reason.
+
+- **Markup.** A live answer renders as
+  `<form method="post" action="<answers_url>/<token>/<answer id>" class="ask-form"><button class="ask-answer..." type="submit">Label</button></form>`
+  inside the same `<li>`. The classes on the button are the ones the link had, so a
+  theme's `.ask-answer` rules still apply; a native button is focusable and announced as
+  a button with no extra attributes. The form has no fields and no script. A closed or
+  answered answer is still a `<span>` (D48, D56, D62).
+- **The GET confirm page stays.** A link that reaches the service any other way (a pasted
+  URL, an older cached edition page) still shows the confirm page, and only its POST
+  records. Nothing about tokens, the one-answer-per-token rule, the at-most-once handler
+  or the response pages changes.
+- **Same-origin, unchanged and now exercised.** A browser's form POST from the edition's
+  own page carries `Sec-Fetch-Site: same-origin`, and an `Origin` that is the host, the
+  forwarded host behind a proxy, or `null` (the browser's value when the page says
+  `no-referrer`, as the service's own pages do). `_same_origin` already accepted exactly
+  those and still refuses `cross-site`, `same-site`, a foreign `Origin`, `null` without
+  `Sec-Fetch-Site: same-origin`, and a POST with neither header. `Origin` carries no
+  path, so the edition pages and the answer route may sit under different prefixes of
+  one host. Tests send each header set a browser sends. A cross-origin page can still
+  auto-submit a form at a token it knows, as it could before, but the browser then sends
+  `cross-site` and the POST is refused.
+- **Theme.** `.ask-form` and `button.ask-answer` reset the native button (full width,
+  no appearance, inherited font, square corners). Rendered side by side in headless
+  Chrome at 412 x 714, a page with button forms and the same page with the old anchors
+  give identical screenshots, on a card ask and on the end-page grid.
+- **No redirect after the POST.** The result page still says what was recorded and
+  links back. A `Refresh: 2; url=<back_url>` was not added: no page or response in the
+  repo uses a refresh or a redirect, and on a slow-refresh screen
+  the extra page load it causes is the cost D68 removes. A failure or a "may have run"
+  page must stay put in any case. Revisit if the reader keeps landing on the result page
+  and not returning.
+
+**Revisit if:** a browser or proxy strips `Sec-Fetch-Site` and `Origin` from form POSTs
+(the service then refuses every tap with 403 and the log row says which headers it saw),
+or the reader needs a confirmation step back for some asks.
+*2026-12-13*

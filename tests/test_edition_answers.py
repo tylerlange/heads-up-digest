@@ -143,7 +143,7 @@ class AnswersCase(EditionCase):
     def tokens(self):
         """{answer id: token} from the published page."""
         return {a: t for t, a in re.findall(
-            rf'href="{re.escape(BASE)}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', self.page())}
+            rf'action="{re.escape(BASE)}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', self.page())}
 
     def db(self):
         cfg, _ = channels.load()
@@ -201,7 +201,7 @@ class TestMintAndRender(AnswersCase):
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 2)
         page = self.page()
         self.assertNotIn("<script", page)
-        links = re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/([a-z]+)"', page)
+        links = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z]+)"', page)
         self.assertEqual(sorted(a for _, a in links), ["no", "ok", "yes"])
         self.assertEqual(len({t for t, _ in links}), 2)
         self.assertIn("min-height: var(--target)", (self.state / "edition/site/theme.css").read_text())
@@ -222,7 +222,8 @@ class TestMintAndRender(AnswersCase):
         self.assertEqual(summary["answers"], "disabled")
         page = self.page()
         self.assertNotRegex(page, r"[0-9a-f]{32}")
-        self.assertNotIn("<a class=\"ask-answer", page)
+        self.assertNotIn("<button", page)
+        self.assertNotIn("<form", page)
         self.assertIn("Move the meeting to Friday?", page)
         self.assertIn("Yes", page)
         self.assertFalse((self.state / "edition/answers.db").exists())
@@ -230,7 +231,7 @@ class TestMintAndRender(AnswersCase):
     def test_absolute_answers_url(self):
         self.setup_edition(url="https://tap.example.net/m/a/")
         self.build()
-        self.assertRegex(self.page(), r'href="https://tap\.example\.net/m/a/[0-9a-f]{32}/yes"')
+        self.assertRegex(self.page(), r'action="https://tap\.example\.net/m/a/[0-9a-f]{32}/yes"')
 
     def test_bad_answers_url_fails_check(self):
         for bad in ("m/a", "//evil.example/x", "javascript:alert(1)", '/a"b', "/a?x=1", 3):
@@ -320,7 +321,7 @@ class TestEndFeedback(AnswersCase):
             self.file_channel(cid)
 
     def end_links(self):
-        return re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"[^>]*>([^<]*)<',
+        return re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"[^>]*><button[^>]*>([^<]*)<',
                           self.page("end.html"))
 
     def test_end_page_has_one_button_per_channel_in_order_then_all_good(self):
@@ -514,6 +515,124 @@ class TestEndFeedback(AnswersCase):
         self.build("2026-01-06")
         self.assertNotEqual(self.end_links()[0][0], first[0][0])
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 2)
+
+
+class TestOneTap(AnswersCase):
+    """D68: an open answer is a one-button form, so one tap records."""
+
+    def three_asks(self):
+        self.setup_edition(one(ask("q1"), ask("q2"), ask("q3"), cid="a"))
+        self.assertEqual(self.build()[0], 0)
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        return srv, run
+
+    def actions(self, answer="yes"):
+        """The form action of every open answer on the page, in page order."""
+        return re.findall(
+            rf'<form method="post" action="({re.escape(BASE)}/[0-9a-f]{{32}}/{answer})" '
+            r'class="ask-form"><button class="ask-answer[^"]*" type="submit">', self.page())
+
+    def test_open_answers_are_one_button_forms(self):
+        self.setup_edition()
+        self.build()
+        page = self.page()
+        self.assertEqual(len(re.findall(r"<form ", page)), 2)
+        self.assertEqual(len(self.actions("yes")) + len(self.actions("no")), 2)
+        self.assertRegex(page, r'<button class="ask-answer tone-good" type="submit">Yes</button>')
+        self.assertRegex(page, r'<button class="ask-answer" type="submit">No</button>')
+        self.assertNotRegex(page, r'<a [^>]*class="ask-answer')
+        self.assertNotIn("<script", page)
+        self.assertNotIn("onclick", page)
+        css = (self.state / "edition/site/theme.css").read_text()
+        self.assertRegex(css, r"button\.ask-answer \{[^}]*width: 100%")        # looks like the link did
+        self.assertRegex(css, r"button\.ask-answer \{[^}]*appearance: none")
+        self.assertRegex(css, r"\.ask-form \{ margin: 0; height: 100%; \}")
+
+    def test_closed_and_answered_asks_have_spans_and_no_forms(self):
+        srv, toks, _ = self.ready()
+        self.req(srv, "POST", self.url(toks["no"], "no"))
+        self.assertEqual(self.build()[0], 0)               # rebuild after the answer
+        page = self.page()
+        self.assertNotIn("<form", page)
+        self.assertNotIn("<button", page)
+        self.assertIn('<span class="ask-answer ask-answer-chosen">No</span>', page)
+        self.assertIn('<span class="ask-answer tone-good ask-answer-off">Yes</span>', page)
+        self.assertIn("Answered: No", page)
+        with self.db() as c:                               # expired token, same ask text
+            c.execute("DELETE FROM token_state")
+            c.execute("UPDATE answer_tokens SET expires_at = 1")
+        self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
+        page = self.page()
+        self.assertNotIn("<form", page)
+        self.assertIn("No longer open", page)
+        self.assertIn('<span class="ask-answer ask-answer-off">No</span>', page)
+
+    def test_answers_disabled_has_no_form(self):
+        self.setup_edition(url=None)
+        self.build()
+        self.assertNotIn("<form", self.page())
+
+    def test_posting_the_page_form_records_once(self):
+        srv, run = self.three_asks()
+        action = self.actions("yes")[0]
+        host = f"{LO}:{srv.server_address[1]}"
+        # What a browser sends for the form's submit from the edition page: a
+        # same-origin POST, empty body, no Referer (the page says no-referrer).
+        browser = {"Host": host, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate",
+                   "Sec-Fetch-Dest": "document", "Sec-Fetch-User": "?1",
+                   "Origin": f"http://{host}", "Content-Type": "application/x-www-form-urlencoded",
+                   "Content-Length": "0"}
+        status, hdrs, body = self.req(srv, "POST", action, browser, body=b"")
+        self.assertEqual(status, 200)
+        self.assertIn("You chose: Yes", body)
+        self.assertIn("Move the meeting to Friday?", body)
+        self.assertIn('href="../../"', body)                # the back link, as before
+        self.assertEqual(hdrs["Cache-Control"], "no-store")
+        self.assertEqual([c[0] for c in run.calls], [["/bin/handler", "edition:a", "yes", "q1"]])
+        status, _, body = self.req(srv, "POST", action, browser, body=b"")
+        self.assertEqual(status, 410)                      # a second tap runs nothing
+        self.assertIn("already answered: Yes", body)
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual([r["outcome"] for r in self.log()],
+                         ["started", "done", "duplicate"])
+
+    def test_form_post_headers_a_browser_sends(self):
+        """Same-origin form POSTs from a page on the same host, under a different
+        path prefix than the answer route (/m/ pages, /m/a answers), as sent
+        directly, with Origin null under no-referrer, and behind a proxy."""
+        srv, run = self.three_asks()
+        a1, a2, a3 = (self.actions("yes")[i] for i in range(3))
+        host = f"{LO}:{srv.server_address[1]}"
+        variants = [
+            ("origin is the host", a1, {"Sec-Fetch-Site": "same-origin", "Origin": f"http://{host}"}),
+            ("origin null under no-referrer", a2, {"Sec-Fetch-Site": "same-origin", "Origin": "null"}),
+            ("behind a proxy", a3, {"Host": "upstream.internal", "X-Forwarded-Host": "tap.example.net",
+                                    "Sec-Fetch-Site": "same-origin", "Origin": "https://tap.example.net",
+                                    "X-Forwarded-Proto": "https"}),
+        ]
+        for name, action, hdrs in variants:
+            with self.subTest(name):
+                self.assertEqual(self.req(srv, "POST", action, {
+                    **hdrs, "Referer": "", "Content-Type": "application/x-www-form-urlencoded"},
+                    body=b"")[0], 200)
+        self.assertEqual(len(run.calls), 3)
+
+    def test_cross_origin_form_post_is_still_refused(self):
+        srv, run = self.three_asks()
+        action = self.actions("yes")[0]
+        form = {"Content-Type": "application/x-www-form-urlencoded"}
+        for hdr in ({"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
+                    {"Sec-Fetch-Site": "cross-site", "Origin": "null"},
+                    {"Sec-Fetch-Site": "same-site", "Origin": "https://evil.example"},
+                    {"Origin": "https://evil.example"}, {"Origin": "null"}):
+            with self.subTest(hdr):
+                self.assertEqual(self.req(srv, "POST", action, {**form, **hdr}, body=b"")[0], 403)
+        self.assertEqual(run.calls, [])
+        self.assertEqual({r["outcome"] for r in self.log()}, {"refused"})
+        self.assertEqual(self.req(srv, "POST", action, {**form, "_bare": 1}, body=b"")[0], 403)
+        self.assertEqual(self.req(srv, "GET", action)[0], 200)      # the link path still confirms
+        self.assertEqual(run.calls, [])
 
 
 class TestServe(AnswersCase):
@@ -925,7 +1044,7 @@ class TestAtMostOnce(AnswersCase):
         self.setup_edition(one(ask("q1"), ask("q2"), cid="a"))
         srv, toks, run = self.ready()
         run.delay = 0.15
-        pairs = re.findall(rf'href="{BASE}/([0-9a-f]{{32}})/yes"', self.page())
+        pairs = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/yes"', self.page())
         self.assertEqual(len(pairs), 2)
         res = []
         ts = [threading.Thread(target=lambda t=t: res.append(

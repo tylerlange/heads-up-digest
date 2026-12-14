@@ -24,6 +24,12 @@ exception to D2, modelled on D43, and everything below exists to keep it narrow:
     a proxy that sets it and strips any client-supplied copy.
   - Every request on a real token by an allowed caller is logged append-only.
     Unknown tokens and refused logins get one stderr line, not a table row.
+
+D68: an open answer on the page is a one-button form that POSTs straight to
+`<prefix>/<token>/<answer id>`, so one tap records. The GET confirm page stays
+for links that arrive any other way. The same-origin rule is unchanged (see
+`_same_origin`): a form POST from the edition's own page carries
+`Sec-Fetch-Site: same-origin`, and an Origin that is the host or "null".
 """
 import html
 import ipaddress
