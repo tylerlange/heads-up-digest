@@ -2286,11 +2286,13 @@ story. Editorial rule upstream is one story per screen, so the unit is a screen.
   that ask id. A channel that opted out of the end-page ask (D70) is unaffected.
 - **Render.** One row at the end of the screen's content, above the pager, on the last
   page of the screen when D74 split it; never on the front, In brief or end page. It is
-  just the two D68 one-tap forms: plain outlined buttons, 17px black labels, each 56px
-  tall, inside the side margins. No question text, no "Recommended", no rule, no top
+  just the two D68 one-tap forms: plain outlined pill buttons (2px border, 28px radius,
+  regular 17px black labels, a leading "+" on More like this and a minus on Not for me), each
+  56px tall, inset 12px each side so their edges miss the pager's; a first look read as a
+  second pager row. No question text, no "Recommended", no rule, no top
   margin and no status slot: state lives in the buttons. Chosen is "check, label", bold
   with a 4px border; the other is dashed. A failed record (or a network error) shows
-  "Not recorded" in the tapped button and leaves it open, so the next tap retries; the box never changes size. The row is anchored above the pager (`.blocks` is a
+  "Not recorded" in the tapped button and leaves it open, so the next tap on either button of the ask restores the label and retries; the box never changes size. The row is anchored above the pager (`.blocks` is a
   flex column, the row has `margin-top: auto`), 8px clear of it, and is told apart from
   the filled pager by being outlined on white. `edition.js` handles it as a card ask
   (in place, `textContent` only, a second tap ignored while in flight, restored after a

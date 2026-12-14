@@ -609,19 +609,24 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
   max-width: 100%; overflow-wrap: anywhere;
 }
 /* D77: a story screen's reaction row, the last thing before the pager: two plain
-   outlined 56px buttons, nothing else. No question, no rule, no status slot; the state
+   outlined 56px pill buttons, nothing else. No question, no rule, no status slot; the state
    is in the buttons (chosen: check, bold, 4px border; other: dashed; a failed record
    shows "Not recorded" in the button until the next tap). It is anchored above the pager
    (a flex column, margin-top auto), 8px clear of it, and set apart from the filled pager
    by being outlined on white. 17px black labels, inside the side margins. No animation.
    Cost: 56px + 8px = 64px (site.REACT_ROW_PX). */
 .blocks:has(.b-react) { display: flex; flex-direction: column; }   /* margins add; the row is anchored above the pager */
-.b-react { margin: auto 0 -2px; }   /* the pager's 10px margin makes the 8px gap */
+.b-react { margin: auto 12px -2px; }   /* the pager's 10px margin makes the 8px gap; inset so the edges miss the pager's */
 .fit-tight .b-react { margin-bottom: 4px; }   /* the tight pager margin is 4px */
 .b-react .ask-answers { gap: 8px; }
-.b-react .react-answer { font-size: 17px; font-weight: 600; border-width: 2px; padding: 4px 6px; }
-.b-react .ask-answer-off { font-weight: 500; }
+/* Pills with regular type and a leading + or minus, so the pair reads as a choice about the
+   story and not as a second pager row (same box height, 2px border). */
+.b-react .react-answer { font-size: 17px; font-weight: 400; border-width: 2px; border-radius: 28px; padding: 4px; }
+.b-react .react-more::before { content: "+\00a0"; }
+.b-react .react-less::before { content: "\2212\00a0"; }
+.b-react .ask-answer-off { font-weight: 400; }
 .b-react .ask-answer-chosen { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); font-weight: 800; }
+.b-react .ask-answer-chosen::before, .b-react [data-label]::before { content: none; }   /* the check, or the failure text, stands alone */
 
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }

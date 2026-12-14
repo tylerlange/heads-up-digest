@@ -730,14 +730,14 @@ def _react(react_id, base, state) -> str:
     for a in ask.answers:
         if live:
             items.append(f'<li><form method="post" action="{_e(f"{base}/{token}/{a.id}")}" class="ask-form">'
-                         f'<button class="ask-answer react-answer" type="submit">{_e(a.label)}</button>'
+                         f'<button class="ask-answer react-answer react-{a.id}" type="submit">{_e(a.label)}</button>'
                          '</form></li>')
         elif a.label == chosen:
             chosen = None
-            items.append(f'<li><span class="ask-answer react-answer ask-answer-chosen">'
+            items.append(f'<li><span class="ask-answer react-answer react-{a.id} ask-answer-chosen">'
                          f'{CHOSEN_GLYPH}{NBSP}{_e(a.label)}</span></li>')
         else:
-            items.append(f'<li><span class="ask-answer react-answer ask-answer-off">'
+            items.append(f'<li><span class="ask-answer react-answer react-{a.id} ask-answer-off">'
                          f'{_e(a.label)}</span></li>')
     return (f'<section class="b-react"><ul class="ask-answers ask-n-2 react-answers">'
             f'{"".join(items)}</ul></section>')

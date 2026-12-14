@@ -65,7 +65,8 @@
   }
 
   function labelOf(el) {
-    return el.textContent.replace(GLYPH, "");
+    var kept = el.getAttribute("data-label");   // D77: a flashed button's own label
+    return kept || el.textContent.replace(GLYPH, "");
   }
 
   // The status slot of a card's ask, between the question and the buttons. The
@@ -141,7 +142,7 @@
   }
 
   // D77: a failed record shows "Not recorded" in the tapped button (textContent, the same
-  // box) and leaves it open. The next tap puts the label back (unflash) and retries.
+  // box) and leaves it open. The next tap on either button of the ask puts the label back (unflash) and retries.
   function flash(form) {
     var button = form.querySelector("button");
     if (!button || button.getAttribute("data-label")) return;
@@ -217,7 +218,7 @@
     ev.preventDefault();
     if (!info) return fallback(form);
     if (busy[info.token]) return;     // a second tap while the first is in flight
-    unflash(form);
+    formsOf(info.token).forEach(unflash);   // D77: any button of this ask that says "Not recorded"
     busy[info.token] = touched[info.token] = true;
     fetch(form.action, {
       method: "POST",

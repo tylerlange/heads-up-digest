@@ -117,7 +117,7 @@ class ReactCase(AnswersCase):
     def react_forms(self, name):
         return re.findall(
             rf'<form method="post" action="{BASE}/([0-9a-f]{{32}})/(more|less)" class="ask-form">'
-            r'<button class="ask-answer react-answer" type="submit">([^<]+)</button></form>',
+            r'<button class="ask-answer react-answer react-(?:more|less)" type="submit">([^<]+)</button></form>',
             self.page(name))
 
     def long_pages(self):
@@ -461,6 +461,25 @@ class TestTapInPlace(ReactCase):
             "document.querySelector('.react-answer').textContent") == "Not recorded"))
         self.assertEqual(c.eval("document.querySelector('.react-answer').getAttribute('data-label')"),
                          "More like this")
+
+    def test_a_failure_on_one_button_then_a_success_on_the_other_leaves_no_stale_label(self):
+        """Fail A ("Not recorded"), tap B and succeed: A must close as "Not recorded"'s
+        original label, never as the failure text."""
+        c, front = self.open_page((412, 714))
+        c.eval("window.__fetch = window.fetch; window.fetch = function (u, o) {"
+               "  if (o && o.method === 'POST' && !window.__failed) {"
+               "    window.__failed = 1; return Promise.reject(new Error('offline')); }"
+               "  return window.__fetch.apply(this, arguments); }")
+        c.eval("document.querySelectorAll('.react-answer')[0].click()")
+        self.assertTrue(c.wait_for(lambda: c.eval(
+            "document.querySelector('.react-answer').textContent") == "Not recorded"))
+        c.eval("document.querySelectorAll('.react-answer')[1].click()")
+        self.assertTrue(c.wait_for(lambda: c.eval(
+            "!!document.querySelector('.react-answer.ask-answer-chosen')")))
+        texts = c.eval("JSON.stringify([...document.querySelectorAll('.react-answer')]"
+                       ".map(e => [e.tagName, e.className.includes('ask-answer-chosen'), e.textContent]))")
+        self.assertEqual(json.loads(texts), [["SPAN", False, "More like this"],
+                                             ["SPAN", True, "\u2713\u00a0Not for me"]])
 
     def test_a_reload_restores_the_answer(self):
         c, front = self.open_page((412, 714))
