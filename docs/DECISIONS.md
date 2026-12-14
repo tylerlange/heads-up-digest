@@ -2284,23 +2284,30 @@ story. Editorial rule upstream is one story per screen, so the unit is a screen.
   nothing is drawn. The handler runs unchanged as
   `<handler> edition:<channel> more|less react:<id>` and `answers list --json` rows carry
   that ask id. A channel that opted out of the end-page ask (D70) is unaffected.
-- **Render.** One compact row at the end of the screen's content, above the pager, on the
-  last page of the screen when D74 split it; never on the front, In brief or end page. A
-  2px rule (16px clear above it so it never reads as an underline), the D71 status slot (a fixed 18px line, so a tap moves nothing), then two
-  D68 one-tap forms with plain outlined buttons, 17px black labels, each 56px tall and
-  inside the side margins like every other control. There is no question text and no
-  "Recommended", so it reads below a real ask. The chosen answer is "check, label" in bold
-  with a heavy border (not filled), the other is dashed; no animation. `edition.js` handles
-  it as it does a card ask (in place, no `innerHTML`, a second tap ignored while in
-  flight, restored after a reload); the one change is that it finds the slot in
-  `.b-ask, .b-react`. With script off the form posts to the service (D68). The row is
+- **Render.** One row at the end of the screen's content, above the pager, on the last
+  page of the screen when D74 split it; never on the front, In brief or end page. It is
+  just the two D68 one-tap forms: plain outlined buttons, 17px black labels, each 56px
+  tall, inside the side margins. No question text, no "Recommended", no rule, no top
+  margin and no status slot: state lives in the buttons. Chosen is "check, label", bold
+  with a 4px border; the other is dashed. A failed record (or a network error) shows
+  "Not recorded" in the tapped button and leaves it open, so the next tap retries; the box never changes size. The row is anchored above the pager (`.blocks` is a
+  flex column, the row has `margin-top: auto`), 8px clear of it, and is told apart from
+  the filled pager by being outlined on white. `edition.js` handles it as a card ask
+  (in place, `textContent` only, a second tap ignored while in flight, restored after a
+  reload) minus the slot. With script off the form posts to the service (D68). The row is
   drawn only for an open or answered token; a stale channel's (D48) or an expired one gets
   none, so there is no dead button.
-- **Fit (D74).** The row is a block of 104px (`REACT_ROW_PX`), anchored above the pager (a flex column, `margin-top: auto`, 24px clear of the pager) so it sits in the same place on every story. `paginate` appends to
-  the screen's last unit, so every cut is measured with it, a page that fit and gains the
-  row is split rather than scrolled, and it travels with the closing button. It is not
-  reserved when answers are off or the channel is stale. The fit sweep of D74 runs again
-  with a reaction on every story screen, at 412 x 714 and 360 x 740.
+- **Fit (D74) and the writers' budget.** `site.REACT_ROW_PX = 64` (56px of buttons plus the
+  8px gap) is what a writer budgets for a story that carries a reaction: the instance
+  trims that story's fit budget by 64px. `paginate` appends the row to the screen's last
+  unit, so every cut is measured with it, a page that fit and gains the row is split
+  rather than scrolled, and it travels with the closing button. It is not reserved when
+  answers are off or the channel is stale. The D74 sweep runs again with a reaction on
+  every story screen at 412 x 714 and 360 x 740.
+- **Why this small.** Measured on two real editions (12-13 and 12-14), a 128px row (rule,
+  status slot, margins, 24px gap) pushed 6 of 7 one-page story screens onto a second page,
+  and a 74px row still pushed 3 of 7. Fewer screens is a core rule of the edition, so the
+  row is only what a tap needs, and the cost is paid in the writers' budget instead.
 - **Why a row and not an ask block.** An ask is a question the writer wrote and the
   reader is asked to answer; this is an optional signal the reader volunteers about the
   story in front of them. A writer-declared ask would have cost a block of height on every
@@ -2309,6 +2316,6 @@ story. Editorial rule upstream is one story per screen, so the unit is a screen.
 
 **Revisit if:** a story needs more than two reactions, a screen carries more than one
 story (the unit would then be a block), a reader taps these by mistake next to the pager
-(the row ends one block gap above the pager), or the signal should be undoable (a
+(the row is 8px above the pager), or the signal should be undoable (a
 toggle, as the end page's flags are).
 *2026-12-14*

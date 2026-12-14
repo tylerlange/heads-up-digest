@@ -15,9 +15,9 @@
    clears it, and nothing else on the page changes, so there is no line.
 
    D77: a story screen's reaction row ("More like this", "Not for me") is two
-   one-use forms like a card's ask. This script treats it the same way (chosen and
-   closed buttons, the row's own status slot); nothing in it is special here but
-   its container, `.b-react`.
+   one-use forms like a card's ask, but with no status slot: the chosen button
+   reads "check, label", the other closes, and a failed record shows "Not recorded"
+   in the tapped button and leaves it open; the next tap retries.
 
    D73 adds three things, each optional and each silent when it cannot work:
    the next and previous page are prefetched and a horizontal swipe turns the
@@ -84,7 +84,8 @@
   }
 
   function say(form, parts) {
-    var section = form.closest(".b-ask, .b-react") || form.parentNode;   // D77: the reaction row has the same slot
+    if (form.closest(".b-react")) return;   // D77: the reaction row has no slot; its buttons say it
+    var section = form.closest(".b-ask") || form.parentNode;
     var n = slotFor(section);
     while (n.firstChild) n.removeChild(n.firstChild);
     parts.forEach(function (part) {
@@ -139,7 +140,38 @@
     window.location.assign(form.action);
   }
 
+  // D77: a failed record shows "Not recorded" in the tapped button (textContent, the same
+  // box) and leaves it open. The next tap puts the label back (unflash) and retries.
+  function flash(form) {
+    var button = form.querySelector("button");
+    if (!button || button.getAttribute("data-label")) return;
+    button.setAttribute("data-label", button.textContent);
+    button.textContent = "Not recorded";
+  }
+
+  function unflash(form) {
+    var button = form.querySelector("button");
+    var label = button && button.getAttribute("data-label");
+    if (!label) return;
+    button.textContent = label;
+    button.removeAttribute("data-label");
+  }
+
+  function applyReact(form, info, reply) {
+    switch (reply.result) {
+      case "recorded":
+        return close(info.token, info.answer);
+      case "already":
+        return close(info.token, reply.answer);
+      case "failed":
+        return flash(form);
+      default:                        // may_have_run, closed: nothing chosen
+        return close(info.token, null);
+    }
+  }
+
   function apply(form, info, reply) {
+    if (form.closest(".b-react")) return applyReact(form, info, reply);
     if (isToggle(form)) {
       switch (reply.result) {
         case "recorded":
@@ -153,8 +185,7 @@
     }
     switch (reply.result) {
       case "recorded":
-        // the reaction row's chosen button carries the check; its status is plain
-        say(form, [{ bold: (form.closest(".b-react") ? "" : CHECK) + "Recorded" }]);
+        say(form, [{ bold: CHECK + "Recorded" }]);
         close(info.token, info.answer);
         return;
       case "already":
@@ -175,6 +206,7 @@
   }
 
   function fallback(form) {
+    if (form.closest(".b-react")) return flash(form);   // D77: say so in the button, stay put
     if (isToggle(form)) return toPage(form);   // a second POST could undo the first
     form.submit();                              // the ordinary D68 navigation
   }
@@ -185,6 +217,7 @@
     ev.preventDefault();
     if (!info) return fallback(form);
     if (busy[info.token]) return;     // a second tap while the first is in flight
+    unflash(form);
     busy[info.token] = touched[info.token] = true;
     fetch(form.action, {
       method: "POST",
@@ -255,7 +288,7 @@
     if (!forms.length) return;
     forms.forEach(function (f) {
       f.addEventListener("submit", onSubmit);
-      if (!isToggle(f)) slotFor(f.closest(".b-ask, .b-react") || f.parentNode);
+      if (!isToggle(f) && !f.closest(".b-react")) slotFor(f.closest(".b-ask") || f.parentNode);
     });
     restore(forms);
   }

@@ -700,21 +700,24 @@ def _ask(b, base, state) -> str:
             f'{"".join(items)}</ul></section>')
 
 
-# D77: 16px clear above, 2px rule, 8px, the 18px status slot, 4px, one 56px button (measured,
-# test_edition_react). The row is anchored above the pager (flex column, margin-top auto) with
-# 14px (normal) or 20px (tight) below it, which with the pager's 10px or 4px makes 24px.
-REACT_ROW_PX = 104
-REACT_BELOW_PX = {False: 14, True: 20}
+# D77: the row is the two 56px buttons and nothing else: no rule, no slot, no margin above.
+# It is anchored above the pager (flex column, margin-top auto) 8px clear of it: the pager's own
+# margin is 10px (4px tight), so the row's bottom margin is -2px (4px tight). REACT_ROW_PX is
+# what a writer budgets for it: 56px of buttons plus the 8px gap. Measured in Chrome by
+# test_edition_react; the instance trims a story's fit budget by this much.
+REACT_BUTTON_PX = 56
+REACT_ROW_PX = 64
+REACT_BELOW_PX = {False: -2, True: 4}
 
 
 def _react(react_id, base, state) -> str:
-    """D77: the reaction row at the end of a story screen: two plain buttons, no
-    question text and no recommendation, under a 2px rule. `state` is what
-    answers.ask_state says about answers.react_ask(react_id): ("open", token) draws
-    two one-tap forms (D68), ("answered", label) the chosen answer as "check, label"
-    and the other closed (D71), and anything else draws nothing, so the page never
-    shows a dead button. Without `base` (no answers_url) there is nothing to draw.
-    The status slot is the D71 one: a fixed 18px line, empty until a tap."""
+    """D77: the reaction row at the end of a story screen: two plain outlined 56px
+    buttons and nothing else (no question, no recommendation, no rule, no status slot).
+    `state` is what answers.ask_state says about answers.react_ask(react_id):
+    ("open", token) draws two one-tap forms (D68), ("answered", label) the chosen answer
+    as "check, label" and the other closed (D71), and anything else draws nothing, so
+    the page never shows a dead button. Without `base` (no answers_url) there is nothing
+    to draw. State lives in the buttons themselves."""
     if not base or not state or state[0] not in ("open", "answered"):
         return ""
     ask = answersmod.react_ask(react_id)
@@ -736,10 +739,8 @@ def _react(react_id, base, state) -> str:
         else:
             items.append(f'<li><span class="ask-answer react-answer ask-answer-off">'
                          f'{_e(a.label)}</span></li>')
-    slot = "" if live else "<b>Answered</b>"
-    return (f'<section class="b-react"><div class="react-in">'
-            f'<p class="ask-slot" aria-live="polite">{slot}</p>'
-            f'<ul class="ask-answers ask-n-2 react-answers">{"".join(items)}</ul></div></section>')
+    return (f'<section class="b-react"><ul class="ask-answers ask-n-2 react-answers">'
+            f'{"".join(items)}</ul></section>')
 
 
 def _feedback(asks, base, token_for, date) -> str:
@@ -1644,7 +1645,7 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
     if isinstance(b, cardmod.Link):
         return 0, max(56.0, 34 + 23.4 * _wrap(b.text, w - 32, 18, True)), gap
     if isinstance(b, _ReactRow):
-        return 0, REACT_ROW_PX, REACT_BELOW_PX[tight]
+        return 0, REACT_BUTTON_PX, REACT_BELOW_PX[tight]
     if isinstance(b, cardmod.Ask):
         n = len(b.answers)
         layout = _ask_layout([a.label for a in b.answers])

@@ -184,7 +184,7 @@ class TestMint(ReactCase):
         self.assertNotIn("<form", page)
         self.assertIn("✓ More like this", page)
         self.assertRegex(page, r'ask-answer-off">Not for me</span>')
-        self.assertIn("<b>Answered</b>", page)
+        self.assertNotIn("ask-slot", page)
 
 
 class TestRender(ReactCase):
@@ -351,9 +351,8 @@ class TestInBrowser(unittest.TestCase):
                         if row:
                             rows += 1
                             m = json.loads(row)
-                            self.assertAlmostEqual(m["h"], site.REACT_ROW_PX, delta=0.5)
-                            self.assertGreaterEqual(m["nav"] - m["bottom"], 24 - 0.5,
-                                                    "row under 24px from the pager")
+                            self.assertAlmostEqual(m["h"], site.REACT_BUTTON_PX, delta=0.5)
+                            self.assertAlmostEqual(m["nav"] - m["bottom"], 8, delta=0.5)   # 8px clear of the pager
                             for h, left, right in m["t"]:
                                 self.assertGreaterEqual(h, 56)
                                 self.assertGreaterEqual(left, 16)
@@ -422,8 +421,7 @@ class TestTapInPlace(ReactCase):
         self.assertEqual(c.eval(chosen), "✓ More like this")
         self.assertEqual(c.eval("window.__stay"), 1, "the page navigated")
         self.assertEqual(c.eval("location.pathname"), c.eval("window.__path"))
-        self.assertEqual(c.eval("document.querySelector('.b-react .ask-slot').textContent"),
-                         "Recorded")
+        self.assertEqual(c.eval("document.querySelectorAll('.b-react .ask-slot').length"), 0)
         self.assertEqual(c.eval("document.querySelectorAll('.b-react form').length"), 0)
         self.assertEqual(c.eval(
             "document.querySelector('.react-answer.ask-answer-off').textContent"),
@@ -441,6 +439,28 @@ class TestTapInPlace(ReactCase):
 
     def test_a_tap_records_in_place_at_360(self):
         self.tap_in_place(fit.SIZES[1])
+
+    def test_a_failed_record_shows_not_recorded_and_stays_open(self):
+        c, front = self.open_page((412, 714))
+        before = json.loads(c.eval(
+            "JSON.stringify([...document.querySelectorAll('.react-answer')].map(e=>{const r=e.getBoundingClientRect();return [r.width,r.height]}))"))
+        # Spend the token behind the page's back so the service answers "already"... instead
+        # point the form at a token the service does not know: a 404 is not the service's JSON.
+        c.eval("document.querySelectorAll('.react-answer')[0].closest('form').action = "
+               "document.querySelector('.react-answer').closest('form').action.replace(/[0-9a-f]{32}/, '0'.repeat(32))")
+        c.eval("document.querySelectorAll('.react-answer')[0].click()")
+        self.assertTrue(c.wait_for(lambda: c.eval(
+            "document.querySelector('.react-answer').textContent") == "Not recorded"))
+        self.assertEqual(c.eval("document.querySelectorAll('.b-react form').length"), 2)  # still open
+        after = json.loads(c.eval(
+            "JSON.stringify([...document.querySelectorAll('.react-answer')].map(e=>{const r=e.getBoundingClientRect();return [r.width,r.height]}))"))
+        self.assertEqual(before, after)     # the same box
+        # the next tap puts the label back and retries (still the unknown token: not recorded again)
+        c.eval("document.querySelectorAll('.react-answer')[0].click()")
+        self.assertTrue(c.wait_for(lambda: c.eval(
+            "document.querySelector('.react-answer').textContent") == "Not recorded"))
+        self.assertEqual(c.eval("document.querySelector('.react-answer').getAttribute('data-label')"),
+                         "More like this")
 
     def test_a_reload_restores_the_answer(self):
         c, front = self.open_page((412, 714))

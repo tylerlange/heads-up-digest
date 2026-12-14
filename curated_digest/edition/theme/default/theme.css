@@ -608,18 +608,16 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
   text-decoration: none; color: var(--ink); background: var(--paper);
   max-width: 100%; overflow-wrap: anywhere;
 }
-/* D77: a story screen's reaction row, the last thing before the pager: a 2px rule,
-   the D71 status slot, then two plain outlined buttons. It asks no question and
-   recommends nothing, so it reads below a real ask. Black 17px labels, each target
-   56px, inside the side margins and clear of the bottom edge (the pager follows with
-   its own margin). The answered one is bold with a heavy border and a check, not
-   filled; the other is dashed. No animation. Height: 16 + 2 + 8 + 18 + 4 + 56 = 104px
-   (site.REACT_ROW_PX), always the same distance above the pager. */
+/* D77: a story screen's reaction row, the last thing before the pager: two plain
+   outlined 56px buttons, nothing else. No question, no rule, no status slot; the state
+   is in the buttons (chosen: check, bold, 4px border; other: dashed; a failed record
+   shows "Not recorded" in the button until the next tap). It is anchored above the pager
+   (a flex column, margin-top auto), 8px clear of it, and set apart from the filled pager
+   by being outlined on white. 17px black labels, inside the side margins. No animation.
+   Cost: 56px + 8px = 64px (site.REACT_ROW_PX). */
 .blocks:has(.b-react) { display: flex; flex-direction: column; }   /* margins add; the row is anchored above the pager */
-.b-react { margin: auto 0 14px; padding-top: 16px; }
-.fit-tight .b-react { margin-bottom: 20px; }   /* with the pager's own margin, 24px clear either way */
-.react-in { border-top: var(--rule-thick); padding: 8px 0 0; }
-.b-react .ask-slot { margin: 0 0 4px; }
+.b-react { margin: auto 0 -2px; }   /* the pager's 10px margin makes the 8px gap */
+.fit-tight .b-react { margin-bottom: 4px; }   /* the tight pager margin is 4px */
 .b-react .ask-answers { gap: 8px; }
 .b-react .react-answer { font-size: 17px; font-weight: 600; border-width: 2px; padding: 4px 6px; }
 .b-react .ask-answer-off { font-weight: 500; }
