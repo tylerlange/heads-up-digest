@@ -4,7 +4,9 @@ A card is JSON, all text plain and never HTML:
 
   {"channel": "<id>", "generated_at": "<ISO 8601>",
    "tile": {"fact": "<one line>", "detail": "<optional second line>",
-            "tone": "<optional: good | warn | bad | info>"},
+            "tone": "<optional: good | warn | bad | info>",
+            "trend": [<optional: 2 to SPARK_MAX numbers, D66>],
+            "fyi": <optional bool, D67>},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
 D63: an event-only channel may sit out a day instead. Its card is
@@ -28,6 +30,17 @@ computes them. An `ask` is a question with 1 to 4 fixed answers
 "answers": [{"id": "yes", "label": "Yes", "tone": "<optional>"}, ...]}`.
 It is the only block that can lead to anything inbound, and it carries no
 free text in either direction.
+
+D66: a `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
+`band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
+`mark` (`{"at": <number 0..len-1>, "label": <str>}`); labels are at most
+XLABEL_MAX characters. A tile may add `trend` (2 to SPARK_MAX numbers), the mini
+sparkline on the front page. All are optional and deterministic-writer only.
+
+D67: a tile may add `fyi` (a JSON true or false, nothing else): nothing in this
+card needs the reader today. The renderer moves such a channel off the front
+page onto an "In brief" page, unless the channel is stale or unavailable. Like
+`trend` it is never accepted from a model: the instance sets it afterwards.
 
 R31: a card is untrusted however it was made, because a writer may be a
 script that read the open web or, later, a model. Validation is strict and
@@ -66,7 +79,8 @@ BLOCK_KEYS = {
     "ask": ({"id", "text", "answers"}, set()),
     "quotes": ({"items"}, set()),
     "bars": ({"items"}, {"title", "unit", "baseline"}),
-    "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end"}),
+    "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end",
+              "x_ticks", "band", "mark"}),
 }
 # D48, D53: blocks a model writer may not emit (model_writer.check_reply).
 NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
@@ -85,6 +99,7 @@ SPARK_MIN, SPARK_MAX = 2, 60
 NAME_MAX, VALUE_MAX, CHANGE_TEXT_MAX, CHANGE_LABEL_MAX = 40, 20, 16, 12
 BAR_TEXT_MAX, UNIT_MAX, CHART_TITLE_MAX = 16, 12, 80
 XLABEL_MAX = 14   # D62: a spark's start and end x labels share one row
+XTICKS_MAX = 4    # D66: a spark's optional labelled ticks along the bottom axis
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -105,6 +120,8 @@ class Tile:
     fact: str
     detail: str | None = None
     tone: str | None = None
+    trend: tuple | None = None   # D66: a mini sparkline on the front page
+    fyi: bool = False            # D67: nothing here needs the reader; shown on the In brief page
 
 
 @dataclass(frozen=True)
@@ -242,6 +259,11 @@ class Spark:
     usual: float | None = None   # D62: a dashed reference line
     x_start: str | None = None   # D62: what the first and last points are, e.g. "12 wk ago", "this wk"
     x_end: str | None = None
+    # D66: plain dicts in the wire shape, so a stored card round-trips through
+    # to_json: x_ticks [{"at", "label"}], band {"from", "to", "label"?}, mark {"at", "label"}.
+    x_ticks: tuple | None = None
+    band: dict | None = None
+    mark: dict | None = None
     type: str = "spark"
 
 
@@ -400,18 +422,59 @@ def _bars(raw, where):
                 _num(base, f"{where}.baseline") if base is not None else None)
 
 
+def _spark_marks(raw, where, n):
+    """D66: the optional x_ticks, band and mark of a spark, as plain dicts in the
+    wire shape. Positions are indices into `values` (a mark's may be fractional);
+    labels share the x-label limit."""
+    ticks = band = mark = None
+    if raw.get("x_ticks") is not None:
+        out = []
+        for k, t in enumerate(_count(raw["x_ticks"], f"{where}.x_ticks", 1, XTICKS_MAX)):
+            w = f"{where}.x_ticks[{k}]"
+            _obj(t, w, {"at", "label"})
+            at = t["at"]
+            if isinstance(at, bool) or not isinstance(at, int) or not 0 <= at < n:
+                _fail(f"{w}.at", f"must be an integer index from 0 to {n - 1}")
+            out.append({"at": at, "label": _str(t["label"], f"{w}.label", limit=XLABEL_MAX)})
+        ticks = tuple(out)
+    if raw.get("band") is not None:
+        w = f"{where}.band"
+        _obj(raw["band"], w, {"from", "to"}, {"label"})
+        b = raw["band"]
+        for key in ("from", "to"):
+            v = b[key]
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < n:
+                _fail(f"{w}.{key}", f"must be an integer index from 0 to {n - 1}")
+        if b["from"] >= b["to"]:
+            _fail(w, "from must be less than to")
+        band = {"from": b["from"], "to": b["to"]}
+        if b.get("label") is not None:
+            band["label"] = _str(b["label"], f"{w}.label", limit=XLABEL_MAX)
+    if raw.get("mark") is not None:
+        w = f"{where}.mark"
+        _obj(raw["mark"], w, {"at", "label"})
+        m = raw["mark"]
+        at = _num(m["at"], f"{w}.at")
+        if not 0 <= at <= n - 1:
+            _fail(f"{w}.at", f"must be from 0 to {n - 1}")
+        mark = {"at": at, "label": _str(m["label"], f"{w}.label", limit=XLABEL_MAX)}
+    return ticks, band, mark
+
+
 def _spark(raw, where):
     text, d, usual = raw.get("text"), raw.get("dir"), raw.get("usual")
     xs, xe = raw.get("x_start"), raw.get("x_end")
     vals = tuple(_num(v, f"{where}.values[{k}]") for k, v in enumerate(
         _count(raw["values"], f"{where}.values", SPARK_MIN, SPARK_MAX)))
+    ticks, band, mark = _spark_marks(raw, where, len(vals))
     return Spark(_str(raw["label"], f"{where}.label", limit=NAME_MAX), vals,
                  _str(text, f"{where}.text", limit=VALUE_MAX) if text is not None else None,
                  _dir(d, f"{where}.dir") if d is not None else None,
                  _chart_tone(raw.get("tone"), f"{where}.tone"),
                  _num(usual, f"{where}.usual") if usual is not None else None,
                  _str(xs, f"{where}.x_start", limit=XLABEL_MAX) if xs is not None else None,
-                 _str(xe, f"{where}.x_end", limit=XLABEL_MAX) if xe is not None else None)
+                 _str(xe, f"{where}.x_end", limit=XLABEL_MAX) if xe is not None else None,
+                 ticks, band, mark)
 
 
 def _url(value, where):
@@ -539,7 +602,9 @@ def _size(block) -> int:
                 + sum(len(i.label) + len(i.text or "") for i in block.items))
     if isinstance(block, Spark):
         return (len(block.label) + len(block.text or "")
-                + len(block.x_start or "") + len(block.x_end or ""))
+                + len(block.x_start or "") + len(block.x_end or "")
+                + sum(len(t["label"]) for t in block.x_ticks or ())
+                + len((block.band or {}).get("label", "")) + len((block.mark or {}).get("label", "")))
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
 
@@ -572,12 +637,19 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
     _obj(obj, "card", {"channel", "generated_at", "tile", "screens"})
     stamp = _header(obj, channel_id)
 
-    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone"})
-    detail = t.get("detail")
+    t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone", "trend", "fyi"})
+    detail, trend = t.get("detail"), t.get("trend")
+    fyi = t.get("fyi", False)
+    if not isinstance(fyi, bool):   # D67: a real JSON bool; 0, 1, "true" and null are not
+        _fail("card.tile.fyi", "must be true or false")
     tile = Tile(_str(t["fact"], "card.tile.fact", limit=TILE_LINE_MAX),
                 _str(detail, "card.tile.detail", limit=TILE_LINE_MAX)
                 if detail is not None else None,
-                _tone(t.get("tone"), "card.tile.tone"))
+                _tone(t.get("tone"), "card.tile.tone"),
+                tuple(_num(v, f"card.tile.trend[{k}]") for k, v in enumerate(
+                    _count(trend, "card.tile.trend", SPARK_MIN, SPARK_MAX)))
+                if trend is not None else None,
+                fyi)
 
     raw_screens = _list(obj["screens"], "card.screens")
     if len(raw_screens) > max_screens:
@@ -627,4 +699,6 @@ def to_json(card: "Card | SitOut") -> str:
                 "sit_out": card.reason}
     else:
         card = asdict(card)
+        if not card["tile"]["fyi"]:   # D67: stored only when set, so older cards round-trip unchanged
+            del card["tile"]["fyi"]
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"

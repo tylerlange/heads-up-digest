@@ -85,7 +85,9 @@ CARDS = {
     "almanac": {
         "channel": "almanac",
         "generated_at": "2026-01-01T06:00:00+00:00",
-        "tile": {"fact": "Sunrise 7:21, sunset 16:48", "detail": "Day length +1 min"},
+        "tile": {"fact": "Sunrise 7:21, sunset 16:48", "detail": "Day length +1 min",
+                 "trend": [8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8],   # D66: the front-page mini trend
+                 "fyi": True},   # D67: nothing here needs the reader; it goes on the In brief page
         "screens": [
             {"title": "Today", "blocks": [
                 {"type": "figures", "items": [
@@ -123,7 +125,9 @@ CARDS = {
 CARDS["numbers"] = {
     "channel": "numbers",
     "generated_at": "2026-01-01T06:00:00+00:00",
-    "tile": {"fact": "Northwind 100 +0.4%, Harbor Bond 10y 3.82%"},
+    "tile": {"fact": "Northwind 100 +0.4%, Harbor Bond 10y 3.82%",
+             "trend": [4210, 4195, 4188, 4170, 4182, 4150, 4131, 4140, 4120.55],
+             "fyi": True},
     "screens": [
         {"title": "Northwind slips again as crude and bonds slide", "blocks": [
             {"type": "quotes", "items": [
@@ -163,7 +167,10 @@ CARDS["numbers"] = {
                 {"label": "Row", "value": -4, "text": "-4%", "tone": "warn"},
                 {"label": "Press", "value": -9.5, "text": "-9.5%", "tone": "bad"}]},
             {"type": "spark", "label": "Weekly volume, 12 weeks", "text": "-6%", "dir": "down",
-             "usual": 17,
+             "usual": 17, "x_start": "12 wk ago", "x_end": "this wk",
+             "x_ticks": [{"at": 6, "label": "wk 7"}],   # D66
+             "band": {"from": 1, "to": 4, "label": "deload"},
+             "mark": {"at": 9, "label": "new plan"},
              "values": [14, 15.2, 15.8, 17, 16.4, 18.1, 19.5, 18.8, 20.1, 19.4, 19.4, 18.2]}]},
     ],
 }

@@ -148,6 +148,15 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
   font-size: 26px; line-height: 1.12; font-weight: 700;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
+/* D66: a lead with a tile.trend: tag and headline keep the full width (a squeezed
+   headline hits the three-line clamp), the sparkline sits at the right of the dek
+   (and the stale note) in a fixed 96px column. */
+.lead--spark { display: grid; grid-template-columns: minmax(0, 1fr) 96px; column-gap: 12px; }
+.lead--spark > span { grid-column: 1; }
+.lead--spark > .lead-tag, .lead--spark > .lead-fact { grid-column: 1 / -1; }
+.lead-spark { grid-column: 2; grid-row: 3 / span 2; align-self: center; width: 96px; height: 34px; }
+.row-spark, .lead-spark { --ct: var(--accent); }
+.row-spark .spark-dot, .lead-spark .spark-dot { fill: var(--ink); stroke: var(--paper); }
 .lead-detail { font-size: 17px; line-height: 1.3; }
 .lead-note { margin-top: 2px; font-size: 17px; font-weight: 700; }
 .index { display: block; border-bottom: var(--rule); }
@@ -162,6 +171,10 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
   background: var(--paper);
 }
 .row + .row { border-top: var(--rule); }
+/* D66: a row with a tile.trend gets a fixed 72px cell before the minutes; the text column is the flexible one. */
+.row--spark { grid-template-columns: 8px minmax(0, 1fr) 72px; }
+.row--spark.row--min { grid-template-columns: 8px minmax(0, 1fr) 72px auto; }
+.row-spark { width: 72px; height: 26px; }
 .row-bar { align-self: stretch; margin: 6px 0; background: var(--accent); }
 .row-body { display: block; min-width: 0; }
 .row-body:last-child { grid-column: 2 / -1; }   /* no minutes cell: the text takes the width */
@@ -197,6 +210,15 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
    are under the 56px target here by design; the whole row is still one anchor. */
 .index--compact .row { min-height: 38px; padding: 0; }
 .index--compact .row-bar { margin: 4px 0; }
+.index--compact .row--spark { grid-template-columns: 8px minmax(0, 1fr) 62px; }
+.index--compact .row--spark.row--min { grid-template-columns: 8px minmax(0, 1fr) 62px auto; }
+.index--compact .row--spark .row-name { flex: 0 0 auto; max-width: 100%; }   /* D66: beside a spark the fact gives way first, never the name */
+.index--compact .row-spark { width: 62px; height: 22px; }   /* D66: never taller than the 38px row */
+@media (max-width: 380px) {   /* the fact keeps more of a 360px row */
+  .index--compact .row--spark { grid-template-columns: 8px minmax(0, 1fr) 50px; }
+  .index--compact .row--spark.row--min { grid-template-columns: 8px minmax(0, 1fr) 50px auto; }
+  .index--compact .row-spark { width: 50px; height: 18px; }
+}
 .index--compact .row-body { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 3px 0; }
 .index--compact .row-body span { display: inline-block; }
 .index--compact .row-name { flex: 0 1 auto; max-width: 45%; }
@@ -222,6 +244,22 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .screen-channel, .screen-page { margin: 0; font-size: var(--size-small); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen-page { flex: none; }
 .screen-title { padding: 10px 0 8px; font-size: var(--size-title); }
+
+/* In brief page (D67): one block per fyi channel, each a link to that channel: an accent
+   bar, the name (small caps like an index row), the fact on one line, the detail in two
+   lines at most. Rows keep 6px under the text so a rule never touches it (design gate). The
+   h1 is kept for readers and hidden, the header band already names the page. */
+.brief-title { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.screen-head + .brief-title + .blocks { padding-top: 2px; }
+.blocks > .brief { margin-bottom: 0; }
+.brief-item { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 10px; min-height: 48px; padding: 3px 0 6px; color: var(--ink); background: var(--paper); }
+.brief-item + .brief-item { border-top: var(--rule); }
+.brief-bar { align-self: stretch; margin: 1px 0; background: var(--accent); }
+.brief-body { display: block; min-width: 0; }
+.brief-body span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.brief-body .brief-name { font-size: var(--size-small); line-height: 1.1; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-body .brief-fact { font-size: 17px; line-height: 1.15; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-body .brief-detail { font-size: var(--size-small); line-height: 1.15; font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 .blocks { flex: 1 0 auto; }
 .blocks > * { margin: 0 0 var(--gap-block); }
@@ -254,7 +292,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
    delta chip (D53). A tone gives a thick left bar and a coloured number, no fill. */
 .b-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .b-figures .fig:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.b-figures .fig { border: var(--rule-thick); padding: 8px 12px 10px; min-width: 0; }
+.b-figures .fig { border: var(--rule-thick); border-top: 4px solid var(--accent); padding: 8px 12px 10px; min-width: 0; }   /* D66: the accent top ties a figure to its channel */
 .b-figures dt { font-size: var(--size-small); font-weight: 600; line-height: 1.25; }
 .b-figures dd { margin: 0; overflow-wrap: anywhere; }
 .fig-value { font-size: var(--size-figure); line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -287,6 +325,9 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .spark { display: block; overflow: visible; }
 .spark-line { fill: none; stroke: var(--ct, var(--ink)); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .spark-dot { fill: var(--ct, var(--ink)); stroke: var(--paper); stroke-width: 2; }
+/* D66: a tint under the line, in the channel accent whatever the line's tone (identity, not meaning). A reflective panel washes colour, so .22 is stronger than a screen
+   would need; meaning never rests on it (the line, labels and axes carry it). */
+.spark-area { fill: var(--accent); fill-opacity: .22; stroke: none; }
 
 /* Quotes: a panel of bands. Name, big value, change chips; sparkline at right. */
 .b-quotes { list-style: none; padding: 0; margin: 0 0 var(--gap-block); border: var(--rule-thick); }
@@ -340,14 +381,21 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .spark-label { font-size: var(--size-base); font-weight: 800; }
 .spark-big { flex: 1 1 auto; min-height: 96px; max-height: 240px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(96px, 1fr) auto; margin-top: 4px; }
 .spark-big > svg { display: block; overflow: visible; }
-.spark-big > .spark-strip, .spark-big > .spark-plot, .spark-big > .spark-over { grid-row: 1; height: 100%; min-height: 0; }
+.spark-big > .spark-strip, .spark-big > .spark-hatch, .spark-big > .spark-plot, .spark-big > .spark-over { grid-row: 1; height: 100%; min-height: 0; }
 .spark-big > .spark-left { grid-column: 1; }
-.spark-big > .spark-plot, .spark-big > .spark-over { grid-column: 2; width: 100%; }
+.spark-big > .spark-hatch, .spark-big > .spark-plot, .spark-big > .spark-over { grid-column: 2; width: 100%; }
 .spark-big > .spark-right { grid-column: 3; }
 .spark-big > .spark-xrow { grid-row: 2; grid-column: 2; width: 100%; }
 .spark-axis { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
 .spark-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
 .spark-big .spark-line { vector-effect: non-scaling-stroke; }
+/* D66: gridline, band, x ticks and mark (the plot is stretched: every stroke is non-scaling). */
+.spark-grid { stroke: #9a9a9a; stroke-width: 1; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.spark-band { fill: var(--accent); fill-opacity: .14; stroke: none; }
+.spark-hatch-line { stroke: #9a9a9a; stroke-width: 1; }   /* D66: the band stays visible where a light accent's tint washes out */
+.spark-band-edge { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.spark-xtick { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.spark-mark { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .spark-big .spark-dot { stroke: var(--ct, var(--ink)); stroke-width: 11; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .spark-tick, .spark-note, .spark-last, .spark-x { font-family: var(--font); font-size: 16px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
 .spark-note, .spark-x { font-weight: 700; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }

@@ -10,6 +10,24 @@ jobs:
           python-version: "3.12"
       - name: Install PyYAML
         run: python -m pip install pyyaml
+      # The Chrome fit tests (D65, D66) are calibrated on Noto Sans; the runner's
+      # default sans (DejaVu Sans) sets text about 7% wider.
+      - name: Fonts the fit tests are calibrated on
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fonts-noto-core
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Noto Sans</family></prefer></alias>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
+            <alias binding="strong"><family>sans</family><prefer><family>Noto Sans</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-cache -f >/dev/null
+          fc-match system-ui
       # Same command as local: unit tests, behaviour checks, build-tooling
       # tests, identifier scan. The personal denylist is git-ignored, so CI
       # runs the built-in patterns only.

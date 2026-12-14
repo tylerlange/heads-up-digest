@@ -238,6 +238,19 @@ class TestRejections(ModelCase):
             {"label": "l", "value": "v", "delta": {"text": "+1", "dir": "up"}}]})
         self.assertIn("delta", self.rejected(json.dumps(d)))
 
+    def test_tile_trend_is_not_model_output(self):
+        # D66: a tile's mini sparkline is a data graphic like the chart blocks (D53).
+        d = json.loads(reply())
+        d["tile"]["trend"] = [1, 2, 3]
+        self.assertIn("tile trend is not allowed", self.rejected(json.dumps(d)))
+
+    def test_tile_fyi_is_not_model_output(self):
+        # D67: whether a channel needs the reader is the instance's call, not a model's.
+        for value in (True, False, "yes"):
+            d = json.loads(reply())
+            d["tile"]["fyi"] = value
+            self.assertIn("tile fyi is not allowed", self.rejected(json.dumps(d)), value)
+
     def test_unknown_block_and_extra_key(self):
         d = json.loads(reply())
         d["screens"][0]["blocks"].append({"type": "html", "text": "x"})

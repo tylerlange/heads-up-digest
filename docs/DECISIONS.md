@@ -1501,3 +1501,130 @@ than twelve rows, or the 38px rows prove too small to hit on the device.
 - **A good tone gets no stamp.** The boxed `+` on a good-tone row or lead read as an
   expand button in the design gate; the stamp exists for attention (`!`, `x`), and the
   row's own fact already says the state. Good-tone rows and leads render plain.
+
+### D66. Richer charts: tints, a midpoint, annotations and mini trends
+The owner judged the edition too spare: every chart was a bare stroke and the front
+page was text only. "Slightly richer", on a 412 x 714 reflective colour panel
+where colour comes out washed and a light tint nearly vanishes.
+
+- **Area fill, always.** The `spark` block and a quotes sparkline draw a `spark-area`
+  polygon from the line down to the baseline, `fill-opacity: .22` in the channel accent
+  whatever the line's tone (a neutral chart would otherwise tint grey and lose the
+  channel's identity; the line keeps its tone colour). That is stronger than a screen
+  would want, because a reflective panel washes it; in greyscale it still reads as a pale band under
+  a black line, very pale for a light accent such as orange or teal.
+- **Midpoint gridline.** A `spark` with a range draws one 1px `#9a9a9a` hairline at the
+  midpoint of the scale (crisp, non-scaling, under everything) and a third left-strip
+  label with a tick. The midpoint is rounded to the precision of the end labels (17.5
+  between 14 and 21 shows as 18, 17.05 between 14 and 20.1 as 17.1, half up) and the
+  line is drawn at the rounded value, so the label sits on its line. No line, tick or
+  label when it rounds onto the low or high, on a flat series, or when the chart has a
+  `usual` line (two reference levels read as two references; design gate).
+- **Optional annotations on `spark`** (D62's rule holds: text is never in the stretched
+  plot, strokes are non-scaling, positions are percentages, labels go through `_e`).
+  `x_ticks`: 1 to 4 `{"at": index, "label"}`, short marks on the axis and labels in the
+  x row; a label too near the start or end label, or the tick before it, is left out
+  (18% of the width, and never over the estimated text extent), the mark stays.
+  A tick label at either end of the series is kept inside the plot.
+  `band`: `{"from", "to", "label"?}`, a `.14` accent tint over the full plot height with
+  dashed ink edges, plus a 6px 45-degree grey hatch in its own non-stretched svg under
+  the plot (the tint alone vanishes in greyscale for a light accent; a pattern inside
+  the stretched plot would skew), and the label. `mark`: `{"at" (fractional ok),
+  "label"}`, a solid 2px ink rule with its label beside it, on the side with room.
+  Band and mark labels go at the top of the plot, or just above the axis when the line
+  reaches the top 45% of the plot anywhere under the label (a label on the line is
+  unreadable). A band label yields to a mark label on the same side that is within 25%
+  of the width or whose extent it would overlap.
+  Labels are at most 14 characters. Not accepted from a model (D53), like the rest of
+  `spark`.
+- **Quotes sparklines get the tint only.** A dotted start-value line was tried and
+  dropped at the design gate: five stacked rows of hairlines read as noise. The end
+  dot stays.
+- **Mini trends on the front page.** A tile may carry `trend` (2 to 60 numbers). The
+  index row gets a 72 x 26 sparkline in the row accent (dot in ink) before the minutes
+  cell; compact rows 62 x 22 (50 x 18 under 380px), a fixed cell that never makes the
+  row taller; the lead gets a 96 x 34 one at the right of its dek line. The svg is
+  `aria-hidden`: it decorates a fact the row already states. An unavailable row has
+  none. A model reply that carries `trend` is rejected (D53). The fact is the content
+  and the spark is extra, so a row draws its spark only when its text is estimated to
+  fit beside it at 412px: name (letter-spaced uppercase, plus the attention stamp) and
+  fact on one line in compact rows; in roomy rows the name on its line and a fact that
+  takes no more lines than it does without the spark (two at most). A row that fails
+  the test is laid out exactly as before D66. In compact rows beside a spark the fact
+  gives way before the name. The estimate is `site._spark_fits`: per-character widths
+  in em, in classes (narrow, wide, digits, uppercase, lowercase), the widest member of
+  each class measured in headless Chrome with Noto Sans (wider than Roboto), checked
+  against 120 name and fact strings at 412px (never under the rendered width, 6 to 35%
+  over) and pinned by a test when Chrome is installed. It errs toward dropping the
+  spark; at 360px a row that passed the 412px test can still lose the tail of its fact
+  to the ellipsis, as it could before.
+- **Stat figures** get a 4px accent top border (ink on the other sides), so they read
+  as part of the channel. Chart titles are unchanged.
+
+**What stays:** meaning is never colour-only (the line, labels, axes and arrows carry
+it; every tint is extra); text never sits in the stretched plot; strokes are 1.5px or
+more except the gridline hairline.
+
+**Cost.** The lead grows by up to about one line (the dek row is as tall as the
+spark, and a narrow phone wraps the dek); twelve index rows plus a lead still fit
+412 x 714 (measured 675px of 690 with every row carrying a spark and a two-line headline). D65's spare
+budget is spent. The estimated label extent assumes a 360px phone, so on wider screens
+a tick label is dropped slightly earlier than strictly needed.
+
+**Revisit if:** the .22 tint is still invisible on the device (raise it, not the
+contrast of the line), or a lead with a three-line headline and a stale note overflows
+twelve rows.
+*2026-12-13*
+
+### D67. "In brief": what needs nothing from the reader goes on one last page
+After D64 to D66 the owner said of the front page: "The homepage mixes in things that
+don't need me with things I might want to look at. Anything that doesn't need me
+should be consolidated into a last page that gives me a brief summary per item."
+
+- **A tile flag.** `tile.fyi`, a JSON `true` or `false` and nothing else (`0`, `1`,
+  `"true"` and `null` reject the card), `Tile.fyi: bool = False`, stored only when
+  true so earlier cards round-trip unchanged. It says: nothing in this card needs
+  the reader today.
+- **Front page.** The lead and the index list only entries that are not `fyi`. A
+  stale, unavailable or placeholder entry is always listed, whatever its card
+  says, and the lead is chosen only among listed entries (so a `fyi` card with
+  `lead: true` is never the lead; the next flagged listed channel is). With at least
+  one `fyi` channel the index ends with one row, "In brief" (`brief.html`), whose fact
+  is the `fyi` titles joined with ", ", cut by the same CSS as any fact. It is a row
+  for `COMPACT_INDEX_ABOVE` (D65). Neutral grey accent, no stamp, no minutes. With
+  every entry `fyi` there is no lead and the index is that row alone.
+- **`brief.html`.** Built from the theme's `screen.html` (no new theme file): a header
+  band "In brief", grey accent, "N items" in place of the page count; one block per
+  `fyi` channel in edition order, each a link to the channel's first screen: an accent
+  bar, the channel title, the tile fact on one line (bold, ellipsis), the tile detail
+  under it (regular, two lines at most) when there is one. A fact that starts with the
+  channel name loses it, as on a row (D64). Nav: Back to the last listed channel's last
+  screen (the index when none is listed), Home, Next to `end.html`.
+- **Chain.** Listed channels, then In brief (when any), then the end. A `fyi` channel's
+  screens are reached from In brief: Back on its first screen and "In brief" as Next
+  after its last go to `brief.html`; between its own screens Back and Next are as before.
+  Home is always the index.
+- **Fit.** Measured in headless Chrome at 412 x 714: nine items with a one-line detail
+  and ten with none fit without scrolling. Items have 3px above and 6px below the text,
+  so a rule never touches a descender (design gate: 1px read as cramped), with line
+  heights 1.1 to 1.15. The h1 is kept for readers and
+  hidden: the band names the page and a visible title costs 47px, about one item.
+
+**Why faults are always listed:** a failed or out-of-date writer is not "nothing for you";
+it is the one thing the reader must know (R36). Moving it to a last page of
+summaries would make a broken channel look like a quiet one.
+
+**Why a model cannot set `fyi`:** it decides what the reader may skip. A model reading
+untrusted items (R29, R30) could be talked into filing a real warning under "nothing
+here", which is a way to hide a finding. A reply that carries it is rejected, like
+`trend` (D66) and the chart blocks (D53); the instance sets it from its own,
+deterministic rule after the model has written.
+
+**Revisit if:** the rows read as too tight on the device, a day regularly has more
+than nine `fyi` channels, or the instance needs a per-day rule for setting `fyi` (that
+rule belongs to the instance, not the engine).
+
+**Also, a D66 refinement shipped with this:** when a spark's last point is the low or high
+of the scale, the left axis keeps that end's tick but not its number; the end point's own
+label says it at the same height. Why: the design gate read "75" twice on one baseline.
+*2026-12-13*
