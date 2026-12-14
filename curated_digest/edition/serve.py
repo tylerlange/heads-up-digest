@@ -606,11 +606,10 @@ class Handler(BaseHTTPRequestHandler):
         if self._end:                       # D71: "Marked not useful: <channel>"
             return self._reply(200, "recorded", ans, label, f"Marked not useful: {label}",
                                *([text] if outcome == "done" else []))
-        lines = [row["ask_text"], f"Recorded: {label}"]
+        lines = [f"Recorded: {label}"]      # the question heads the page; the status is said once
         if outcome == "done":
             lines.append(text)
-        self._reply(200, "recorded", ans, label,
-                    "Recorded" if outcome == "recorded" else "Done", *lines)
+        self._reply(200, "recorded", ans, label, row["ask_text"], *lines)
 
 
 def _loads_answers(row) -> list:
