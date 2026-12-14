@@ -6,6 +6,7 @@ one answer per token however many POSTs race; identity and same-origin gates;
 the handler gets the R32 scrubbed environment; every page escapes; the log is
 append-only. The server runs in-process on a loopback port chosen by the OS."""
 import http.client
+import http.server
 import io
 import json
 import os
@@ -29,9 +30,9 @@ from curated_digest import callbacks
 from curated_digest.edition import answers, build, card, channels, serve
 
 try:                                    # discover -s tests, or unittest tests.test_...
-    from test_edition import EVIL, EditionCase, _no_script, check, good, one, fresh_sit
+    from test_edition import EVIL, EditionCase, _chrome, _no_script, check, good, one, fresh_sit
 except ImportError:
-    from tests.test_edition import EVIL, EditionCase, _no_script, check, good, one, fresh_sit
+    from tests.test_edition import EVIL, EditionCase, _chrome, _no_script, check, good, one, fresh_sit
 
 DAY = "2026-01-05"
 BASE = "/m/a"
@@ -527,20 +528,28 @@ class TestEndFeedback(AnswersCase):
             [(r["date"], r["channel"], r["ask_id"], r["answer"], r["outcome"])
              for r in answers.listing(cfg)],
             [(DAY, "_end", "not-worth-it:b", "b", "done"), (DAY, "_end", "not-worth-it:c", "c", "done")])
-        # A repeat tap on a flagged channel says so and changes nothing.
-        status, _, body = self.req(srv, "POST", self.url(tok["b"], "b"))
-        self.assertEqual(status, 410)
-        self.assertIn("already answered: B", body)
-        self.assertEqual(len(run.calls), 2)
         self.run_cli("render", "--date", DAY)
         end = self.page("end.html")
+        # D71: flagged channels are toggles, so they stay forms (a tap clears them).
         self.assertEqual(end.count("ask-answer-chosen"), 2)
-        self.assertRegex(end, r'<span class="ask-answer ask-answer-chosen">B</span>')
-        self.assertRegex(end, r'<span class="ask-answer ask-answer-chosen">C</span>')
-        self.assertEqual([a for _, a, _ in self.end_links()], ["a"])      # A is still live
-        self.assertNotRegex(end, r"[0-9a-f]{32}/[bc]\b")
-        self.build()                                         # a rebuild does not reopen them
+        self.assertRegex(end, r'<button class="ask-answer ask-answer-chosen" type="submit" '
+                              r'aria-pressed="true">\u2717\u00a0B</button>')
+        self.assertRegex(end, r'aria-pressed="true">\u2717\u00a0C</button>')
+        self.assertRegex(end, r'<button class="ask-answer" type="submit" aria-pressed="false">A</button>')
+        self.assertEqual(end.count("\u2717"), 2)                         # only the marked ones
+        self.assertIn("Tap again to undo.", end)
+        self.assertEqual(sorted(a for _, a, _ in self.end_links()), ["a", "b", "c"])
+        self.build()                                         # a rebuild does not reset a flag
         self.assertEqual(self.page("end.html").count("ask-answer-chosen"), 2)
+
+    def test_end_page_has_no_status_line_and_a_hint(self):
+        self.setup_feedback()
+        self.build()
+        end = self.page("end.html")
+        self.assertIn('<p class="ask-hint">Tap again to undo.</p>', end)
+        self.assertNotIn("ask-note", end)                    # the buttons carry the state
+        self.assertNotIn("No longer open", end)
+        self.assertEqual(end.count("\u2717"), 0)             # nothing marked, no cross
 
     def test_no_handler_records_the_channel_id(self):
         self.setup_feedback()
@@ -628,6 +637,309 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual((rc, err), (0, ""))
 
 
+class TestEndToggle(AnswersCase):
+    """D71: the end page's asks are toggles. A tap on a flagged channel clears
+    it (no handler runs), a later tap flags it again (the handler runs again),
+    and `answers list --json` reports the effective state."""
+
+    setup_feedback = TestEndFeedback.setup_feedback
+    end_links = TestEndFeedback.end_links
+    end_tokens = TestEndFeedback.end_tokens
+
+    def fetch(self, srv, **over):
+        host = f"{LO}:{srv.server_address[1]}"
+        return {"Host": host, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty", "Origin": f"http://{host}",
+                "Accept": "application/json", "Content-Length": "0", **over}
+
+    def js(self, srv, tok, cid):
+        status, _h, body = self.req(srv, "POST", self.url(tok, cid), self.fetch(srv), body=b"")
+        return status, json.loads(body)
+
+    def listed(self, **kw):
+        cfg, _ = channels.load()
+        return [(r["ask_id"], r["answer"], r["outcome"]) for r in answers.listing(cfg, DAY, **kw)]
+
+    def test_json_toggle_clear_and_remark(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        self.assertEqual(self.js(srv, tok["b"], "b"),
+                         (200, {"result": "recorded", "answer": "b", "label": "B"}))
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "done")])
+        # Second tap: cleared. No handler call; the list no longer has it.
+        self.assertEqual(self.js(srv, tok["b"], "b"),
+                         (200, {"result": "cleared", "answer": "b", "label": "B"}))
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.listed(include_cleared=True),
+                         [("not-worth-it:b", "b", "done"), ("not-worth-it:b", "b", "cleared")])
+        # Third tap: flagged again, handler argv unchanged, one row back in the list.
+        self.assertEqual(self.js(srv, tok["b"], "b")[1]["result"], "recorded")
+        self.assertEqual([c[0][1:] for c in run.calls],
+                         [["edition:_end", "b", "not-worth-it"]] * 2)
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "done")])
+        # Other channels are unaffected throughout.
+        self.assertEqual(self.js(srv, tok["c"], "c")[1]["result"], "recorded")
+        self.assertEqual(self.js(srv, tok["b"], "b")[1]["result"], "cleared")
+        self.assertEqual(self.listed(), [("not-worth-it:c", "c", "done")])
+        outcomes = [r["outcome"] for r in self.log() if r["answer_id"] == "b"]
+        self.assertEqual(outcomes, ["started", "done", "cleared", "started", "done", "cleared"])
+
+    def test_cli_list_json_reports_the_effective_state(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        for cid in "abc":
+            self.js(srv, tok[cid], cid)
+        self.js(srv, tok["b"], "b")                          # clear b
+        rows = json.loads(self.run_cli("answers", "list", "--json")[1])
+        self.assertEqual([(r["ask_id"], r["answer"], r["outcome"]) for r in rows],
+                         [("not-worth-it:a", "a", "recorded"), ("not-worth-it:c", "c", "recorded")])
+        self.assertEqual(set(rows[0]), {"date", "channel", "ask_id", "answer", "outcome", "at"})
+        rows = json.loads(self.run_cli("answers", "list", "--json", "--include-cleared")[1])
+        self.assertEqual([(r["answer"], r["outcome"]) for r in rows],
+                         [("a", "recorded"), ("b", "recorded"), ("c", "recorded"), ("b", "cleared")])
+        self.js(srv, tok["b"], "b")                          # re-mark b
+        rows = json.loads(self.run_cli("answers", "list", "--json")[1])
+        self.assertEqual(sorted(r["answer"] for r in rows), ["a", "b", "c"])
+
+    def test_no_js_form_toggles_and_the_result_pages_say_which(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))   # a plain form POST
+        self.assertEqual(status, 200)
+        self.assertIn("<h1>Marked not useful: B</h1>", body)
+        self.assertIn('<a class="link" href="../../end.html">Back to end of edition</a>', body)
+        self.assertNotIn("You chose", body)
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])
+        status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))
+        self.assertEqual(status, 200)
+        self.assertIn("<h1>Unmarked: B</h1>", body)
+        self.assertIn("Back to end of edition", body)
+        self.assertEqual(self.listed(), [])
+        status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))
+        self.assertIn("<h1>Marked not useful: B</h1>", body)
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])
+
+    def test_back_link_follows_back_url(self):
+        self.setup_feedback(back_url="/m/index.html")
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        body = self.req(srv, "POST", self.url(tok["a"], "a"))[2]
+        self.assertIn('href="/m/end.html">Back to end of edition', body)
+
+    def test_end_page_url_is_beside_wherever_back_url_points(self):
+        for back, want in (("../../", "../../end.html"), ("/m/index.html", "/m/end.html"),
+                           ("/m/", "/m/end.html"), ("https://tap.example.net", "https://tap.example.net/end.html"),
+                           ("https://tap.example.net/m/", "https://tap.example.net/m/end.html"),
+                           ("..", "../end.html")):
+            with self.subTest(back):
+                self.assertEqual(serve._end_page_url(back), want)
+
+    def test_a_card_ask_keeps_its_own_back_link_and_stays_one_use(self):
+        self.setup_edition()
+        srv, toks, run = self.ready()
+        self.assertIn("Back to the edition", self.req(srv, "POST", self.url(toks["yes"]))[2])
+        status, _h, body = self.req(srv, "POST", self.url(toks["yes"]))
+        self.assertEqual(status, 410)
+        self.assertIn("already answered: Yes", body)         # no toggle for a card's ask
+        self.assertEqual(len(run.calls), 1)
+
+    def test_get_on_a_flag_asks_to_unmark_and_changes_nothing(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        self.req(srv, "POST", self.url(tok["a"], "a"))
+        status, _h, body = self.req(srv, "GET", self.url(tok["a"], "a"))
+        self.assertEqual(status, 200)
+        self.assertIn("Unmark: A", body)
+        self.assertEqual(self.listed(), [("not-worth-it:a", "a", "recorded")])
+
+    def test_a_flag_whose_handler_may_have_run_cannot_be_cleared(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun(exc=OSError("gone"))
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        self.assertEqual(self.js(srv, tok["a"], "a")[1]["result"], "may_have_run")
+        status, reply = self.js(srv, tok["a"], "a")
+        self.assertEqual((status, reply["result"]), (410, "may_have_run"))
+        self.assertNotIn("cleared", [r["outcome"] for r in self.log()])
+
+    def test_failed_handler_leaves_it_unmarked(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun(code=1)
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        self.assertEqual(self.js(srv, tok["a"], "a")[1]["result"], "failed")
+        run.code = 0
+        self.assertEqual(self.js(srv, tok["a"], "a")[1]["result"], "recorded")   # not a clear
+
+    def test_an_expired_flag_is_closed_and_renders_frozen(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        self.js(srv, tok["a"], "a")
+        with self.db() as c:
+            c.execute("UPDATE answer_tokens SET expires_at = 1")
+        status, reply = self.js(srv, tok["a"], "a")
+        self.assertEqual((status, reply["result"]), (410, "closed"))
+        self.assertEqual(self.listed(), [("not-worth-it:a", "a", "recorded")])     # still flagged
+        self.run_cli("render", "--date", DAY)
+        end = self.page("end.html")
+        self.assertIn('<span class="ask-answer ask-answer-chosen">\u2717\u00a0A</span>', end)
+        self.assertNotIn("<form", end)
+        self.assertNotIn("Tap again to undo", end)
+
+    def test_state_route_lists_flags_and_not_cleared_ones(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        self.js(srv, tok["a"], "a")
+        self.js(srv, tok["b"], "b")
+        self.js(srv, tok["b"], "b")                          # cleared
+        status, _h, body = self.req(srv, "GET", f"{BASE}/s/{tok['a']}/{tok['b']}/{tok['c']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["answered"].keys(), {tok["a"]})
+
+    def test_rows_before_the_toggle_are_unchanged(self):
+        """An old-style single-use row (outcome done, no clear) lists as before."""
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        self.js(srv, tok["c"], "c")
+        self.assertEqual(self.listed(), [("not-worth-it:c", "c", "done")])
+
+
+def _front(site_dir, upstream_port):
+    """One origin for the browser tests: /m/<file> from the site directory, and
+    everything under /m/a/ forwarded untouched (headers included) to the answer
+    service, as the operator's reverse proxy does. Returns the server."""
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.startswith("/m/a/"):
+                return self.fwd(b"")
+            f = Path(site_dir) / (self.path.split("?")[0][len("/m/"):] or "index.html")
+            if not self.path.startswith("/m/") or not f.is_file():
+                return self.send_error(404)
+            ct = {".html": "text/html; charset=utf-8", ".css": "text/css",
+                  ".js": "text/javascript"}.get(f.suffix, "application/octet-stream")
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", ct)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            self.fwd(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+
+        def fwd(self, body):
+            c = http.client.HTTPConnection(LO, upstream_port, timeout=10)
+            c.request(self.command, self.path, body=body, headers=dict(self.headers))
+            r = c.getresponse()
+            data = r.read()
+            self.send_response(r.status)
+            for k, v in r.getheaders():
+                if k.lower() not in ("connection", "transfer-encoding", "server", "date"):
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+
+    srv = http.server.ThreadingHTTPServer((LO, 0), H)
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    return srv
+
+
+class TestScriptInBrowser(AnswersCase):
+    """D71: edition.js in a real headless Chrome, against the real answer
+    service. Coming back to a page marks what was answered, for every ask on
+    the page, not only the first sixteen the state route takes in one request."""
+
+    def setUp(self):
+        super().setUp()
+        self.chrome = _chrome()
+        if not self.chrome:
+            self.skipTest("no Chrome")
+
+    def js_post(self, srv, path):
+        host = f"{LO}:{srv.server_address[1]}"
+        return self.req(srv, "POST", path, {"Host": host, "Sec-Fetch-Site": "same-origin",
+                        "Origin": f"http://{host}", "Accept": "application/json",
+                        "Content-Length": "0"}, body=b"")
+
+    def test_restore_marks_toggles_past_the_sixteen_token_batch(self):
+        ids = [f"c{i:02d}" for i in range(1, 21)]
+        self.edition(ids, answers_url=BASE, end={"feedback": True})
+        for cid in ids:
+            self.file_channel(cid)
+        self.assertEqual(self.build()[0], 0)
+        end = self.page("end.html")
+        toks = {a: t for t, a in re.findall(
+            rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', end)}
+        self.assertEqual(len(toks), 20)
+        cfg, _ = channels.load()
+        srv = self.serve(argv=None)
+        for cid in ("c03", "c18", "c20"):                  # two of them past the first sixteen
+            self.assertEqual(self.js_post(srv, self.url(toks[cid], cid))[0], 200)
+        # The page on disk was built before any tap, so every button is unmarked.
+        self.assertEqual(end.count('aria-pressed="true"'), 0)
+        front = _front(cfg.root / "site", srv.server_address[1])
+        self.addCleanup(lambda: (front.shutdown(), front.server_close()))
+        dom = subprocess.run(
+            [self.chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+             "--window-size=600,900", "--virtual-time-budget=8000",
+             f"http://{LO}:{front.server_address[1]}/m/end.html"],
+            capture_output=True, text=True, timeout=90).stdout
+        dom = dom.replace("&nbsp;", "\u00a0")               # Chrome serialises it so
+        marked = re.findall(r'aria-pressed="true"[^>]*>\u2717\u00a0(C\d+)</button>', dom)
+        self.assertEqual(sorted(marked), ["C03", "C18", "C20"])
+        self.assertEqual(dom.count('aria-pressed="false"'), 17)
+
+    def test_restore_marks_card_asks_past_the_sixteen_token_batch(self):
+        n = 20
+        blocks = [ask(f"q{i:02d}", f"Question {i}?") for i in range(n)]
+        self.edition(["a"], answers_url=BASE,
+                     limits={"max_blocks_per_screen": 40, "max_chars_per_screen": 9000})
+        self.file_channel("a", one(*blocks, cid="a"))
+        self.assertEqual(self.build()[0], 0)
+        page = self.page()
+        acts = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/no"', page)
+        self.assertEqual(len(acts), n)
+        srv = self.serve(argv=None)
+        cfg, _ = channels.load()
+        for i in (1, 17, 19):                              # the last two are past the 16th
+            self.assertEqual(self.js_post(srv, self.url(acts[i], "no"))[0], 200)
+        front = _front(cfg.root / "site", srv.server_address[1])
+        self.addCleanup(lambda: (front.shutdown(), front.server_close()))
+        dom = subprocess.run(
+            [self.chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+             "--window-size=600,900", "--virtual-time-budget=8000",
+             f"http://{LO}:{front.server_address[1]}/m/a-1.html"],
+            capture_output=True, text=True, timeout=90).stdout
+        dom = dom.replace("&nbsp;", "\u00a0")
+        self.assertEqual(dom.count("ask-answer-chosen"), 3)
+        self.assertEqual(dom.count("\u2713\u00a0No"), 3)
+        self.assertEqual(dom.count('class="ask-form"'), 2 * (n - 3))
+        self.assertEqual(dom.count("ask-rec"), n - 3)       # answered asks lose the recommendation
+
+
 class TestOneTap(AnswersCase):
     """D68: an open answer is a one-button form, so one tap records."""
 
@@ -667,7 +979,8 @@ class TestOneTap(AnswersCase):
         page = self.page()
         self.assertNotIn("<form", page)
         self.assertNotIn("<button", page)
-        self.assertIn('<span class="ask-answer ask-answer-chosen">No</span>', page)
+        self.assertIn('<span class="ask-answer ask-answer-chosen">\u2713\u00a0No</span>', page)
+        self.assertEqual(page.count("\u2713"), 1)               # only the chosen one
         self.assertIn('<span class="ask-answer tone-good ask-answer-off">Yes</span>', page)
         self.assertIn("Answered: No", page)
         with self.db() as c:                               # expired token, same ask text
@@ -832,13 +1145,15 @@ class TestScriptMarkup(AnswersCase):
         code = re.sub(r"/\*.*?\*/|//[^\n]*", "", js, flags=re.S)
         for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function",
                        "document.write", "setTimeout", "setInterval", "XMLHttpRequest",
-                       "http://", "https://", "transition", "animat", "localStorage",
-                       "\u2713", "\u2717"):
+                       "http://", "https://", "transition", "animat", "localStorage"):
             self.assertNotIn(banned, code, banned)
         self.assertIn('"POST"', code)
         self.assertIn('same-origin', code)
         self.assertIn('"Accept": "application/json"', code)
         self.assertIn("form.submit()", code)             # the fallback
+        self.assertTrue(code.isascii())                  # glyphs are escapes, not invisible bytes
+        self.assertIn("\\u2713\\u00a0", code)            # check, no-break space, label
+        self.assertIn("\\u2717\\u00a0", code)            # cross, no-break space, label
         self.assertIn("preventDefault", code)
         self.assertIn("aria-live", code)
         for line in ("Recorded: ", "Already answered: ", "Not recorded.", " Try again.",

@@ -5,17 +5,25 @@
    tap without leaving the page. It only ever reads text from the page's own
    forms and from the service's JSON reply, and it writes text with textContent,
    never markup. If anything is unexpected (no fetch, a network error, a reply
-   that is not the service's JSON) it submits the form the ordinary way, so a
-   tap is never lost silently. */
+   that is not the service's JSON) it hands the tap to the ordinary page, so a
+   tap is never lost silently.
+
+   Two kinds of ask. A card's ask is one-use: the tapped answer becomes
+   "check, label" (white on black), the others close, and a line under the ask
+   says what happened. The end page's asks (`.b-feedback`) are toggles, one
+   button per channel: a tap marks the button ("cross, label"), a second tap
+   clears it, and nothing else on the page changes, so there is no line. */
 (function () {
   "use strict";
   if (typeof fetch !== "function" || typeof URL !== "function") return;
 
   // <prefix>/<32 hex token>/<answer id>, as the renderer writes a form action.
   var ACTION = /^(.*)\/([0-9a-f]{32})\/([a-z][a-z0-9_-]{0,15})$/;
-  var RESULTS = ["recorded", "already", "failed", "may_have_run", "closed"];
-  var MAX_STATE_TOKENS = 16;
-  var busy = {};
+  var RESULTS = ["recorded", "already", "failed", "may_have_run", "closed", "cleared"];
+  var MAX_STATE_TOKENS = 16;          // what the service answers in one request
+  var CHECK = "\u2713\u00a0", CROSS = "\u2717\u00a0";   // glyph, no-break space
+  var GLYPH = /^[\u2713\u2717]\u00a0/;
+  var busy = {}, touched = {};
 
   function parse(form) {
     try {
@@ -27,15 +35,27 @@
     }
   }
 
+  function allForms() {
+    return Array.prototype.slice.call(document.querySelectorAll("form.ask-form"));
+  }
+
   function formsOf(token) {
-    return Array.prototype.filter.call(document.querySelectorAll("form.ask-form"), function (f) {
+    return allForms().filter(function (f) {
       var p = parse(f);
       return p && p.token === token;
     });
   }
 
-  // The line under an ask. It exists (empty, zero height) before the first tap
-  // so a screen reader sees a live region change and not a new element.
+  function isToggle(form) {
+    return !!form.closest(".b-feedback");
+  }
+
+  function labelOf(el) {
+    return el.textContent.replace(GLYPH, "");
+  }
+
+  // The line under a card's ask. It exists (empty, zero height) before the first
+  // tap so a screen reader sees a live region change and not a new element.
   function noteFor(section) {
     var n = section.querySelector(".ask-note");
     if (!n) {
@@ -62,19 +82,63 @@
     });
   }
 
-  // Close an ask: its buttons become what the server renders for a closed ask,
-  // the given answer filled and the rest dashed (D56, D62). `chosen` may be null.
+  // Close a card's ask: its buttons become what the server renders for an
+  // answered ask. The chosen one reads "check, label" on black; every other is
+  // dashed and plain. `chosen` may be null (nothing was chosen). The
+  // recommendation line goes: it was advice for an open question.
   function close(token, chosen) {
     formsOf(token).forEach(function (f) {
       var button = f.querySelector("button");
+      var label = labelOf(button);
+      var section = f.closest(".b-ask");
+      var rec = section && section.querySelector(".ask-rec");
+      if (rec && rec.parentNode) rec.parentNode.removeChild(rec);
       var span = document.createElement("span");
-      span.className = button.className + (parse(f).answer === chosen ? " ask-answer-chosen" : " ask-answer-off");
-      span.textContent = button.textContent;
+      var mine = parse(f).answer === chosen;
+      span.className = button.className.replace(/\bask-answer-(chosen|off)\b/g, "").trim() +
+        (mine ? " ask-answer-chosen" : " ask-answer-off");
+      span.textContent = (mine ? CHECK : "") + label;
       f.parentNode.replaceChild(span, f);
     });
   }
 
+  // A toggle button (the end page): marked is "cross, label" on black.
+  function mark(form, on) {
+    var button = form.querySelector("button");
+    if (!button) return;
+    var label = labelOf(button);
+    button.textContent = (on ? CROSS : "") + label;
+    button.classList.toggle("ask-answer-chosen", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  // A toggle that can no longer be tapped: the filled button without a form.
+  function freeze(form, on) {
+    var button = form.querySelector("button");
+    var span = document.createElement("span");
+    span.className = "ask-answer " + (on ? "ask-answer-chosen" : "ask-answer-off");
+    span.textContent = (on ? CROSS : "") + labelOf(button);
+    form.parentNode.replaceChild(span, form);
+  }
+
+  // The service's own page tells the truth (it says what did not happen). A GET
+  // never records, so this cannot flip a toggle a second time.
+  function toPage(form) {
+    window.location.assign(form.action);
+  }
+
   function apply(form, info, reply) {
+    if (isToggle(form)) {
+      switch (reply.result) {
+        case "recorded":
+        case "already":
+          return mark(form, true);
+        case "cleared":
+          return mark(form, false);
+        default:                      // failed, may_have_run, closed
+          return toPage(form);
+      }
+    }
     var label = typeof reply.label === "string" ? reply.label : info.answer;
     switch (reply.result) {
       case "recorded":
@@ -98,17 +162,18 @@
     }
   }
 
-  function submit(form) {
-    form.submit();                    // the ordinary D68 navigation
+  function fallback(form) {
+    if (isToggle(form)) return toPage(form);   // a second POST could undo the first
+    form.submit();                              // the ordinary D68 navigation
   }
 
   function onSubmit(ev) {
     var form = ev.target;
     var info = parse(form);
     ev.preventDefault();
-    if (!info) return submit(form);
+    if (!info) return fallback(form);
     if (busy[info.token]) return;     // a second tap while the first is in flight
-    busy[info.token] = true;
+    busy[info.token] = touched[info.token] = true;
     fetch(form.action, {
       method: "POST",
       credentials: "same-origin",
@@ -117,25 +182,32 @@
       return res.json();
     }).then(function (reply) {
       busy[info.token] = false;
-      if (!reply || RESULTS.indexOf(reply.result) < 0) return submit(form);
+      if (!reply || RESULTS.indexOf(reply.result) < 0) return fallback(form);
       apply(form, info, reply);
     }).catch(function () {
       busy[info.token] = false;
-      submit(form);
+      fallback(form);
     });
   }
 
-  // Coming back to a page: ask the service which of its asks are already
-  // answered (one small GET; it reveals only the answer for tokens this page holds).
+  // Coming back to a page: ask the service which of its asks are answered (small
+  // GETs, at most 16 tokens each; they reveal only the answer for tokens this
+  // page holds) and show them as the server would render them.
   function restore(forms) {
     var first = parse(forms[0]);
+    if (!first) return;
     var tokens = [];
     forms.forEach(function (f) {
       var p = parse(f);
       if (p && p.origin === first.origin && p.prefix === first.prefix &&
-          tokens.indexOf(p.token) < 0 && tokens.length < MAX_STATE_TOKENS) tokens.push(p.token);
+          tokens.indexOf(p.token) < 0) tokens.push(p.token);
     });
-    if (!first || !tokens.length) return;
+    for (var i = 0; i < tokens.length; i += MAX_STATE_TOKENS) {
+      restoreBatch(first, tokens.slice(i, i + MAX_STATE_TOKENS));
+    }
+  }
+
+  function restoreBatch(first, tokens) {
     fetch(first.origin + first.prefix + "/s/" + tokens.join("/"), {
       method: "GET",
       credentials: "same-origin",
@@ -145,10 +217,16 @@
     }).then(function (doc) {
       if (!doc || typeof doc.answered !== "object" || !doc.answered) return;
       tokens.forEach(function (token) {
+        if (touched[token]) return;   // the reader already tapped this one
         var a = doc.answered[token];
-        if (!a || typeof a.answer !== "string") return;
         var mine = formsOf(token);
         if (!mine.length) return;
+        if (isToggle(mine[0])) {      // marked exactly when the service says so
+          if (a && a.state === "started") freeze(mine[0], true);
+          else mark(mine[0], !!(a && typeof a.answer === "string"));
+          return;
+        }
+        if (!a || typeof a.answer !== "string") return;
         var section = mine[0].closest(".b-ask");
         var alone = section && section.querySelectorAll("form.ask-form, .ask-answer-chosen").length ===
           mine.length;               // one ask in the section: say what was chosen
@@ -163,12 +241,11 @@
     }).catch(function () { /* the page stays as built */ });
   }
 
-  var forms = Array.prototype.slice.call(document.querySelectorAll("form.ask-form"));
+  var forms = allForms();
   if (!forms.length) return;
   forms.forEach(function (f) {
     f.addEventListener("submit", onSubmit);
-    noteFor(f.closest(".b-ask") || f.parentNode);
+    if (!isToggle(f)) noteFor(f.closest(".b-ask") || f.parentNode);
   });
-  var first = parse(forms[0]);
-  if (first) restore(forms);
+  restore(forms);
 })();

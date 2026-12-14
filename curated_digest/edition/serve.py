@@ -35,11 +35,16 @@ D71: edition.js (the page's one first-party script) submits the same POST with
 fetch and `Accept: application/json`. A POST that passes `_same_origin` and
 asks for JSON gets `{"result", "answer", "label"}` instead of a page, with the
 same status codes; `result` is one of recorded, already, failed, may_have_run,
-closed. Everything else about the POST is unchanged, and every response keeps the
+closed, cleared (end-page asks only, below). Everything else about the POST is unchanged, and every response keeps the
 DENY framing headers. One more read-only route, `<prefix>/s/<token>[/<token>...]`
 (up to 16), tells a page which of the tokens it holds are already answered, so a
 page opened later can show them; it reveals only the answer id and label of
 tokens the caller names, under the same host and login checks.
+
+D71, toggles: the end page's per-channel asks (see answers.is_toggle) are the one
+exception to "one answer per token". A POST on a flagged one clears it (200,
+result "cleared"; no handler runs; the token is open again), and a later tap
+flags it again and runs the handler again. Every other ask stays one-use.
 
 D69: one more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
 target of the page's view beacon (an image). A GET by an allowed login appends
@@ -99,7 +104,7 @@ SECURITY_HEADERS = {
 # Black on white, big targets: the default theme's look, self-contained.
 CSS = """\
 *{box-sizing:border-box}
-body{margin:0;padding:14px;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#000;background:#fff}
+body{margin:0;padding:14px 22px;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#000;background:#fff}
 main{max-width:34em;margin:0 auto}
 h1{font-size:28px;line-height:1.2;margin:0 0 12px}
 p{margin:0 0 12px}
@@ -156,6 +161,15 @@ def _prefix_from(cfg, prefix) -> str:
     if not PREFIX_RE.fullmatch(prefix):
         raise ValueError(f"prefix {prefix!r} must be a path like /morning/a")
     return prefix
+
+
+def _end_page_url(back) -> str:
+    """`end.html` beside wherever back_url points (the site's pages are siblings).
+    By hand: urljoin collapses a relative "../../" to nothing."""
+    last = back.rsplit("/", 1)[-1]
+    if (urlsplit(back).scheme and not urlsplit(back).path) or last in (".", ".."):
+        return back + "/end.html"
+    return back.rsplit("/", 1)[0] + "/end.html" if "/" in back else "end.html"
 
 
 def _stamp(at) -> str:
@@ -218,6 +232,7 @@ class Handler(BaseHTTPRequestHandler):
     # line can be written (send_response and log_request read these).
     command, requestline, request_version = None, "", "HTTP/1.0"
     _json = False        # D71: set per request, only after the same-origin check
+    _end = False         # D71: the token on this request is an end-page ask
 
     # -- plumbing ---------------------------------------------------------
 
@@ -239,6 +254,7 @@ class Handler(BaseHTTPRequestHandler):
     def _request_received(self):
         self._deadline.cancel()
         self._json = False      # per-request state starts clean on every request
+        self._end = False
 
     def handle(self):
         try:
@@ -332,7 +348,12 @@ class Handler(BaseHTTPRequestHandler):
         self._message(status, title, *lines)
 
     def _back_link(self, label="Back to the edition"):
-        return f'<a class="link" href="{_e(self.server.cfg.back_url)}">{_e(label)}</a>'
+        """D71: an end-page ask goes back to the end page (`end.html` beside
+        wherever `back_url` points), anything else to `back_url`."""
+        href = self.server.cfg.back_url
+        if self._end:
+            label, href = "Back to end of edition", _end_page_url(href)
+        return f'<a class="link" href="{_e(href)}">{_e(label)}</a>'
 
     # -- methods ----------------------------------------------------------
 
@@ -402,6 +423,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("unknown token")
                 return self._message(404, "Not found", "This link is not recognised.")
 
+            self._end = row["channel"] == answers.FEEDBACK_CHANNEL
+
             def log(outcome, detail=None):
                 answers.record(conn, outcome, token=token, row=row, answer_id=ans,
                                login=login, detail=detail, now=now)
@@ -420,6 +443,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self._message(400, "Bad request", "Malformed request.")
             offered = {a["id"]: a for a in _loads_answers(row)}
             spent = answers.state(conn, token)
+            if (spent and spent["state"] in ("done", "recorded") and ans in offered
+                    and answers.is_toggle(row["channel"], row["ask_id"])):
+                # D71: the end page's asks are toggles. A tap on a flag clears it.
+                if row["retired_at"] is not None or now > row["expires_at"]:
+                    log("expired", "retired" if row["retired_at"] is not None else "expired")
+                    return self._reply(410, "closed", ans, offered[ans]["label"],
+                                       "Expired", "This question is no longer open.")
+                label = offered[ans]["label"]
+                if method != "POST":
+                    return self._confirm(row, label, unmark=True)
+                if answers.clear(conn, token, ans, row, login, now=now):
+                    return self._reply(200, "cleared", ans, label, f"Unmarked: {label}")
+                spent = answers.state(conn, token)     # another tap got there first
             if spent:
                 log("duplicate")
                 return self._already(row, offered, spent)
@@ -496,9 +532,10 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         self._send_json(200, {"answered": out})
 
-    def _confirm(self, row, label):
+    def _confirm(self, row, label, unmark=False):
+        chose = f"Unmark: {label}" if unmark else f"You chose: {label}"
         body = (f'<div class="ask"><h1>{_e(row["ask_text"])}</h1>'
-                f'<p class="chosen">You chose: {_e(label)}</p></div>'
+                f'<p class="chosen">{_e(chose)}</p></div>'
                 '<form method="post"><button type="submit">Confirm</button></form>'
                 f'<a class="link" href="{_e(self.server.cfg.back_url)}">Cancel</a>')
         self._page(200, "Confirm", body)
@@ -551,6 +588,9 @@ class Handler(BaseHTTPRequestHandler):
         if outcome == "uncertain":
             return self._reply(500, "may_have_run", ans, label, "May have run",
                                row["ask_text"], f"You chose: {label}", text, MAYBE_RAN)
+        if self._end:                       # D71: "Marked not useful: <channel>"
+            return self._reply(200, "recorded", ans, label, f"Marked not useful: {label}",
+                               *([text] if outcome == "done" else []))
         lines = [row["ask_text"], f"You chose: {label}"]
         if outcome == "done":
             lines.append(text)

@@ -27,15 +27,26 @@ D56, reworked in D71: the end page can carry asks that no card declares, one per
 channel, "Not useful today?", each with the one answer "<channel title>". A tap
 flags that channel as not worth reading. Each is an ask like any other with its
 own token, keyed (edition date, "_end", "not-worth-it:<channel id>"); the answer
-id is the channel id. "_end" cannot be a channel id (ids start with a letter or
-digit), so it never collides with a card's ask. A recorded tap therefore carries
-the edition date and the channel id, and `answers list --json` returns them as
-`date`, `channel: "_end"`, `ask_id: "not-worth-it:<channel id>"` and `answer:
-<channel id>`. The handler is still run as `<handler> edition:_end <channel id>
-not-worth-it`. Any number of channels may be flagged in an edition; each only
-once (the one-use rule per token). Rows from before D71 have `ask_id:
-"not-worth-it"` and `answer` a channel id or "all-good" (one answer per edition);
-they stay readable. A viewed end page (D69) with no taps means nothing was flagged.
+id is the channel id. "_end" cannot collide with a card's ask: it is not a channel
+id (channel ids start with a letter or digit), and a channel gets a button only
+when its id also matches actions.ACTION_ID_RE, so it starts with a letter. A
+recorded tap carries the edition date and the channel id, and `answers list
+--json` returns them as `date`, `channel: "_end"`, `ask_id: "not-worth-it:<channel
+id>"` and `answer: <channel id>`. The handler is run as `<handler> edition:_end
+<channel id> not-worth-it`. Any number of channels may be flagged in an edition.
+Rows from before D71 have `ask_id: "not-worth-it"` and `answer` a channel id or
+"all-good" (one answer per edition); they stay readable. A viewed end page (D69)
+with no flags means nothing was flagged.
+
+These asks are toggles (the one exception to "one answer per token"): a tap on a
+flagged channel clears the flag. Clearing deletes the token's `token_state` row
+(the token is open again, so a later tap flags it again and runs the handler
+again), appends one `cleared` row to `answer_log`, and runs NO handler: the
+handler contract has no "unflag", so a handler that acts on a flag must read the
+effective state from `answers list --json`. `listing` reports the effective
+state: a flag that was cleared is left out (with `include_cleared`, the history
+is returned, `cleared` rows included). Only a settled flag (`done`, `recorded`)
+can be cleared; a flag whose handler may have run (`started`) stays spent.
 
 D69: `views` is the reading signal: one row per page load of an edition page,
 written by the answer service when the page's beacon image is fetched.
@@ -66,16 +77,18 @@ from ..textclean import STRIP_RE
 DEFAULT_TTL_HOURS = 36                     # a token older than this answers "expired"
 TOKEN_KEEP = 30 * 86400                    # rows are pruned well after they stop working
 OUTCOMES = ("started", "done", "failed", "uncertain", "recorded", "duplicate",
-            "expired", "refused", "ignored", "invalid")
+            "expired", "refused", "ignored", "invalid", "cleared")
 DETAIL_MAX = 500
 VIEW_DEDUPE_SECONDS = 10                   # D69: an identical view inside this is not a new row
 VIEWS_PER_HOUR_MAX = 600                   # D69: a flood stops growing the table (one reader makes dozens a day)
 
 FEEDBACK_CHANNEL = "_end"               # D56: the pseudo-channel the end page's ask lives under
 FEEDBACK_ASK_ID = "not-worth-it"        # the handler's third argument; the stored ask id is this + ":<channel id>"
+FEEDBACK_TOGGLE_PREFIX = FEEDBACK_ASK_ID + ":"   # D71: ask ids that are toggles
 FEEDBACK_ALL_GOOD = "all-good"          # D71: no longer offered; old rows keep it, and no channel may take it as an id
 FEEDBACK_TEXT = "Not useful today?"     # the question stored with each channel's token
 FEEDBACK_HEADING = "Not useful today? Tap each one."   # the end page's one heading
+FEEDBACK_HINT = "Tap again to undo."    # the line under it
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS answer_tokens (
@@ -212,7 +225,8 @@ def _spent(conn, date, channel, ask_id):
     """The spent token_state row (with its token's answers) for this ask's
     triple, whatever the text or TTL, or None."""
     return conn.execute(
-        "SELECT s.answer_id, s.token, t.answers FROM token_state s "
+        "SELECT s.answer_id, s.token, s.state, t.answers, t.expires_at, t.retired_at "
+        "FROM token_state s "
         "JOIN answer_tokens t ON t.token = s.token "
         "WHERE t.date=? AND t.channel=? AND t.ask_id=? ORDER BY s.at LIMIT 1",
         (date, channel, ask_id)).fetchone()
@@ -228,12 +242,21 @@ def _label(answers_json, answer_id) -> str:
     return answer_id
 
 
+def is_toggle(channel, ask_id) -> bool:
+    """D71: the end page's per-channel asks can be tapped again to clear them."""
+    return channel == FEEDBACK_CHANNEL and ask_id.startswith(FEEDBACK_TOGGLE_PREFIX)
+
+
 def ask_state(conn, date, channel, ask, *, now=None):
-    """How the page should show this ask: ("answered", label), ("open", token)
+    """How the page should show this ask: ("answered", label), ("open", token),
+    ("marked", token) (a toggle that is set and can still be tapped to clear it)
     or None (no longer open)."""
     at = now if now is not None else _now()
     spent = _spent(conn, date, channel, ask.id)
     if spent:
+        if (is_toggle(channel, ask.id) and spent["state"] in ("done", "recorded")
+                and spent["retired_at"] is None and spent["expires_at"] > at):
+            return "marked", spent["token"]
         return "answered", _label(spent["answers"], spent["answer_id"])
     tok = _live_token(conn, date, channel, ask, at)
     return ("open", tok) if tok else None
@@ -356,6 +379,29 @@ def settle(conn, outcome, token, answer_id, row, login, detail, *, now=None):
         raise
 
 
+def clear(conn, token, answer_id, row, login, *, now=None) -> bool:
+    """D71: clear a settled flag on a toggle ask. Deletes the token's
+    `token_state` row (so the token takes a new tap) and logs `cleared`, in one
+    transaction. False when there was nothing settled to clear (another tap got
+    there first, or the handler may have run), and nothing is written."""
+    at = now if now is not None else _now()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        n = conn.execute("DELETE FROM token_state WHERE token=? AND state IN "
+                         "('done','recorded')", (token,)).rowcount
+        if not n:
+            conn.execute("ROLLBACK")
+            return False
+        record(conn, "cleared", token=token, row=row, answer_id=answer_id,
+               login=login, now=at)
+        conn.execute("COMMIT")
+        return True
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
 def record(conn, outcome, *, token=None, row=None, answer_id=None, login=None,
            detail=None, now=None):
     """Append one log row. `row` is the token's row when there is one."""
@@ -370,23 +416,40 @@ def record(conn, outcome, *, token=None, row=None, answer_id=None, login=None,
          None if detail is None else str(detail)[:DETAIL_MAX]))
 
 
-def listing(cfg, date=None) -> list:
+def listing(cfg, date=None, *, include_cleared=False) -> list:
     """Recorded answers (including failed attempts) as plain dicts, oldest first.
-    The reading surface for other programs, so they never open the database."""
+    The reading surface for other programs, so they never open the database.
+
+    D71: the effective state. A flag on a toggle ask (the end page) that was
+    later cleared is left out, so a re-tap shows as a fresh row after it. With
+    `include_cleared` the history is returned as it was logged: the flags and
+    the `cleared` rows between them."""
     conn = connect(cfg, create=False)
     if conn is None:
         return []
     try:
         q = ("SELECT at, date, channel, ask_id, answer_id, outcome FROM answer_log "
-             "WHERE outcome IN ('done','failed','uncertain','recorded')")
+             "WHERE outcome IN ('done','failed','uncertain','recorded','cleared')")
         args = ()
         if date:
             q, args = q + " AND date=?", (date,)
-        return [{"date": r["date"], "channel": r["channel"], "ask_id": r["ask_id"],
-                 "answer": r["answer_id"], "outcome": r["outcome"],
-                 "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
-                     timespec="seconds")}
-                for r in conn.execute(q + " ORDER BY id", args)]
+        out = []
+        for r in conn.execute(q + " ORDER BY id", args):
+            row = {"date": r["date"], "channel": r["channel"], "ask_id": r["ask_id"],
+                   "answer": r["answer_id"], "outcome": r["outcome"],
+                   "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
+                       timespec="seconds")}
+            if r["outcome"] == "cleared" and not include_cleared:
+                for i in range(len(out) - 1, -1, -1):      # drop the flag it cleared
+                    o = out[i]
+                    if ((o["date"], o["channel"], o["ask_id"]) ==
+                            (row["date"], row["channel"], row["ask_id"])
+                            and o["outcome"] in ("done", "recorded")):
+                        del out[i]
+                        break
+                continue
+            out.append(row)
+        return out
     finally:
         conn.close()
 

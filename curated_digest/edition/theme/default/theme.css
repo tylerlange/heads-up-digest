@@ -22,7 +22,7 @@
      --size-heading / --gap-block family below; an instance can tune it by
      overriding those variables in its own theme (theme README) */
 :root {
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", sans-serif;
   --size-base: 20px;
   --size-row: 18px;
   --size-small: 16px;
@@ -279,7 +279,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
   font-size: var(--size-row);
   line-height: 1.3;
   font-weight: 500;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;   /* whole words wrap; a label is never broken mid-word unless one word cannot fit */
 }
 .b-list li.tone-good { border-left: 10px solid var(--bar-good); }
 .b-list li.tone-warn { border-left: 10px solid var(--bar-warn); }
@@ -494,6 +494,17 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .ask-form { margin: 0; height: 100%; }
 button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inherit; line-height: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
+/* D71: a label is never split inside a short phrase. The renderer judges how the
+   answers lay out at 360: side by side (labels do not wrap), two to a row
+   (`ask-rows`, short labels), or one to a row (`ask-stack`, labels that need the
+   width). Whole buttons wrap, never the words in them. */
+.ask-answers:not(.ask-rows):not(.ask-stack):not(.ask-grid) .ask-answer { white-space: nowrap; }
+.ask-rows, .ask-stack { grid-auto-flow: row; grid-auto-columns: auto; }
+.ask-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ask-rows > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ask-rows .ask-answer { font-size: var(--size-small); }
+.ask-stack { grid-template-columns: minmax(0, 1fr); }
+.ask-stack .ask-answer { font-size: var(--size-row); }
 /* End-page feedback (D56, D71): one button per channel in a 2-column grid of 56px
    targets (the reader rubric); each is its own form, so any number can be tapped. */
 .ask-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-columns: auto; gap: 8px; }
@@ -524,12 +535,14 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 /* The answer that was given: filled black, white text, so a closed ask is not
    mistaken for an open one (a dashed outline is every other closed answer). */
 .ask-answer-chosen { background: var(--ink); color: var(--paper); border-style: solid; font-weight: 800; }
-/* A toned answer is marked without colour: a heavier border, bold and a prefix
-   (check for good, "!" for warn, a cross for bad). */
-.ask-answer.tone-good, .ask-answer.tone-warn, .ask-answer.tone-bad { border-width: 4px; font-weight: 800; }
-.ask-answer.tone-good::before { content: "\2713\00a0"; }
-.ask-answer.tone-warn::before { content: "!\00a0"; }
-.ask-answer.tone-bad::before { content: "\00d7  "; }
+/* A toned answer on an open question is marked without colour: a heavier border
+   and bold (the question line says which one is recommended, D71), and a prefix
+   for warn ("!") and bad (a cross). A check is never drawn here: it means
+   "chosen" and appears only in the answer that was given. Once the question is
+   answered the buttons are spans and none of this applies. */
+button.ask-answer.tone-good, button.ask-answer.tone-warn, button.ask-answer.tone-bad { border-width: 4px; font-weight: 800; }
+button.ask-answer.tone-warn::before { content: "!\00a0"; }
+button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
 /* Closed state (D56, line D62): the status sits on its own line under the
    question, never run on after it ("...today? No longer open"). */
 .ask-status { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 700; }
@@ -539,6 +552,11 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 .ask-note:empty { margin: 0; }   /* present before a tap so a screen reader sees it change */
 .ask-note b { font-weight: 800; }
 .ask-text .ask-status { font-size: 18px; }
+/* D71: the recommendation, in words, under the question; and the end page's hint. */
+.ask-rec { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 400; }
+.ask-rec b { font-weight: 800; }
+.b-feedback .ask-text { margin-bottom: 2px; }
+.ask-hint { margin: 0 0 10px; font-size: var(--size-small); line-height: 1.25; text-align: left; }
 
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under
    them, the sparkline at the right spanning both lines. About 58px a row. */

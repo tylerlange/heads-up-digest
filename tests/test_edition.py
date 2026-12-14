@@ -1403,7 +1403,7 @@ class TestSite(EditionCase):
 
     def test_ask_answers_are_one_row_list(self):
         for n in (1, 2, 4):
-            answers = [{"id": f"a{i}", "label": f"Answer {i}"} for i in range(n)]
+            answers = [{"id": f"a{i}", "label": f"A{i}"} for i in range(n)]
             c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
                                            "answers": answers})),
                            channel_id="a", max_screens=3)
@@ -1413,6 +1413,53 @@ class TestSite(EditionCase):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
                 self.assertEqual(out.count('<li><form method="post" action="/a/'), n)
                 self.assertEqual(out.count('<button class="ask-answer" type="submit">'), n)
+
+    def test_long_labels_wrap_whole_buttons_onto_a_second_row(self):
+        """D71: labels that cannot sit side by side at 360 without breaking
+        mid-phrase wrap as whole buttons: two to a row when each is short
+        (`ask-rows`), one to a row otherwise (`ask-stack`); short ones stay in
+        one row."""
+        def ul(labels):
+            answers = [{"id": f"a{i}", "label": x} for i, x in enumerate(labels)]
+            c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
+                                           "answers": answers})),
+                           channel_id="a", max_screens=3)
+            return site.render_block(c.screens[0].blocks[0], answers_base="/a",
+                                     state=("open", "0" * 32))
+        self.assertNotIn("ask-rows", ul(["Yes", "No"]))
+        self.assertNotIn("ask-rows", ul(["Yes", "No", "Later", "Skip"]))
+        for labels in (["Quote A", "Quote B", "Neither", "Ask again"],
+                       ["Yes", "Later", "Not sure", "Ask me again"]):
+            with self.subTest(labels):
+                self.assertIn(f'ask-n-{len(labels)} ask-rows">', ul(labels))
+        for labels in (["Approve quote A", "Approve quote B", "Ask the vendor", "Do nothing"],
+                       ["Northwind Supply", "Another Vendor!"]):
+            with self.subTest(labels):
+                self.assertIn(f'ask-n-{len(labels)} ask-stack">', ul(labels))
+        css = (channels.DEFAULT_THEME / "theme.css").read_text()
+        self.assertRegex(css, r"\.ask-rows \{[^}]*repeat\(2, minmax\(0, 1fr\)\)")
+        self.assertRegex(css, r"\.ask-stack \{[^}]*grid-template-columns: minmax\(0, 1fr\)")
+        self.assertRegex(css, r"not\(\.ask-rows\):not\(\.ask-stack\):not\(\.ask-grid\) \.ask-answer \{ white-space: nowrap")
+
+    def test_a_check_means_chosen_and_nothing_else(self):
+        """D71: an open ask has no check anywhere; the recommended answer is said
+        in a line under the question. Once answered, only the chosen answer has
+        a check, joined to its label by a no-break space."""
+        c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
+            {"id": "a", "label": "Quote A", "tone": "good"}, {"id": "b", "label": "Quote B"}]})),
+            channel_id="a", max_screens=3)
+        blk = c.screens[0].blocks[0]
+        out = site.render_block(blk, answers_base="/a", state=("open", "0" * 32))
+        self.assertNotIn("\u2713", out)
+        self.assertIn('<span class="ask-rec">Recommended: <b>Quote A</b></span>', out)
+        css = (channels.DEFAULT_THEME / "theme.css").read_text()
+        self.assertNotIn("2713", css)                       # no check drawn by the theme
+        self.assertRegex(css, r"button\.ask-answer\.tone-good")   # recommended style: open buttons only
+        done = site.render_block(blk, answers_base="/a", state=("answered", "Quote B"))
+        self.assertEqual(done.count("\u2713"), 1)
+        self.assertIn('<span class="ask-answer ask-answer-chosen">\u2713\u00a0Quote B</span>', done)
+        self.assertIn('<span class="ask-answer tone-good ask-answer-off">Quote A</span>', done)
+        self.assertNotIn("ask-rec", done)
 
     # D52: theme v3.
     def test_linked_list_row_is_one_anchor_around_the_whole_row(self):
