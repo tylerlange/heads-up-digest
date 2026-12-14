@@ -24,6 +24,19 @@ exception to D2, modelled on D43, and everything below exists to keep it narrow:
     a proxy that sets it and strips any client-supplied copy.
   - Every request on a real token by an allowed caller is logged append-only.
     Unknown tokens and refused logins get one stderr line, not a table row.
+
+D68: an open answer on the page is a one-button form that POSTs straight to
+`<prefix>/<token>/<answer id>`, so one tap records. The GET confirm page stays
+for links that arrive any other way. The same-origin rule is unchanged (see
+`_same_origin`): a form POST from the edition's own page carries
+`Sec-Fetch-Site: same-origin`, and an Origin that is the host or "null".
+
+D69: one more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
+target of the page's view beacon (an image). A GET by an allowed login appends
+one row to `views` (deduped, capped; see answers.record_view) and answers 204.
+It runs no handler and touches no token. The slug is one of the site's own
+page names (SLUG_PATTERN), anything else is a 404 before the database. With
+`views: false` in the edition config the route does not exist.
 """
 import html
 import ipaddress
@@ -36,7 +49,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -58,6 +71,9 @@ TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # The answer id grammar is D43's; strip its anchors so fullmatch does the work.
 ANSWER_PATTERN = actions.ACTION_ID_RE.pattern.strip("^$")
+# D69: the site's own page names: index, brief, end, or <channel id>-<screen>
+# (channel ids are task.ID_RE, a channel has at most MAX_SCREENS_CEILING screens).
+SLUG_PATTERN = r"index|brief|end|[a-z0-9][a-z0-9._-]{0,62}-[1-6]"
 
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -147,6 +163,8 @@ class AnswerServer(ThreadingHTTPServer):
         self.allowed = tuple(cfg.allowed_logins) if cfg.allowed_logins else None
         self.route_re = re.compile(
             re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})")
+        self.view_re = (re.compile(re.escape(prefix) + rf"/v/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})")
+                        if getattr(cfg, "views", True) else None)
         self.hosts = tuple(cfg.allowed_hosts) if cfg.allowed_hosts else None
         if ":" in addr[0]:
             self.address_family = socket.AF_INET6
@@ -321,6 +339,9 @@ class Handler(BaseHTTPRequestHandler):
         if srv.hosts is not None and self._forwarded_host() not in srv.hosts:
             self.log_message("refused: host not allowed")
             return self._message(421, "Misdirected", "This host is not served here.")
+        vm = srv.view_re.fullmatch(self.path) if srv.view_re else None
+        if vm:                                     # D69
+            return self._view(method, *vm.groups())
         m = srv.route_re.fullmatch(self.path)
         if not m:                                  # before the database is touched
             return self.send_error(404)
@@ -370,6 +391,36 @@ class Handler(BaseHTTPRequestHandler):
             self._record(conn, row, token, ans, label, offered, login, log, now)
         finally:
             conn.close()
+
+    def _view(self, method, day, slug):
+        """D69: record one page view and answer 204. Same login check as an
+        answer; no token, no handler, nothing read from the request but the
+        path and the login."""
+        srv = self.server
+        try:
+            date.fromisoformat(day)
+        except ValueError:                         # 2026-02-31 matches the pattern
+            return self.send_error(404)
+        if method == "POST":
+            return self.send_error(405)
+        login = self.headers.get("Tailscale-User-Login")
+        if srv.allowed is not None and login not in srv.allowed:
+            self.log_message("refused: login %r not allowed", login)
+            return self._message(403, "Not allowed", "This account cannot answer.")
+        if self.command == "GET":                  # a HEAD records nothing
+            conn = answers.connect(srv.cfg)
+            try:
+                answers.record_view(conn, login=login, date=day, slug=slug,
+                                    now=int(srv.clock()))
+            except sqlite3.Error as e:             # a lost view is not worth an error
+                self.log_message("could not record a view: %s", e)
+            finally:
+                conn.close()
+        self.send_response(204)
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.send_header("Connection", "close")
+        self.end_headers()
 
     def _confirm(self, row, label):
         body = (f'<div class="ask"><h1>{_e(row["ask_text"])}</h1>'

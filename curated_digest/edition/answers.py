@@ -32,6 +32,15 @@ answer therefore carries the edition date and the channel id, and
 `answers list --json` returns them as `date`, `channel: "_end"`, `ask_id:
 "not-worth-it"` and `answer`. One answer per edition, by the one-use rule.
 
+D69: `views` is the reading signal: one row per page load of an edition page,
+written by the answer service when the page's beacon image is fetched.
+
+  views          at (epoch seconds), login (the proxy's Tailscale-User-Login,
+                 or NULL when no identity is enforced), edition date, page
+                 slug. Append-only by trigger, like answer_log. It records
+                 only what the beacon sends: no address, no user agent, no
+                 token. Read it with `edition views list --json`.
+
 An ask is identified by (edition date, channel, ask id). Once any token for
 that triple is spent, a build mints nothing for it and the page shows it as
 answered; a changed ask before any answer retires the old token (D48).
@@ -47,12 +56,15 @@ from pathlib import Path
 from . import build as buildmod
 from . import card as cardmod
 from .. import actions
+from ..textclean import STRIP_RE
 
 DEFAULT_TTL_HOURS = 36                     # a token older than this answers "expired"
 TOKEN_KEEP = 30 * 86400                    # rows are pruned well after they stop working
 OUTCOMES = ("started", "done", "failed", "uncertain", "recorded", "duplicate",
             "expired", "refused", "ignored", "invalid")
 DETAIL_MAX = 500
+VIEW_DEDUPE_SECONDS = 10                   # D69: an identical view inside this is not a new row
+VIEWS_PER_HOUR_MAX = 600                   # D69: a flood stops growing the table (one reader makes dozens a day)
 
 FEEDBACK_CHANNEL = "_end"               # D56: the pseudo-channel the end page's ask lives under
 FEEDBACK_ASK_ID = "not-worth-it"
@@ -95,6 +107,19 @@ CREATE TRIGGER IF NOT EXISTS answer_log_no_update BEFORE UPDATE ON answer_log
   BEGIN SELECT RAISE(ABORT, 'answer_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS answer_log_no_delete BEFORE DELETE ON answer_log
   BEGIN SELECT RAISE(ABORT, 'answer_log is append-only'); END;
+CREATE TABLE IF NOT EXISTS views (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  at     INTEGER NOT NULL,
+  login  TEXT,
+  date   TEXT NOT NULL,
+  slug   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS views_key ON views(login, date, slug, at);
+CREATE INDEX IF NOT EXISTS views_at ON views(at);
+CREATE TRIGGER IF NOT EXISTS views_no_update BEFORE UPDATE ON views
+  BEGIN SELECT RAISE(ABORT, 'views is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS views_no_delete BEFORE DELETE ON views
+  BEGIN SELECT RAISE(ABORT, 'views is append-only'); END;
 """
 
 
@@ -120,7 +145,8 @@ def connect(cfg, *, create=True):
 def feedback_ask(channels):
     """D56: the end-page ask for these manifest channel entries, in edition
     order: one answer per channel that has a card (not `unavailable`, and D63 not
-    `sat_out`: there is nothing on the edition to call not worth it), then
+    `sat_out`: there is nothing on the edition to call not worth it) and has not
+    opted out (D70: manifest `end_feedback: false`), then
     "All good". The same function mints and renders, so the page finds the
     token the build minted. A channel id that is not a valid answer id is
     left out (config load refuses such ids when the feedback is on). Returns
@@ -128,7 +154,8 @@ def feedback_ask(channels):
     out = []
     for e in channels:
         cid, title = e.get("id"), e.get("title")
-        if (e.get("status") in ("unavailable", "sat_out") or not isinstance(cid, str)
+        if (e.get("status") in ("unavailable", "sat_out") or e.get("end_feedback") is False
+                or not isinstance(cid, str)
                 or not isinstance(title, str) or not title.strip()
                 or not actions.ACTION_ID_RE.fullmatch(cid) or cid == FEEDBACK_ALL_GOOD):
             continue
@@ -336,6 +363,58 @@ def listing(cfg, date=None) -> list:
             q, args = q + " AND date=?", (date,)
         return [{"date": r["date"], "channel": r["channel"], "ask_id": r["ask_id"],
                  "answer": r["answer_id"], "outcome": r["outcome"],
+                 "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
+                     timespec="seconds")}
+                for r in conn.execute(q + " ORDER BY id", args)]
+    finally:
+        conn.close()
+
+
+def record_view(conn, *, login, date, slug, now=None) -> bool:
+    """D69: append one page view. Returns False (and writes nothing) when the
+    same (login, date, slug) was already recorded within VIEW_DEDUPE_SECONDS,
+    or when the table has taken VIEWS_PER_HOUR_MAX rows in the last hour, so a
+    reload storm cannot grow it. The check and the insert are one transaction."""
+    at = now if now is not None else _now()
+    # The header is client-supplied when no allowlist is set: strip control characters so a
+    # stored login cannot carry a terminal escape into `views list`.
+    login = None if login is None else (STRIP_RE.sub("", str(login))[:200] or None)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        dup = conn.execute(
+            "SELECT 1 FROM views WHERE login IS ? AND date=? AND slug=? AND at > ? LIMIT 1",
+            (login, date, slug, at - VIEW_DEDUPE_SECONDS)).fetchone()
+        recent = conn.execute("SELECT COUNT(*) FROM views WHERE at > ?",
+                              (at - 3600,)).fetchone()[0]
+        if dup or recent >= VIEWS_PER_HOUR_MAX:
+            conn.execute("ROLLBACK")
+            return False
+        conn.execute("INSERT INTO views(at, login, date, slug) VALUES (?,?,?,?)",
+                     (at, login, date, slug))
+        conn.execute("COMMIT")
+        return True
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def views_listing(cfg, days=None, *, now=None) -> list:
+    """Recorded page views as plain dicts, oldest first; `days` keeps only the
+    last N days. The reading surface for other programs, as `listing` is for
+    answers."""
+    if days is not None and (isinstance(days, bool) or not isinstance(days, int)
+                             or days < 1):
+        raise ValueError(f"days must be a positive integer, got {days!r}")
+    conn = connect(cfg, create=False)
+    if conn is None:
+        return []
+    try:
+        q, args = "SELECT at, login, date, slug FROM views", ()
+        if days is not None:
+            q, args = q + " WHERE at >= ?", ((now if now is not None else _now())
+                                             - days * 86400,)
+        return [{"date": r["date"], "page": r["slug"], "login": r["login"],
                  "at": datetime.fromtimestamp(r["at"]).astimezone().isoformat(
                      timespec="seconds")}
                 for r in conn.execute(q + " ORDER BY id", args)]

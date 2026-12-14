@@ -460,8 +460,8 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav-next { border-left: var(--rule); }
 
 .end { flex: 1 1 auto; padding-top: 20vh; text-align: center; }
-.end.end-feedback { padding-top: 24px; }
-.end-feedback .date { margin-bottom: 14px; }
+.end.end-feedback { padding-top: 18px; }
+.end-feedback .date { margin-bottom: 10px; }
 .end-feedback .end-home { margin: 10px 0 0; }
 .end-home a { display: block; min-height: var(--target); line-height: calc(var(--target) - 4px); border: var(--rule-thick); font-size: var(--size-row); }
 .date { margin: 0 0 var(--gap); }
@@ -489,6 +489,10 @@ a.src::after { content: "\203a"; font-size: 24px; }
   padding: 4px;
   overflow-wrap: anywhere;
 }
+/* D68: an open answer is a one-button form. The reset makes the button look
+   exactly like the link it replaced: same box, same type, no native chrome. */
+.ask-form { margin: 0; height: 100%; }
+button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inherit; line-height: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .ask-n-4 .ask-answer { font-size: var(--size-small); }
 /* End-page feedback (D56): up to ten answers as a 2-column grid of 56px targets (the reader rubric);
    the last answer ("All good") spans the row. */
@@ -511,7 +515,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
 }
 /* "All good" is set apart from the channels, and carries no check mark: a tick
    would read as already chosen. */
-.ask-grid > li:last-child { margin-top: 16px; }
+.ask-grid > li:last-child { margin-top: 12px; }
 .ask-grid .ask-answer.tone-good { border-width: 3px; font-weight: 800; }   /* D56: the default reads as the default */
 .ask-grid .ask-answer.tone-good.ask-answer-off { border-width: 2px; font-weight: 400; }
 /* Closed (D62): the question is said once with its status below it, and the
@@ -596,3 +600,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
   .q-compact .q-changes { column-gap: 12px; }
   .b-quotes .q-spark, .q-compact .q-spark { width: 88px; height: 44px; }
 }
+
+/* D69: the view beacon. A 1px transparent image out of the flow, so it takes no
+   space and no tap. */
+.seen { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

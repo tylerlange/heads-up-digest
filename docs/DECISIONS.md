@@ -1628,3 +1628,121 @@ rule belongs to the instance, not the engine).
 of the scale, the left axis keeps that end's tick but not its number; the end point's own
 label says it at the same height. Why: the design gate read "75" twice on one baseline.
 *2026-12-13*
+
+### D68. One tap records: an open answer is a one-button form
+D48 made an answer a link to a confirm page, and only the POST from that page recorded
+(a GET must never change state: browsers and proxies prefetch). On a slow-refresh reader
+that is two page loads per answer, and the instance that used it had recorded no answer
+at all. The cost of the second page was the reason.
+
+- **Markup.** A live answer renders as
+  `<form method="post" action="<answers_url>/<token>/<answer id>" class="ask-form"><button class="ask-answer..." type="submit">Label</button></form>`
+  inside the same `<li>`. The classes on the button are the ones the link had, so a
+  theme's `.ask-answer` rules still apply; a native button is focusable and announced as
+  a button with no extra attributes. The form has no fields and no script. A closed or
+  answered answer is still a `<span>` (D48, D56, D62).
+- **The GET confirm page stays.** A link that reaches the service any other way (a pasted
+  URL, an older cached edition page) still shows the confirm page, and only its POST
+  records. Nothing about tokens, the one-answer-per-token rule, the at-most-once handler
+  or the response pages changes.
+- **Same-origin, unchanged and now exercised.** A browser's form POST from the edition's
+  own page carries `Sec-Fetch-Site: same-origin`, and an `Origin` that is the host, the
+  forwarded host behind a proxy, or `null` (the browser's value when the page says
+  `no-referrer`, as the service's own pages do). `_same_origin` already accepted exactly
+  those and still refuses `cross-site`, `same-site`, a foreign `Origin`, `null` without
+  `Sec-Fetch-Site: same-origin`, and a POST with neither header. `Origin` carries no
+  path, so the edition pages and the answer route may sit under different prefixes of
+  one host. Tests send each header set a browser sends. A cross-origin page can still
+  auto-submit a form at a token it knows, as it could before, but the browser then sends
+  `cross-site` and the POST is refused.
+- **Theme.** `.ask-form` and `button.ask-answer` reset the native button (full width,
+  no appearance, inherited font, square corners). Rendered side by side in headless
+  Chrome at 412 x 714, a page with button forms and the same page with the old anchors
+  give identical screenshots, on a card ask and on the end-page grid.
+- **No redirect after the POST.** The result page still says what was recorded and
+  links back. A `Refresh: 2; url=<back_url>` was not added: no page or response in the
+  repo uses a refresh or a redirect, and on a slow-refresh screen
+  the extra page load it causes is the cost D68 removes. A failure or a "may have run"
+  page must stay put in any case. Revisit if the reader keeps landing on the result page
+  and not returning.
+
+**Revisit if:** a browser or proxy strips `Sec-Fetch-Site` and `Origin` from form POSTs
+(the service then refuses every tap with 403 and the log row says which headers it saw),
+or the reader needs a confirmation step back for some asks.
+*2026-12-13*
+
+Same-origin is required: the form POST passes `_same_origin` only when the edition pages and `answers_url` share scheme, host and port (different path prefixes are fine). An absolute `answers_url` on another origin worked with the old link plus confirm page and is refused for one-tap.
+
+### D69. Reading signal: an optional view beacon
+An operator could not tell whether, or when, an edition was read, so a build that
+quietly stopped being opened looked the same as one that was.
+
+- **Beacon.** With `answers_url` set and `views` not `false`, the renderer adds
+  `<img class="seen" src="<answers_url>/v/<edition date>/<page slug>" alt="" width="1" height="1" aria-hidden="true">`
+  last in the body of every page it writes (`index`, `<channel id>-<n>`, `brief`, `end`).
+  The renderer adds it to the finished page, so a theme needs no placeholder and an
+  existing theme gets it. The default theme gives `.seen` no space and no tap target.
+- **Route.** `edition answers serve` gains one anchored route,
+  `<prefix>/v/<YYYY-MM-DD>/<slug>`. The date must be a real date and the slug one of
+  `index`, `brief`, `end` or `<channel id>-<1 to 6>`; anything else is a 404 before the
+  database is touched. Host and `allowed_logins` are checked as for an answer (421,
+  403). A GET by an allowed login appends one row and answers `204 No Content` with
+  `Cache-Control: no-store` and the service's usual security headers. A HEAD records
+  nothing, a POST is 405. It runs no handler and reads or changes no token.
+- **Store.** A `views` table (`at`, `login`, `date`, `slug`) in `answers.db`, created by
+  the schema's `CREATE ... IF NOT EXISTS` like every other table, append-only by trigger
+  as `answer_log` is. It holds no address, user agent, token or query.
+- **Bounded growth.** An identical (login, date, slug) inside 10 seconds is not a new
+  row, so a reload storm is one row. A hard cap of 600 rows an hour (one reader makes
+  dozens a day) stops any other flood; both still answer 204. The slug is not checked
+  against the edition's own channel list, so a name that fits the pattern but is not a
+  page is recorded; the cap bounds that.
+- **Read surface.** `edition views list --json [--days N]`, rows
+  `{date, page, login, at}` oldest first. Operators never read the database directly
+  (D48).
+- **Privacy.** It records the page loads of the configured owner logins, on a private
+  network, kept locally in that one file, and it is never sent anywhere. With
+  `allowed_logins` unset the login is empty and the proxy is the only wall. A page
+  embedded by a hostile site can make the owner's browser fetch the image and so add a
+  row; a row is all it can do. `views: false` in `edition.yaml` removes the beacon from
+  the pages and the route from the service, which then answers 404.
+
+**Why an image and not script or a redirect:** the pages carry no script (D47), and the
+beacon must not change what the reader sees or how long it takes. An image fetched
+after the visible page is the smallest thing that can report a load.
+
+**Revisit if:** the signal is wanted per card rather than per page, or rows should be
+pruned (the trigger forbids deletes today, and the volume does not need it).
+*2026-12-13*
+
+### D70. A channel can opt out of the end-page feedback ask; the answered end page fits
+Two problems on the end page (D56). An operator channel that is itself a question (a
+vote) makes no sense as an answer to "Anything not worth reading today?", and every
+extra channel adds a button: measured in headless Chrome at 412 x 714, thirteen channel
+buttons plus "All good" overflow by 42px open and 66px answered. Separately, the
+answered state, which adds a status line under the question, was 2px over at twelve
+channel buttons.
+
+- **Opt-out.** A channel file may set `end_feedback: false` (a YAML boolean, default
+  true; anything else is a config error). `edition build` copies it into that channel's
+  `edition.json` entry only when false, so earlier editions and channels that did not
+  set it are unchanged. `answers.feedback_ask` skips an entry with `end_feedback: false`.
+  The same function mints the end-page token and renders the ask, so the token's answer
+  list and the page's buttons stay in step. A stored edition without the field keeps
+  every channel. If every channel opts out there is no ask, as when none has a card.
+- **Ids.** The channel-id grammar of D56 (`[a-z][a-z0-9_-]{0,15}`, not `all-good`)
+  exists because a channel id is an answer id. An opted-out channel is never an answer,
+  so config load no longer applies it to that channel.
+- **Fit.** The default theme's end page tightens three spacings: top padding 24 to 18px,
+  the gap under the date 14 to 10px, the gap above "All good" 16 to 12px. Targets stay
+  56px and the grid gap stays 8px. Twelve channel buttons plus "All good" now measure
+  678px open and 702px answered (714 available, content bottom at most 690 by the
+  fit tests, which fail on the old spacing). Thirteen still overflow (742 and 766px);
+  that is what the opt-out is for.
+
+**Why not a smaller target or a one-column list:** the 56px target is the reader
+rubric (D56), and one column would double the height.
+
+**Revisit if:** more than twelve channels should be answerable, which would need a
+paged or collapsed ask rather than more spacing tweaks.
+*2026-12-13*

@@ -131,6 +131,8 @@ def build(date, *, cfg=None, now=None) -> dict:
                  "status": "ok", "stale_since": None, "error": None}
         if ch.lead:
             entry["lead"] = True
+        if not ch.end_feedback:  # D70: left out of the end-page ask; stored only when false
+            entry["end_feedback"] = False
         if ch.placeholder:  # D56: counts as not OK until a later step clears it
             entry["placeholder"] = True
         try:

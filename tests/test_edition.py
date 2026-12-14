@@ -1409,7 +1409,8 @@ class TestSite(EditionCase):
                                     state=("open", "0" * 32))
             with self.subTest(n=n):
                 self.assertIn(f'<ul class="ask-answers ask-n-{n}">', out)
-                self.assertEqual(out.count('<li><a class="ask-answer'), n)
+                self.assertEqual(out.count('<li><form method="post" action="/a/'), n)
+                self.assertEqual(out.count('<button class="ask-answer" type="submit">'), n)
 
     # D52: theme v3.
     def test_linked_list_row_is_one_anchor_around_the_whole_row(self):
@@ -1941,6 +1942,41 @@ class TestHomeFit(EditionCase):
     def test_end_page_with_ten_answers_fits(self):
         self.assertIn("ask-grid", self.build_eleven()["end.html"])
         self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
+
+
+    def end_page_bottom(self, n, answered):
+        """Content bottom of the end page with `n` channel buttons plus "All good",
+        open or with the ask answered (the status line adds a row of height)."""
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        ids = [f"c{i}" for i in range(n)]
+        self.edition(ids, answers_url="/m/a", end={"feedback": True})
+        for i, cid in enumerate(ids):
+            self.file_channel(cid, good(cid), title=self.NAMES[i % len(self.NAMES)])
+        build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
+        cfg, _ = channels.load()
+        state = (lambda day, cid, ask: ("answered", ask.answers[0].label)) if answered \
+            else (lambda day, cid, ask: ("open", "a" * 32))
+        d = Path(self.tmp.name) / f"end{n}{answered}"
+        d.mkdir()
+        for name, text in site.render(build.editions_root(cfg) / "2026-01-02",
+                                      channels.DEFAULT_THEME, answers_base="/m/a",
+                                      end_feedback=True, token_for=state).items():
+            (d / name).write_text(text)
+        png = d / "end.png"
+        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+                        "--window-size=412,714", f"--screenshot={png}",
+                        (d / "end.html").as_uri()], capture_output=True, timeout=60)
+        return _content_bottom(png.read_bytes())
+
+    def test_end_page_with_twelve_channels_fits_open_and_answered(self):
+        """D70: twelve channel buttons and "All good" fit 412 x 714, open (the
+        answered state was 2px over before the spacing was tightened)."""
+        for answered in (False, True):
+            with self.subTest(answered=answered):
+                self.assertLessEqual(self.end_page_bottom(12, answered), 714 - 24)
 
 
 class TestPhoneFit(EditionCase):

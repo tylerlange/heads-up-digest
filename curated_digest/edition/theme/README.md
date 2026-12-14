@@ -99,9 +99,12 @@ An `ask` block is a question with one to four fixed answers. It renders as
 `<section class="b-ask">` holding `<p class="ask-text">` and
 `<ul class="ask-answers ask-n-<count>">`, one `<li>` per answer:
 
-- Open (answers enabled and a live token exists): `<a class="ask-answer"
-  href="<answers_url>/<token>/<answer id>">`. The link is a plain GET to a
-  confirm page; nothing is recorded by following it. Lay the answers
+- Open (answers enabled and a live token exists, D68): `<form method="post"
+  action="<answers_url>/<token>/<answer id>" class="ask-form"><button
+  class="ask-answer" type="submit">`. One tap records; a native button needs no
+  script or ARIA. Reset it so it looks like a plain box (`button.ask-answer`:
+  `width: 100%`, `appearance: none`, inherited font, square corners) and give
+  `.ask-form` `margin: 0; height: 100%`. Lay the answers
   out in one row of equal widths (`ask-n-1` to `ask-n-4`) and make `.ask-answer`
   a large tap target (the default theme uses 56px, at least 48).
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
@@ -114,6 +117,15 @@ An answer's `tone` adds `tone-<name>` to `ask-answer`, with the same rule as
 other tones: meaning, never the only carrier of it. The theme receives no new
 placeholder; the renderer produces the whole block, escaped, and no script or
 event handler is needed.
+
+## View beacon (D69)
+
+With answers enabled and `views` not `false`, the renderer adds
+`<img class="seen" src="..." alt="" width="1" height="1" aria-hidden="true">` last in
+the body of every page, after the theme's own markup (a page with no `</body>` gets
+none). No placeholder is involved. The theme should give `.seen` no space and no tap
+target (the default: `position: absolute; width: 1px; height: 1px; opacity: 0;
+pointer-events: none`). The image is never visible content.
 
 ## Freshness line (D56)
 
@@ -149,9 +161,11 @@ With `end: {feedback: true}` in `edition.yaml` the end page carries one ask,
 "Anything not worth reading today?", with one answer per channel that has a card,
 in edition order, then "All good" (tone `good`, always last). It is an ordinary
 `b-ask` section (see Asks) plus the class `ask-grid` on the answer list: a 2-column
-grid of 56px targets, the last answer spanning both columns with 16px above it and
+grid of 56px targets, the last answer spanning both columns with 12px above it and
 no check mark (a tick would read as already chosen). A channel without a card has no
-button. Answer labels are channel titles cut to 16 characters.
+button, and neither has one that sets `end_feedback: false` (D70). Twelve channel
+buttons and "All good" fit 412 x 714 without scrolling, open and answered (the
+answered state adds a status line under the question). Answer labels are channel titles cut to 16 characters.
 
 Closed state: with no live token and no answer given, the feedback ask is replaced by
 `<p class="ask-closed">Answers closed for this edition.</p>` (D62), and only Home

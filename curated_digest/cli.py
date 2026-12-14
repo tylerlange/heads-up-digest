@@ -401,7 +401,7 @@ def cmd_edition_build(a):
             try:
                 files = site.render(build.editions_root(cfg) / day, cfg.theme,
                                     answers_base=cfg.answers_url, token_for=lookup,
-                                end_feedback=cfg.end_feedback)
+                                end_feedback=cfg.end_feedback, views=cfg.views)
             finally:
                 lookup.close()
             publish.publish(files, cfg.site_dir)
@@ -430,7 +430,7 @@ def cmd_edition_render(a):
         try:
             files = site.render(build.editions_root(cfg) / day, theme,
                                 answers_base=cfg.answers_url, token_for=lookup,
-                                end_feedback=cfg.end_feedback)
+                                end_feedback=cfg.end_feedback, views=cfg.views)
         finally:
             lookup.close()
         publish.publish(files, out)
@@ -499,6 +499,25 @@ def cmd_edition_answers_list(a):
         for r in rows:
             print(f"{r['date']}  {r['channel']}  {r['ask_id']}  {r['answer']}  "
                   f"{r['outcome']}  {r['at']}")
+    return 0
+
+
+def cmd_edition_views_list(a):
+    """D69: recorded page views, so other programs never open the database."""
+    from .edition import answers
+    cfg, _errors = _edition_config()
+    if cfg is None:
+        return 2
+    try:
+        rows = answers.views_listing(cfg, a.days)
+    except ValueError as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps(rows))
+    else:
+        for r in rows:
+            print(f"{r['at']}  {r['date']}  {r['page']}  {r['login'] or '-'}")
     return 0
 
 
@@ -677,6 +696,12 @@ def main(argv=None):
     ls.add_argument("--date", metavar="YYYY-MM-DD")
     ls.add_argument("--json", action="store_true")
     ls.set_defaults(fn=cmd_edition_answers_list)
+    vw = es.add_parser("views", help="recorded page views (D69)")
+    evs = vw.add_subparsers(dest="viewscmd", required=True)
+    vl = evs.add_parser("list", help="print recorded page views, oldest first")
+    vl.add_argument("--days", type=int, metavar="N", help="only the last N days")
+    vl.add_argument("--json", action="store_true")
+    vl.set_defaults(fn=cmd_edition_views_list)
     es.add_parser("check", help="validate edition.yaml and channel files"
                   ).set_defaults(fn=cmd_edition_check)
     es.add_parser("init", help="write a fictional sample edition; never overwrites"

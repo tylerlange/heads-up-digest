@@ -40,9 +40,10 @@ bin/curated-digest edition build    # write, store, render, publish; exit 1 if a
 bin/curated-digest edition render --theme DIR --out DIR   # re-render stored cards, no writers run
 bin/curated-digest edition answers serve   # optional: fixed-answer taps from the page, loopback only (D48)
 bin/curated-digest edition answers list --json   # recorded answers
+bin/curated-digest edition views list --json [--days N]   # page loads the beacon recorded (D69)
 ```
 
-A card may ask a question with up to four fixed answers ([D48](docs/DECISIONS.md)). Each answer is a plain link to a confirm page; confirming records it and runs your action handler. No free text, one answer per question, off unless `answers_url` is set.
+A card may ask a question with up to four fixed answers ([D48](docs/DECISIONS.md)). Each answer is a one-button form: one tap records it and runs your action handler ([D68](docs/DECISIONS.md)); a link to the confirm page still works. No free text, one answer per question, off unless `answers_url` is set.
 
 Cards and themes: [card contract](curated_digest/edition/card.py), [theme contract](curated_digest/edition/theme/README.md).
 

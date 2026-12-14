@@ -237,7 +237,9 @@ configuration, none tested behaviour, and three failures shipped looking correct
   untrusted: one anchored pattern, 404 before the database is touched; everything
   shown or run comes from the token's row. A GET never changes state; a POST must be
   same-origin, and carry an allowed `Tailscale-User-Login` when `allowed_logins` is
-  set. No query parameters, no body, no free text.
+  set. No query parameters, no body, no free text. D68: an open answer on the page is a
+  one-button POST form to the same URL, so one tap records; the GET confirm page remains
+  for any other arrival.
 - **R62.** A token takes one answer, ever, and its handler runs at most once: the token
   is reserved in the database before the handler runs. Only a clean non-zero exit
   releases it; a timeout, crash or failed result write leaves it spent and the page
@@ -279,6 +281,15 @@ configuration, none tested behaviour, and three failures shipped looking correct
 - **R71.** A `shell-items` line may carry an ISO 8601 `published` (D58), stored as
   `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept. A
   `FINDINGS_ARE_CURRENT` source is exempt from `max_age_days` and ordered by `fetched_at`.
+- **R72.** With `answers_url` set and `views` not `false` (D69), every rendered edition
+  page carries a decorative 1x1 beacon image, and the answer service has one more
+  anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`: a strict page-name pattern, 404
+  before the database, host and login checks as for an answer. A GET by an allowed login
+  appends one row to the append-only `views` table (an identical row within 10 seconds
+  is ignored and a flood is capped) and answers 204 with `no-store`. It runs no handler
+  and changes no token. `views: false` removes the beacon and the route.
+- **R73.** Recorded views are read only through `edition views list --json [--days N]`
+  (D69), never from the database.
 
 ## 12. Deferred
 

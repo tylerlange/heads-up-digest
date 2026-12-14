@@ -9,9 +9,13 @@ whole pages cleanly and scrolls badly). Block markup is generated here with
 stable class names; a theme supplies page skeletons (string.Template files)
 and theme.css. See theme/README.md for the contract.
 
-D48: an `ask` block renders its answers as plain links to
-`<answers_base>/<token>/<answer id>` when a live token exists, and as plain
-text otherwise. The renderer never mints; it is handed a lookup function.
+D48: an `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
+when a live token exists, and as plain text otherwise. D68: a live answer is a
+one-button POST form, so one tap records (a link would need a second page load
+on the confirm page). The renderer never mints; it is handed a lookup function.
+
+D69: with answers enabled, every page ends with a decorative 1x1 image that
+reports the page load to `<answers_base>/v/<edition date>/<page slug>`.
 
 R29/R31: card text is untrusted. Every piece of it goes through `_e`, and a
 url is re-checked here even though card.validate already rejected a bad one,
@@ -487,8 +491,9 @@ def _spark_block(b) -> str:
 def _ask(b, base, state, grid=False) -> str:
     """D48. `state` is ("open", token), ("answered", label) or None; `base` is
     the configured answers url or None (answers disabled). Only a validated
-    token (32 hex) and a validated answer id are ever put in an href, and
-    both are escaped."""
+    token (32 hex) and a validated answer id are ever put in a form action, and
+    both are escaped. D68: an open answer is a form with one submit button
+    (a native button, so it is focusable and announced as one)."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
@@ -499,8 +504,10 @@ def _ask(b, base, state, grid=False) -> str:
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
         if live:
-            href = _e(f"{base}/{token}/{a.id}")
-            items.append(f'<li><a class="{cls}" href="{href}">{_e(a.label)}</a></li>')
+            action = _e(f"{base}/{token}/{a.id}")
+            items.append(f'<li><form method="post" action="{action}" class="ask-form">'
+                         f'<button class="{cls}" type="submit">{_e(a.label)}</button>'
+                         '</form></li>')
         elif answered is not None and a.label == answered:
             answered = None   # the first match is the one that was chosen
             items.append(f'<li><span class="{cls} ask-answer-chosen">{_e(a.label)}</span></li>')
@@ -693,6 +700,21 @@ def _fill(template: Template, name, **values) -> str:
         return template.substitute(**values)
     except (KeyError, ValueError) as e:
         raise ThemeError(f"{name}: {e}") from e
+
+
+DATE_RE = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+def _with_seen(page, base, date, slug) -> str:
+    """D69: the view beacon, last in the body so it never delays the visible
+    page. Added here, not through a theme placeholder, so every theme gets it.
+    `slug` is the page's file name without `.html`. A page with no `</body>`
+    is left alone."""
+    if not base or not DATE_RE.fullmatch(str(date)):
+        return page
+    tag = (f'<img class="seen" src="{_e(f"{base}/v/{date}/{slug}")}" alt="" '
+           'width="1" height="1" aria-hidden="true">\n')
+    return page.replace("</body>", tag + "</body>", 1)
 
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -1089,8 +1111,9 @@ def _screen_parts(channel_title, screen):
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
-           token_for=None, end_feedback=False) -> dict:
+           token_for=None, end_feedback=False, views=False) -> dict:
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
+    `views` (D69) adds the view beacon to every page; it needs `answers_base`.
     `token_for(date, channel id, ask)` returns ("open", token),
     ("answered", label) or None (answers.ask_state); it
     is not consulted for a stale channel, whose asks are never open (D48)."""
@@ -1218,4 +1241,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                               end_class=" end-feedback" if feedback else "",
                               home='<a class="home" href="index.html">Home</a>',
                               css=css_href)
+    if views and answers_base:    # D69: every page reports its own load
+        for name in list(files):
+            if name.endswith(".html"):
+                files[name] = _with_seen(files[name], answers_base,
+                                         manifest["date"], name[:-len(".html")])
     return files
