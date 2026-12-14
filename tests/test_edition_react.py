@@ -426,6 +426,12 @@ class TestTapInPlace(ReactCase):
         self.assertEqual(c.eval(
             "document.querySelector('.react-answer.ask-answer-off').textContent"),
             "Not for me")
+        if size[0] < 400:    # the chosen label keeps 8px inside its pill on each side
+            gap = json.loads(c.eval("""(() => { const e = document.querySelector('.react-answer.ask-answer-chosen');
+              const r = document.createRange(); r.selectNodeContents(e);
+              const t = r.getBoundingClientRect(), b = e.getBoundingClientRect();
+              return JSON.stringify([t.left - b.left, b.right - t.right]); })()"""))
+            self.assertGreaterEqual(min(gap), 8 - 0.5, gap)
         after = json.loads(c.eval(fit.READ_JS))
         self.assertEqual(after["h"], before["h"])
         self.assertLessEqual(after["h"], size[1])

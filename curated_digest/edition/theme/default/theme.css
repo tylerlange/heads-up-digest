@@ -617,6 +617,7 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
    Cost: 56px + 8px = 64px (site.REACT_ROW_PX). */
 .blocks:has(.b-react) { display: flex; flex-direction: column; }   /* margins add; the row is anchored above the pager */
 .b-react { margin: auto 12px -2px; }   /* the pager's 10px margin makes the 8px gap; inset so the edges miss the pager's */
+@media (max-width: 399px) { .b-react { margin-left: 4px; margin-right: 4px; } }   /* a narrow phone: room for the labels */
 .fit-tight .b-react { margin-bottom: 4px; }   /* the tight pager margin is 4px */
 .b-react .ask-answers { gap: 8px; }
 /* Pills with regular type and a leading + or minus, so the pair reads as a choice about the
@@ -625,7 +626,7 @@ button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
 .b-react .react-more::before { content: "+\00a0"; }
 .b-react .react-less::before { content: "\2212\00a0"; }
 .b-react .ask-answer-off { font-weight: 400; }
-.b-react .ask-answer-chosen { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); font-weight: 800; }
+.b-react .ask-answer-chosen { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); font-weight: 400; }   /* the check and the 4px border carry the state */
 .b-react .ask-answer-chosen::before, .b-react [data-label]::before { content: none; }   /* the check, or the failure text, stands alone */
 
 .src-n { font-weight: 800; }
