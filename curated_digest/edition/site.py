@@ -700,14 +700,17 @@ def _ask(b, base, state) -> str:
             f'{"".join(items)}</ul></section>')
 
 
-# D77: the row is the two 56px buttons and nothing else: no rule, no slot, no margin above.
-# It is anchored above the pager (flex column, margin-top auto) 8px clear of it: the pager's own
-# margin is 10px (4px tight), so the row's bottom margin is -2px (4px tight). REACT_ROW_PX is
-# what a writer budgets for it: 56px of buttons plus the 8px gap. Measured in Chrome by
-# test_edition_react; the instance trims a story's fit budget by this much.
+# D77, D78: the row is the two 56px buttons and nothing else. It follows the story in flow,
+# 12px under the last block, and keeps at least 24px from the pager (the mis-tap guard): the
+# pager's own margin is 10px (4px tight), so the row pads 14px (20px tight) under itself.
+# REACT_ROW_PX is the worst-case cost a writer budgets for a story that carries a reaction:
+# 12 + 56 + 14 = 82px beyond the pager's existing margin. It is the single source the
+# instance reads; the fit math (paginate) uses its parts. Measured in Chrome by
+# test_edition_react.
+REACT_ABOVE_PX = 12
 REACT_BUTTON_PX = 56
-REACT_ROW_PX = 64
-REACT_BELOW_PX = {False: -2, True: 4}
+REACT_BELOW_PX = {False: 14, True: 20}
+REACT_ROW_PX = REACT_ABOVE_PX + REACT_BUTTON_PX + REACT_BELOW_PX[False]
 
 
 def _react(react_id, base, state) -> str:
@@ -1645,7 +1648,7 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
     if isinstance(b, cardmod.Link):
         return 0, max(56.0, 34 + 23.4 * _wrap(b.text, w - 32, 18, True)), gap
     if isinstance(b, _ReactRow):
-        return 0, REACT_BUTTON_PX, REACT_BELOW_PX[tight]
+        return REACT_ABOVE_PX, REACT_BUTTON_PX + REACT_BELOW_PX[tight], 0
     if isinstance(b, cardmod.Ask):
         n = len(b.answers)
         layout = _ask_layout([a.label for a in b.answers])
@@ -1683,8 +1686,7 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
                            marks=len(attach.get(i, ())) if multi else 0))
     if strip:
         items.append(strip)
-    # a flex column: margins add (a chart page, and a page with the D77 row, which is anchored)
-    flex = any(isinstance(blocks[i], (cardmod.Spark, _ReactRow)) for i in kept)
+    flex = any(isinstance(blocks[i], cardmod.Spark) for i in kept)   # a flex column: margins add
     main, prev = 0.0, None
     for mt, h, mb in items:
         main += (mt if prev is None else mt + prev if flex else max(mt, prev)) + h
