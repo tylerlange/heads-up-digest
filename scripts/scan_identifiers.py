@@ -14,6 +14,12 @@ Two layers:
    A line `allow: <text>` exempts any line containing <text> (for example an
    authorship credit that has to name you).
 
+A PNG is checked by structure instead of line by line: it passes only as
+IHDR, IDAT and IEND with valid CRCs and image data of exactly the declared
+size, so it has no chunk or slack where text could sit.
+The scan cannot read what an image shows; look at it before you commit it. Any
+other binary file is a hit.
+
 Scans files git would publish (tracked plus untracked-not-ignored), so
 git-ignored instance data such as a demo store is never read. Outside a git
 checkout it walks the tree. Exits 1 and prints file:line for each hit.
@@ -24,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import zlib
 
 DENYLIST = ".identifiers.local"
 
@@ -48,6 +55,66 @@ COMPILED = {k: re.compile(v) for k, v in PATTERNS.items()}
 # Public, non-personal strings a built-in pattern would otherwise flag: the
 # commit-attribution trailer for AI-written code.
 BUILTIN_ALLOW = {"email": ("noreply@anthropic.com",)}
+
+
+# A PNG passes only in the strictest form: IHDR first, contiguous IDAT, IEND,
+# nothing else; every CRC right; IDAT one zlib stream that inflates to exactly
+# the image's size. No chunk is left that could carry readable text.
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_CHANNELS = {0: 1, 2: 3, 4: 2, 6: 4}   # colour type -> samples; no palette
+
+
+def png_problems(path):
+    """What keeps a PNG from passing; [] when it is image data only."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return ["unreadable"]
+    if not data.startswith(PNG_SIGNATURE):
+        return ["not a png"]
+    chunks, pos = [], len(PNG_SIGNATURE)
+    while pos < len(data):
+        if pos + 12 > len(data):
+            return ["truncated"]
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        crc = data[pos + 8 + length:pos + 12 + length]
+        if len(body) != length or len(crc) != 4:
+            return ["truncated"]
+        if zlib.crc32(kind + body).to_bytes(4, "big") != crc:
+            return ["bad crc " + kind.decode("latin-1")]
+        chunks.append((kind, body))
+        pos += 12 + length
+        if kind == b"IEND":
+            break
+    kinds = [k for k, _ in chunks]
+    if pos != len(data):
+        return ["trailing bytes"]
+    other = sorted({k.decode("latin-1") for k in kinds} - {"IHDR", "IDAT", "IEND"})
+    if other:
+        return ["chunk " + k for k in other]
+    idat = [i for i, k in enumerate(kinds) if k == b"IDAT"]
+    if (kinds[:1] != [b"IHDR"] or kinds[-1:] != [b"IEND"] or kinds.count(b"IHDR") != 1
+            or not idat or idat != list(range(idat[0], idat[-1] + 1))):
+        return ["chunk order"]
+    ihdr = chunks[0][1]
+    if len(ihdr) != 13 or len(chunks[-1][1]) != 0:
+        return ["chunk length"]
+    width, height = int.from_bytes(ihdr[0:4], "big"), int.from_bytes(ihdr[4:8], "big")
+    depth, colour, interlace = ihdr[8], ihdr[9], ihdr[12]
+    if colour not in PNG_CHANNELS or depth not in (8, 16) or interlace != 0:
+        return ["unsupported format"]
+    expected = height * (1 + width * PNG_CHANNELS[colour] * depth // 8)
+    inflater = zlib.decompressobj()
+    try:
+        raw = inflater.decompress(b"".join(chunks[i][1] for i in idat), expected + 1)
+    except zlib.error:
+        return ["idat not zlib"]
+    if len(raw) != expected or not inflater.eof or inflater.unused_data:
+        return ["idat size"]
+    return []
 
 
 def _edge(ch: str, side: str) -> str:
@@ -109,6 +176,11 @@ def scan(root):
         for name, rx in terms.items():
             if rx.search(rel):
                 hits.append((path, 0, name + " (in file name)", rel))
+        if path.lower().endswith(".png"):
+            problems = png_problems(path)
+            if problems:
+                hits.append((path, 0, "png-not-image-only", ", ".join(problems)))
+            continue
         try:
             with open(path, encoding="utf-8") as f:
                 lines = f.readlines()

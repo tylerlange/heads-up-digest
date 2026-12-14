@@ -1,5 +1,7 @@
 # Heads Up
 
+![The Telegram digest on a phone beside the morning edition front page on an eReader, drawn to scale](docs/assets/banner.png)
+
 ## What it is
 
 Heads Up watches the sources you care about (RSS, release notes, subreddits, checks on your own host), has an AI model pick out what's worth your time, and delivers it on two surfaces:
