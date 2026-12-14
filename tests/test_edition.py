@@ -1451,7 +1451,8 @@ class TestSite(EditionCase):
         blk = c.screens[0].blocks[0]
         out = site.render_block(blk, answers_base="/a", state=("open", "0" * 32))
         self.assertNotIn("\u2713", out)
-        self.assertIn('<span class="ask-rec">Recommended: <b>Quote A</b></span>', out)
+        self.assertIn('<p class="ask-slot" aria-live="polite">Recommended: <b>Quote A</b></p>', out)
+        self.assertLess(out.index("ask-slot"), out.index("ask-answers"))   # slot sits above the buttons
         css = (channels.DEFAULT_THEME / "theme.css").read_text()
         self.assertNotIn("2713", css)                       # no check drawn by the theme
         self.assertRegex(css, r"button\.ask-answer\.tone-good")   # recommended style: open buttons only
@@ -1459,7 +1460,94 @@ class TestSite(EditionCase):
         self.assertEqual(done.count("\u2713"), 1)
         self.assertIn('<span class="ask-answer ask-answer-chosen">\u2713\u00a0Quote B</span>', done)
         self.assertIn('<span class="ask-answer tone-good ask-answer-off">Quote A</span>', done)
-        self.assertNotIn("ask-rec", done)
+        self.assertIn('<p class="ask-slot" aria-live="polite"><b>Answered</b></p>', done)
+        self.assertNotIn("Recommended", done)
+
+    # Labels a real consumer might send, plus the awkward ones. Each is asked
+    # alone with a short partner so the layout is decided by it.
+    FIT_CORPUS = [
+        "Yes", "No", "Later", "Skip", "Not sure", "Ask me again", "Quote A", "Neither",
+        "Ask again", "Approve quote A", "Hold both quotes", "Ask for a third",
+        "Northwind Supply", "Another Vendor!", "Remind me later", "Mark as done",
+        "WWWWWWWW", "Maybe next week", "Looks right", "Not today",
+        "WWWWWWWWWWWWWWWW",
+    ]
+
+    def test_layout_rule_never_lets_a_label_break_in_chrome(self):
+        """D71 r3: the width rule that picks single row, two per row or stacked
+        is measured, not a character count. In headless Chrome at 360px (316px of
+        content) no label, open or as the chosen answer with its check, wraps
+        inside its button; a label that fits half width is never stacked."""
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("no Chrome to render with")
+        blocks, expect = [], []
+        groups = [[x, "No"] for x in self.FIT_CORPUS] + [
+            ["Yes", "Later", "Not sure", "Ask me again"],
+            ["Quote A", "Quote B", "Neither", "Ask again"],
+            ["Approve quote A", "Approve quote B", "Hold both quotes", "Ask for a third"],
+            ["Yes", "Later", "Skip"], ["Northwind Supply", "Another Vendor!", "Neither"]]
+        for i, labels in enumerate(groups):
+            answers = [{"id": f"a{j}", "label": x} for j, x in enumerate(labels)]
+            c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?",
+                                           "answers": answers})), channel_id="a", max_screens=3)
+            blk = c.screens[0].blocks[0]
+            blocks.append(site.render_block(blk, answers_base="/a", state=("open", "0" * 32)))
+            blocks.append(site.render_block(blk, answers_base="/a",
+                                            state=("answered", labels[-1])))
+            expect.append(site._ask_layout(labels))
+        d = Path(self.tmp.name) / "fitcorpus"
+        d.mkdir(exist_ok=True)
+        (d / "theme.css").write_text(site_css())
+        (d / "probe.html").write_text(
+            '<html><head><link rel="stylesheet" href="theme.css"></head>'
+            '<body><div style="width:316px;margin:0 auto">' + "".join(blocks) + '</div>'
+            '<script>var bad=[];document.querySelectorAll(".ask-answer").forEach(function(b){'
+            'var r=document.createRange();r.selectNodeContents(b);'
+            'var lines={};Array.from(r.getClientRects()).forEach(function(q){lines[Math.round(q.top)]=1});'
+            'var br=b.getBoundingClientRect();'
+            'if(Object.keys(lines).length>1||b.scrollWidth>b.clientWidth+0.5)'
+            'bad.push(b.textContent+" "+br.width.toFixed(1)+" "+b.scrollWidth)});'
+            'document.body.setAttribute("data-bad",JSON.stringify(bad))</script></body></html>')
+        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--dump-dom",
+                              "--window-size=360,2400", "--virtual-time-budget=2000",
+                              (d / "probe.html").as_uri()],
+                             capture_output=True, text=True, timeout=90).stdout
+        m = re.search(r'data-bad="([^"]*)"', out)
+        self.assertIsNotNone(m, out[-400:])
+        self.assertEqual(json.loads(html.unescape(m.group(1))), [])
+        # The threshold, recorded: with its check a label needs at most 147px less
+        # the 6% margin (about 138px of text at 16px, roughly 15 average letters).
+        # These fit half width and are two to a row, never stacked.
+        for x in ("Ask for a third", "Ask me again"):
+            self.assertEqual(site._ask_layout([x, "No"]), " ask-rows", x)
+        for x in ("Mark as done", "Looks right"):
+            self.assertNotEqual(site._ask_layout([x, "No"]), " ask-stack", x)
+        # These come within a few px of the edge or over it and stack whole.
+        for x in ("Approve quote A", "Hold both quotes", "Maybe next week", "Northwind Supply"):
+            self.assertEqual(site._ask_layout([x, "No"]), " ask-stack", x)
+        self.assertEqual(site._ask_layout(["Yes", "Later"]), "")
+        self.assertEqual(site._ask_layout(["WWWWWWWWWWWWWWWW", "No"]), " ask-stack")
+
+    def test_every_ask_reserves_one_status_slot_above_the_buttons(self):
+        """D71 r3: the slot is in the markup in every state, so the page is the
+        same height before and after a tap."""
+        c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
+            {"id": "a", "label": "Yes"}, {"id": "b", "label": "No"}]})),
+            channel_id="a", max_screens=3)
+        blk = c.screens[0].blocks[0]
+        for state in (("open", "0" * 32), ("answered", "No"), ("closed", None)):
+            with self.subTest(state=state):
+                out = site.render_block(blk, answers_base="/a", state=state)
+                self.assertEqual(out.count('class="ask-slot"'), 1)
+                self.assertLess(out.index("ask-slot"), out.index("ask-answers"))
+        # No recommendation: the slot is still there, empty.
+        out = site.render_block(blk, answers_base="/a", state=("open", "0" * 32))
+        self.assertIn('<p class="ask-slot" aria-live="polite"></p>', out)
+        css = (channels.DEFAULT_THEME / "theme.css").read_text()
+        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")
+        self.assertNotRegex(css, r"\.ask-(status|rec|note)\b")
 
     # D52: theme v3.
     def test_linked_list_row_is_one_anchor_around_the_whole_row(self):

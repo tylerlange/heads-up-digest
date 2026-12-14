@@ -469,7 +469,7 @@ a.src::after { content: "\203a"; font-size: 24px; }
 /* Asks (D48): a question and its one to four fixed answers in a single row of
    equal widths. Each answer is a plain link, 56px or more tall; long labels wrap
    inside the button. */
-.b-ask { padding: 4px 0 var(--gap); }
+.b-ask { padding: 0 0 var(--gap); }
 .ask-text { margin: 0 0 10px; font-size: 22px; line-height: 1.25; }
 .ask-answers { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .ask-answers > li { min-width: 0; }
@@ -502,7 +502,7 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 .ask-rows, .ask-stack { grid-auto-flow: row; grid-auto-columns: auto; }
 .ask-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ask-rows > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.ask-rows .ask-answer { font-size: var(--size-small); }
+.ask-rows .ask-answer { font-size: var(--size-small); padding: 4px 2px; }
 .ask-stack { grid-template-columns: minmax(0, 1fr); }
 .ask-stack .ask-answer { font-size: var(--size-row); }
 /* End-page feedback (D56, D71): one button per channel in a 2-column grid of 56px
@@ -543,20 +543,14 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 button.ask-answer.tone-good, button.ask-answer.tone-warn, button.ask-answer.tone-bad { border-width: 4px; font-weight: 800; }
 button.ask-answer.tone-warn::before { content: "!\00a0"; }
 button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
-/* Closed state (D56, line D62): the status sits on its own line under the
-   question, never run on after it ("...today? No longer open"). */
-.ask-status { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 700; }
-/* D71: the line edition.js writes under an ask after a tap (aria-live). A normal
-   block, so a long label wraps instead of clipping. */
-.ask-note { margin: 8px 0 0; font-size: var(--size-row); line-height: 1.25; font-weight: 400; text-align: left; }
-.ask-note:empty { margin: 0; }   /* present before a tap so a screen reader sees it change */
-.ask-note b { font-weight: 800; }
-.ask-text .ask-status { font-size: 18px; }
-/* D71: the recommendation, in words, under the question; and the end page's hint. */
-.ask-rec { display: block; margin-top: 4px; font-size: var(--size-row); font-weight: 400; }
-.ask-rec b { font-weight: 800; }
+/* D71: one status slot between a question and its buttons, the same height in
+   every state (so a tap moves nothing): the recommendation before a tap, then
+   "Recorded", "Already answered", "Answered" or "No longer open", one line, cut
+   with an ellipsis rather than wrapped. The slot is a live region. */
+.ask-slot { margin: -6px 0 4px; height: 18px; line-height: 18px; font-size: var(--size-small); font-weight: 400; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-slot b { font-weight: 800; }
 .b-feedback .ask-text { margin-bottom: 2px; }
-.ask-hint { margin: 0 0 10px; font-size: var(--size-small); line-height: 1.25; text-align: left; }
+.ask-hint { margin: 0 0 10px; font-size: var(--size-row); line-height: 1.25; text-align: left; }
 
 /* Compact quotes (4 or more rows, D53): name and value on one line, chips under
    them, the sparkline at the right spanning both lines. About 58px a row. */

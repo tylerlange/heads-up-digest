@@ -255,7 +255,9 @@ configuration, none tested behaviour, and three failures shipped looking correct
   D71 exception: the end page's per-channel asks (`_end`, `not-worth-it:<channel id>`) are
   toggles. A tap on a settled flag clears it (no handler runs; the token is open again;
   a `cleared` row is logged), and a later tap flags it again and runs the handler again,
-  once. `answers list` reports the effective state.
+  once. `answers list` reports the effective state. A plain (non-JSON) POST on a flag shows a
+  confirm page first; only the confirm's `/unmark` POST clears, and two racing clears never
+  re-flag it.
 - **R63.** The handler is the operator's action handler run as in R53 (argv, no
   shell, scrubbed environment R32, timeout), given `edition:<channel>`, the answer id
   and the ask id. No model is in the path. With no handler the answer is recorded only.

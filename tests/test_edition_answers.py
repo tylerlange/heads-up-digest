@@ -279,7 +279,7 @@ class TestMintAndRender(AnswersCase):
         self.assertNotRegex(page, r"[0-9a-f]{32}")
         self.assertIn("Move the meeting to Friday?", page)
         self.assertIn("No longer open", page)
-        self.assertRegex(page, r'class="ask-text">[^<]*<span class="ask-status">No longer open</span>')
+        self.assertRegex(page, r'<p class="ask-slot" aria-live="polite"><b>No longer open</b></p>')
         self.assertEqual(self.db().execute(
             "SELECT COUNT(*) FROM answer_tokens WHERE date='2026-01-06'").fetchone()[0], 0)
 
@@ -353,7 +353,8 @@ class TestEndFeedback(AnswersCase):
         self.assertIn("overflow-wrap: normal", rule)
         self.assertNotIn("anywhere", rule)
         self.assertNotIn("last-child", css[css.index(".ask-grid {"):css.index(".ask-closed")])
-        self.assertRegex(css, r"\.ask-status \{ display: block;")      # D62: own line
+        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")        # D71: a fixed-height slot
+        self.assertRegex(css, r"\.ask-hint \{[^}]*font-size: var\(--size-row\)")   # "Tap again to undo." at 18px
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
 
     def test_closed_end_page_is_one_line_and_home(self):
@@ -548,6 +549,7 @@ class TestEndFeedback(AnswersCase):
         end = self.page("end.html")
         self.assertIn('<p class="ask-hint">Tap again to undo.</p>', end)
         self.assertNotIn("ask-note", end)                    # the buttons carry the state
+        self.assertNotIn("ask-slot", end)
         self.assertNotIn("No longer open", end)
         self.assertEqual(end.count("\u2717"), 0)             # nothing marked, no cross
 
@@ -718,7 +720,15 @@ class TestEndToggle(AnswersCase):
         self.assertIn('<a class="link" href="../../end.html">Back to end of edition</a>', body)
         self.assertNotIn("You chose", body)
         self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])
+        # Tapping a flagged channel with a plain form asks first (a resubmit or a
+        # stale page cannot flip it silently); the confirm form posts to /unmark.
         status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))
+        self.assertEqual(status, 200)
+        self.assertIn("Unmark: B", body)
+        self.assertIn(f'action="{BASE}/{tok["b"]}/b/unmark"', body)
+        self.assertIn('href="../../end.html">Cancel', body)
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])   # nothing changed
+        status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b") + "/unmark")
         self.assertEqual(status, 200)
         self.assertIn("<h1>Unmarked: B</h1>", body)
         self.assertIn("Back to end of edition", body)
@@ -726,6 +736,83 @@ class TestEndToggle(AnswersCase):
         status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))
         self.assertIn("<h1>Marked not useful: B</h1>", body)
         self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])
+
+    def test_unmark_route_is_only_for_a_marked_toggle(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        # Not marked: /unmark clears nothing and, above all, marks nothing.
+        status, _h, body = self.req(srv, "POST", self.url(tok["a"], "a") + "/unmark")
+        self.assertEqual(status, 200)
+        self.assertIn("Unmarked: A", body)
+        self.assertEqual((run.calls, self.listed()), ([], []))
+        self.assertEqual(self.req(srv, "GET", self.url(tok["a"], "a") + "/unmark")[0], 200)
+        self.assertEqual(self.listed(), [])
+        # A card's ask has no unmark route.
+        self.setup_edition()
+        self.assertEqual(self.build()[0], 0)
+        t = self.tokens()["yes"]
+        srv2 = self.serve(argv=["/bin/handler"], runner=run)
+        self.assertEqual(self.req(srv2, "POST", self.url(t, "yes") + "/unmark")[0], 404)
+        self.assertEqual(run.calls, [])
+
+    def test_a_plain_resubmit_on_a_flag_never_clears_it(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        self.req(srv, "POST", self.url(tok["c"], "c"))
+        for _ in range(3):                                   # reload and resubmit
+            body = self.req(srv, "POST", self.url(tok["c"], "c"))[2]
+            self.assertIn("Unmark: C", body)
+        self.assertEqual(self.listed(), [("not-worth-it:c", "c", "recorded")])
+        self.assertNotIn("cleared", [r["outcome"] for r in self.log()])
+        self.assertEqual(self.js(srv, tok["c"], "c")[1]["result"], "cleared")   # the script's tap does
+
+    def test_two_racing_clears_run_no_handler_and_never_re_flag(self):
+        """Both requests read the flag before either clears it. One clears; the
+        other finds nothing left to clear, answers the state ("cleared") and must
+        not fall through to reserving the token (which would flag it again and
+        run the handler)."""
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+        self.assertEqual(self.js(srv, tok["b"], "b")[1]["result"], "recorded")
+        self.assertEqual(len(run.calls), 1)
+        gate = threading.Barrier(2, timeout=5)
+        real = answers.clear
+
+        def slow_clear(*a, **kw):
+            gate.wait()                                      # both have read "flagged"
+            return real(*a, **kw)
+        results = []
+        with unittest.mock.patch.object(answers, "clear", slow_clear):
+            ts = [threading.Thread(target=lambda: results.append(self.js(srv, tok["b"], "b")))
+                  for _ in range(2)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+        self.assertEqual(sorted(r[1]["result"] for r in results), ["cleared", "cleared"])
+        self.assertEqual(len(run.calls), 1)                  # the clears ran the handler 0 times
+        self.assertEqual(self.listed(), [])
+        self.assertEqual([r["outcome"] for r in self.log() if r["answer_id"] == "b"],
+                         ["started", "done", "cleared"])
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM token_state").fetchone()[0], 0)
+
+    def test_confirm_cancel_goes_to_the_end_page_for_end_asks(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        srv = self.serve(argv=None)
+        body = self.req(srv, "GET", self.url(tok["a"], "a"))[2]
+        self.assertIn("You chose: A", body)
+        self.assertIn('href="../../end.html">Cancel', body)
+        self.assertIn(f'<form method="post" action="{BASE}/{tok["a"]}/a">', body)
 
     def test_back_link_follows_back_url(self):
         self.setup_feedback(back_url="/m/index.html")
@@ -937,7 +1024,7 @@ class TestScriptInBrowser(AnswersCase):
         self.assertEqual(dom.count("ask-answer-chosen"), 3)
         self.assertEqual(dom.count("\u2713\u00a0No"), 3)
         self.assertEqual(dom.count('class="ask-form"'), 2 * (n - 3))
-        self.assertEqual(dom.count("ask-rec"), n - 3)       # answered asks lose the recommendation
+        self.assertEqual(dom.count('<b>Answered</b>'), 3)     # the slot of each answered ask
 
 
 class TestOneTap(AnswersCase):
@@ -982,7 +1069,7 @@ class TestOneTap(AnswersCase):
         self.assertIn('<span class="ask-answer ask-answer-chosen">\u2713\u00a0No</span>', page)
         self.assertEqual(page.count("\u2713"), 1)               # only the chosen one
         self.assertIn('<span class="ask-answer tone-good ask-answer-off">Yes</span>', page)
-        self.assertIn("Answered: No", page)
+        self.assertIn('<p class="ask-slot" aria-live="polite"><b>Answered</b></p>', page)
         with self.db() as c:                               # expired token, same ask text
             c.execute("DELETE FROM token_state")
             c.execute("UPDATE answer_tokens SET expires_at = 1")
@@ -1009,7 +1096,7 @@ class TestOneTap(AnswersCase):
                    "Content-Length": "0"}
         status, hdrs, body = self.req(srv, "POST", action, browser, body=b"")
         self.assertEqual(status, 200)
-        self.assertIn("You chose: Yes", body)
+        self.assertIn("Recorded: Yes", body)
         self.assertIn("Move the meeting to Friday?", body)
         self.assertIn('href="../../"', body)                # the back link, as before
         self.assertEqual(hdrs["Cache-Control"], "no-store")
@@ -1156,8 +1243,8 @@ class TestScriptMarkup(AnswersCase):
         self.assertIn("\\u2717\\u00a0", code)            # cross, no-break space, label
         self.assertIn("preventDefault", code)
         self.assertIn("aria-live", code)
-        for line in ("Recorded: ", "Already answered: ", "Not recorded.", " Try again.",
-                     "May have run. Check before tapping again."):
+        for line in ("Recorded", "Already answered", "Answered", "Not recorded.", " Try again.",
+                     "May have run. Check first.", "No longer open"):
             self.assertIn(line, code)
         node = shutil.which("node")
         if node:                              # a syntax check where node exists
@@ -1311,7 +1398,9 @@ class TestJsonReply(AnswersCase):
         status, hdrs, body = self.req(srv, "POST", self.url(toks["yes"]), browser, body=b"")
         self.assertEqual(status, 200)
         self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
-        self.assertIn("You chose: Yes", body)
+        self.assertIn("Recorded: Yes", body)
+        self.assertNotIn("You chose", body)
+        self.assertIn("p{margin:0 0 12px;font-size:18px}", body)     # D71 r3: result text is 18px
         self.assertIn('href="../../"', body)
 
     def test_json_never_for_a_get_and_every_response_keeps_deny(self):
@@ -1710,7 +1799,7 @@ class TestAskIdentity(AnswersCase):
         self.assertEqual(self.count(), 1)
         page = self.page()
         self.assertNotRegex(page, r"[0-9a-f]{32}")
-        self.assertIn("Answered: Yes", page)
+        self.assertIn("<b>Answered</b>", page)
         self.assertEqual(self.req(srv, "GET", self.url(toks["no"], "no"))[0], 410)
 
     def test_rebuild_after_ttl_after_an_answer_does_not_reopen(self):
@@ -1722,7 +1811,7 @@ class TestAskIdentity(AnswersCase):
         self.assertEqual((res["minted"], res["answered"]), (0, 1))
         self.assertEqual(self.count(), 1)
         self.run_cli("render", "--date", DAY)
-        self.assertIn("Answered: Yes", self.page())
+        self.assertIn("<b>Answered</b>", self.page())
 
     def test_changed_text_before_an_answer_kills_the_old_link(self):
         srv, toks, run = self.ready()

@@ -121,28 +121,30 @@ An `ask` block is a question with one to four fixed answers. It renders as
   `<span class="ask-answer ask-answer-off">` (dashed, plain): the same markup the
   server renders for an answered ask, so no extra style is needed. A check means
   "chosen" and nothing else, so an open ask draws none: `tone-good` marks the
-  recommended answer, which the renderer says in `<span class="ask-rec">Recommended:
-  <b>Label</b></span>` inside the question line and the theme shows as a heavier border
-  on the open `button` only (`button.ask-answer.tone-good`); the script removes the line
-  once the ask is answered. One `<p class="ask-note" aria-live="polite">` is added last
-  in the section (empty, no height until used): `Recorded: <b>Label</b>` or `Already
-  answered: <b>label</b>` on the tap, `Answered: <b>label</b>` after a restore,
-  `<b>Not recorded.</b> Try again.` (buttons stay live), `May have run. Check before
-  tapping again.` or `No longer open.` Style `.ask-note` as an ordinary wrapping block
-  (the default theme: 18px, `:empty` margin 0) with `.ask-note b` at 800. On load the
-  script GETs `<answers_url>/s/<tokens>` (16 at a time) and marks asks that are already
-  answered the same way. With no script, or on a reply it cannot read, the form posts
-  normally to the result page.
+  recommended answer, which the renderer says in the status slot and the theme shows as a
+  heavier border on the open `button` only (`button.ask-answer.tone-good`). Every ask
+  has one `<p class="ask-slot" aria-live="polite">` between the question and the buttons,
+  at a fixed height (the default theme: 18px, one line, ellipsis), so the page is as tall
+  before a tap as after. Before a tap it holds `Recommended: <b>Label</b>` or nothing; the
+  script and the renderer then put only the status in it, in bold: `check, no-break space,
+  Recorded` or `Already answered` on the tap, `Answered` after a restore or in a rebuilt page,
+  `Not recorded. Try again.` (buttons stay live), `May have run. Check first.` or `No longer
+  open`. A theme must reserve the slot's height the same in every state and never let it
+  wrap. On load the script GETs `<answers_url>/s/<tokens>` (16 at a time) and marks asks
+  that are already answered the same way. With no script, or on a reply it cannot read,
+  the form posts normally to the result page.
   Layout: the `<ul>` may also carry `ask-rows` (two buttons to a row, an odd last one
-  across both, 16px) or `ask-stack` (one to a row), chosen by the renderer when the
-  labels would not fit side by side at 360 without breaking one across lines. Side by
+  across both, 16px) or `ask-stack` (one to a row), chosen by the renderer from
+  measured label widths when the labels would not fit side by side at 360 without breaking
+  one across lines (two to a row whenever each label with its check fits 147px; one to a
+  row only when one does not). Side by
   side the labels are `white-space: nowrap`. A theme must keep a label in one line in
   every mode (never `overflow-wrap: anywhere`).
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
   `answers_url` is set but no live token exists (a stale channel, or an
-  edition older than the token lifetime) the question line carries `<span class="ask-status">No longer open</span>`. With `answers_url` unset there is no note. An ask that
-  was already answered renders the same way with the note
-  `Answered: <label>` in the same span, and that answer is `ask-answer-chosen`.
+  edition older than the token lifetime) the status slot says `No longer open`. With `answers_url` unset there is no slot. An ask that
+  was already answered renders the same way with the slot `Answered`, and that answer is
+  `ask-answer-chosen`.
 
 An answer's `tone` adds `tone-<name>` to `ask-answer`, with the same rule as
 other tones: meaning, never the only carrier of it. The theme receives no new
@@ -199,6 +201,7 @@ The buttons are toggles: a flagged one is `<button class="ask-answer ask-answer-
 aria-pressed="true">` reading "cross, no-break space, label" (white on black), still a
 form, and a second tap clears it; an unflagged one has `aria-pressed="false"`. The script
 changes the button in place and writes no status line, so nothing on the page moves.
+The hint "Tap again to undo." is 18px.
 Without the script a tap is the D68 POST to a result page ("Marked not useful: X" or
 "Unmarked: X") with a link back to the end page. Twelve channel buttons, the heading and
 the hint fit 412 x 714 and 360 x 740 without scrolling. Answer labels are channel
@@ -209,9 +212,8 @@ Closed state: with no live token and no answer given, the feedback ask is replac
 `<p class="ask-closed">Answers closed for this edition.</p>` (D62), and only Home
 remains. When tokens have expired but some channels were flagged, the grid stays with
 the flagged ones as spans (no form, no hint, "cross, label") and the rest dashed, and
-there is no status line. On a card's own ask, "Answered: <label>" (and "No longer
-open") is a `<span class="ask-status">` inside the question paragraph, drawn as a
-block of its own under the question (18px bold, D62), never run on after it. The answer that was
+there is no status line. On a card's own ask, "Answered" (and "No longer open") is
+the status slot above the buttons (bold, 18px line height, a fixed 18px, D71). The answer that was
 given is `<span class="ask-answer ask-answer-chosen">`: filled black with white text.
 Other closed answers are `ask-answer-off` (dashed, regular weight). In the
 feedback grid each label is one line (`nowrap`, cut with an ellipsis rather than

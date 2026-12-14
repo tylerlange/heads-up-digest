@@ -42,9 +42,11 @@ page opened later can show them; it reveals only the answer id and label of
 tokens the caller names, under the same host and login checks.
 
 D71, toggles: the end page's per-channel asks (see answers.is_toggle) are the one
-exception to "one answer per token". A POST on a flagged one clears it (200,
-result "cleared"; no handler runs; the token is open again), and a later tap
-flags it again and runs the handler again. Every other ask stays one-use.
+exception to "one answer per token". A JSON POST on a flagged one clears
+it (200, result "cleared"; no handler runs; the token is open again), and a later tap
+flags it again and runs the handler again. A plain form POST on a flagged one shows the
+confirm page, whose form posts to `<token>/<answer>/unmark`, so a resubmit or a stale
+page never flips a flag silently. Every other ask stays one-use.
 
 D69: one more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
 target of the page's view beacon (an image). A GET by an allowed login appends
@@ -107,7 +109,7 @@ CSS = """\
 body{margin:0;padding:14px 22px;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#000;background:#fff}
 main{max-width:34em;margin:0 auto}
 h1{font-size:28px;line-height:1.2;margin:0 0 12px}
-p{margin:0 0 12px}
+p{margin:0 0 12px;font-size:18px}
 .ask{border:2px solid #000;padding:14px;margin-bottom:12px}
 .chosen{font-size:24px}
 .status{border:2px solid #000;padding:8px 14px;font-weight:bold}
@@ -187,7 +189,7 @@ class AnswerServer(ThreadingHTTPServer):
         self.runner, self.clock, self.logfile = runner, clock, logfile
         self.allowed = tuple(cfg.allowed_logins) if cfg.allowed_logins else None
         self.route_re = re.compile(
-            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})")
+            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})(/unmark)?")
         self.state_re = re.compile(
             re.escape(prefix) + r"/s/([0-9a-f]{32}(?:/[0-9a-f]{32}){0,%d})" % (MAX_STATE_TOKENS - 1))
         self.view_re = (re.compile(re.escape(prefix) + rf"/v/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})")
@@ -409,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
         m = srv.route_re.fullmatch(self.path)
         if not m:                                  # before the database is touched
             return self.send_error(404)
-        token, ans = m.groups()
+        token, ans, unmark = m.groups()
         now = int(srv.clock())
         login = self.headers.get("Tailscale-User-Login")
         if srv.allowed is not None and login not in srv.allowed:
@@ -443,19 +445,29 @@ class Handler(BaseHTTPRequestHandler):
                     return self._message(400, "Bad request", "Malformed request.")
             offered = {a["id"]: a for a in _loads_answers(row)}
             spent = answers.state(conn, token)
-            if (spent and spent["state"] in ("done", "recorded") and ans in offered
-                    and answers.is_toggle(row["channel"], row["ask_id"])):
+            toggle = answers.is_toggle(row["channel"], row["ask_id"])
+            if unmark and not (toggle and ans in offered):
+                return self._message(404, "Not found", "That answer is not offered.")
+            if toggle and spent and spent["state"] in ("done", "recorded") and ans in offered:
                 # D71: the end page's asks are toggles. A tap on a flag clears it.
                 if row["retired_at"] is not None or now > row["expires_at"]:
                     log("expired", "retired" if row["retired_at"] is not None else "expired")
                     return self._reply(410, "closed", ans, offered[ans]["label"],
                                        "Expired", "This question is no longer open.")
                 label = offered[ans]["label"]
-                if method != "POST":
+                # The script asks for JSON and toggles in one tap. A plain form POST
+                # (no script, a resubmit, a stale page) is asked to confirm first, so
+                # nothing flips a flag silently; the confirm form posts to /unmark.
+                if method != "POST" or not (self._json or unmark):
                     return self._confirm(row, label, unmark=True)
                 if answers.clear(conn, token, ans, row, login, now=now):
                     return self._reply(200, "cleared", ans, label, f"Unmarked: {label}")
                 spent = answers.state(conn, token)     # another tap got there first
+                if spent is None:                      # it cleared the flag: that is the state
+                    return self._reply(200, "cleared", ans, label, f"Unmarked: {label}")
+            elif unmark and method == "POST" and not spent:
+                return self._reply(200, "cleared", ans, offered[ans]["label"],   # nothing to clear
+                                   f"Unmarked: {offered[ans]['label']}")
             if spent:
                 log("duplicate")
                 return self._already(row, offered, spent)
@@ -534,10 +546,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _confirm(self, row, label, unmark=False):
         chose = f"Unmark: {label}" if unmark else f"You chose: {label}"
+        base = self.path.removesuffix("/unmark")        # the route regex has vetted it
+        action = base + "/unmark" if unmark else base
+        href = _end_page_url(self.server.cfg.back_url) if self._end else self.server.cfg.back_url
         body = (f'<div class="ask"><h1>{_e(row["ask_text"])}</h1>'
                 f'<p class="chosen">{_e(chose)}</p></div>'
-                '<form method="post"><button type="submit">Confirm</button></form>'
-                f'<a class="link" href="{_e(self.server.cfg.back_url)}">Cancel</a>')
+                f'<form method="post" action="{_e(action)}"><button type="submit">Confirm</button></form>'
+                f'<a class="link" href="{_e(href)}">Cancel</a>')
         self._page(200, "Confirm", body)
 
     def _already(self, row, offered, spent):
@@ -591,7 +606,7 @@ class Handler(BaseHTTPRequestHandler):
         if self._end:                       # D71: "Marked not useful: <channel>"
             return self._reply(200, "recorded", ans, label, f"Marked not useful: {label}",
                                *([text] if outcome == "done" else []))
-        lines = [row["ask_text"], f"You chose: {label}"]
+        lines = [row["ask_text"], f"Recorded: {label}"]
         if outcome == "done":
             lines.append(text)
         self._reply(200, "recorded", ans, label,

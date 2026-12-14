@@ -9,8 +9,8 @@
    tap is never lost silently.
 
    Two kinds of ask. A card's ask is one-use: the tapped answer becomes
-   "check, label" (white on black), the others close, and a line under the ask
-   says what happened. The end page's asks (`.b-feedback`) are toggles, one
+   "check, label" (white on black), the others close, and the ask's status slot
+   (one fixed-height line above the buttons) says what happened. The end page's asks (`.b-feedback`) are toggles, one
    button per channel: a tap marks the button ("cross, label"), a second tap
    clears it, and nothing else on the page changes, so there is no line. */
 (function () {
@@ -23,6 +23,7 @@
   var MAX_STATE_TOKENS = 16;          // what the service answers in one request
   var CHECK = "\u2713\u00a0", CROSS = "\u2717\u00a0";   // glyph, no-break space
   var GLYPH = /^[\u2713\u2717]\u00a0/;
+  var MAY_HAVE_RUN = "May have run. Check first.";
   var busy = {}, touched = {};
 
   function parse(form) {
@@ -54,22 +55,24 @@
     return el.textContent.replace(GLYPH, "");
   }
 
-  // The line under a card's ask. It exists (empty, zero height) before the first
-  // tap so a screen reader sees a live region change and not a new element.
-  function noteFor(section) {
-    var n = section.querySelector(".ask-note");
+  // The status slot of a card's ask, between the question and the buttons. The
+  // renderer writes it on every ask; it is made here for a theme that has none.
+  // One fixed-height line, so a tap never changes the page's height.
+  function slotFor(section) {
+    var n = section.querySelector(".ask-slot");
     if (!n) {
       n = document.createElement("p");
-      n.className = "ask-note";
+      n.className = "ask-slot";
       n.setAttribute("aria-live", "polite");
-      section.appendChild(n);
+      var list = section.querySelector(".ask-answers");
+      section.insertBefore(n, list);
     }
     return n;
   }
 
   function say(form, parts) {
     var section = form.closest(".b-ask") || form.parentNode;
-    var n = noteFor(section);
+    var n = slotFor(section);
     while (n.firstChild) n.removeChild(n.firstChild);
     parts.forEach(function (part) {
       if (typeof part === "string") {
@@ -84,15 +87,11 @@
 
   // Close a card's ask: its buttons become what the server renders for an
   // answered ask. The chosen one reads "check, label" on black; every other is
-  // dashed and plain. `chosen` may be null (nothing was chosen). The
-  // recommendation line goes: it was advice for an open question.
+  // dashed and plain. `chosen` may be null (nothing was chosen).
   function close(token, chosen) {
     formsOf(token).forEach(function (f) {
       var button = f.querySelector("button");
       var label = labelOf(button);
-      var section = f.closest(".b-ask");
-      var rec = section && section.querySelector(".ask-rec");
-      if (rec && rec.parentNode) rec.parentNode.removeChild(rec);
       var span = document.createElement("span");
       var mine = parse(f).answer === chosen;
       span.className = button.className.replace(/\bask-answer-(chosen|off)\b/g, "").trim() +
@@ -139,25 +138,24 @@
           return toPage(form);
       }
     }
-    var label = typeof reply.label === "string" ? reply.label : info.answer;
     switch (reply.result) {
       case "recorded":
-        say(form, ["Recorded: ", { bold: label }]);
+        say(form, [{ bold: CHECK + "Recorded" }]);
         close(info.token, info.answer);
         return;
       case "already":
-        say(form, ["Already answered: ", { bold: label }]);
+        say(form, [{ bold: "Already answered" }]);
         close(info.token, reply.answer);
         return;
       case "failed":
         say(form, [{ bold: "Not recorded." }, " Try again."]);
         return;                       // the buttons stay live
       case "may_have_run":
-        say(form, ["May have run. Check before tapping again."]);
+        say(form, [MAY_HAVE_RUN]);
         close(info.token, null);
         return;
       default:                        // closed
-        say(form, ["No longer open."]);
+        say(form, [{ bold: "No longer open" }]);
         close(info.token, null);
     }
   }
@@ -227,14 +225,11 @@
           return;
         }
         if (!a || typeof a.answer !== "string") return;
-        var section = mine[0].closest(".b-ask");
-        var alone = section && section.querySelectorAll("form.ask-form, .ask-answer-chosen").length ===
-          mine.length;               // one ask in the section: say what was chosen
         if (a.state === "started") {
+          say(mine[0], [MAY_HAVE_RUN]);
           close(token, null);
-          if (alone) say(mine[0], ["May have run. Check before tapping again."]);
         } else {
-          if (alone) say(mine[0], ["Answered: ", { bold: typeof a.label === "string" ? a.label : a.answer }]);
+          say(mine[0], [{ bold: "Answered" }]);
           close(token, a.answer);
         }
       });
@@ -245,7 +240,7 @@
   if (!forms.length) return;
   forms.forEach(function (f) {
     f.addEventListener("submit", onSubmit);
-    if (!isToggle(f)) noteFor(f.closest(".b-ask") || f.parentNode);
+    if (!isToggle(f)) slotFor(f.closest(".b-ask") || f.parentNode);
   });
   restore(forms);
 })();

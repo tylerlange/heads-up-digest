@@ -500,27 +500,53 @@ CHOSEN_GLYPH = "\u2713"     # D71: a check means "chosen", nothing else
 MARKED_GLYPH = "\u2717"     # D71: the end page's marked button
 NBSP = "\u00a0"
 ROW_PX = 316                # 360 less the 22px side padding on both sides
-ROW_CHROME_PX = 12 + 16     # padding and border, plus room for the glyph and a space
+BUTTON_GAP_PX = 6
+BUTTON_CHROME_PX = 12       # 2px border and 4px padding each side
+ROWS_CHROME_PX = 8          # two to a row: 2px border and 2px padding each side
+GLYPH_EM = 1.116            # the check and the no-break space after it, in ems
+FIT_MARGIN = 1.06           # headroom for a font a little wider than the one measured
+
+# Advance widths in 1/1000 em of Liberation Sans Bold (Arial Bold's metrics) for
+# ASCII 32 to 126, measured in headless Chrome. Roboto, the device's face, is no
+# wider. Used only to decide a layout, never to size anything.
+_BOLD_WIDTHS = (
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+    975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+    333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+    611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+)
+_BOLD_OTHER = 650           # any other character, in 1/1000 em
 
 
-ROWS_MAX_LABEL = 12         # longest label that sits two to a row at 360 with its glyph
+def _label_px(label, px) -> float:
+    """The estimated width of `label` in bold type of `px` px, with the
+    check mark and its space (the chosen answer is the widest state)."""
+    units = sum(_BOLD_WIDTHS[ord(c) - 32] if 32 <= ord(c) < 127 else _BOLD_OTHER
+                for c in label)
+    return (units / 1000 + GLYPH_EM) * px * FIT_MARGIN
+
+
+def _fits(labels, column, px, chrome=BUTTON_CHROME_PX) -> bool:
+    return all(_label_px(x, px) <= column - chrome for x in labels)
 
 
 def _ask_layout(labels) -> str:
     """D71: a class for how the answers lay out at 360px so no label is ever
-    broken mid-phrase ("Ask / again"). Side by side when every label fits its
-    equal-width column (a conservative estimate: one bold character is taken
-    as 9px at 16px type, 10px at 18px; the chosen answer also carries a check
-    and a space); otherwise whole buttons wrap two to a row (`ask-rows`) when
-    the labels are short enough for half a row, else one to a row
-    (`ask-stack`), so a label that needs the width has all of it."""
+    broken mid-phrase ("Ask / again"), from the measured widths above. Side by
+    side when every label, as the chosen answer with its check, fits its
+    equal-width column (16px type in four, 18px in fewer); otherwise whole
+    buttons wrap two to a row (`ask-rows`, 16px, an odd last one across both)
+    when every label fits half the width; only labels that do not fit even there
+    stack one to a row (`ask-stack`)."""
     n = len(labels)
-    longest = max(len(x) for x in labels)
-    per = 10 if n < 4 else 9
-    column = (ROW_PX - 6 * (n - 1)) / n
-    if longest * per + ROW_CHROME_PX <= column:
+    column = (ROW_PX - BUTTON_GAP_PX * (n - 1)) / n
+    if _fits(labels, column, 16 if n == 4 else 18):
         return ""
-    return " ask-rows" if longest <= ROWS_MAX_LABEL else " ask-stack"
+    if _fits(labels, (ROW_PX - BUTTON_GAP_PX) / 2, 16, ROWS_CHROME_PX):
+        return " ask-rows"
+    return " ask-stack"
 
 
 def _ask(b, base, state) -> str:
@@ -533,7 +559,9 @@ def _ask(b, base, state) -> str:
     D71: a check mark is the chosen answer and nothing else. A recommended
     answer (tone good) is said in a line under the question while the ask is
     open, and is not marked in the button; once the ask is answered the chosen
-    answer is "check, no-break space, label" and every other is closed."""
+    answer is "check, no-break space, label" and every other is closed. The
+    status slot above the buttons (`ask-slot`) has the same height in every
+    state."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
     answered = state[1] if state and state[0] == "answered" else None
@@ -551,19 +579,21 @@ def _ask(b, base, state) -> str:
                          f'{CHOSEN_GLYPH}{NBSP}{_e(a.label)}</span></li>')
         else:
             items.append(f'<li><span class="{cls} ask-answer-off">{_e(a.label)}</span></li>')
-    # D56: the closed state is said in the question line, not in a line of its own.
-    status = ""
-    if base and not live:
-        status = (f' <span class="ask-status">Answered: {_e(state[1])}</span>'
-                  if state and state[0] == "answered"
-                  else ' <span class="ask-status">No longer open</span>')
-    rec = [a.label for a in b.answers if a.tone == "good"]
-    if live and rec:
-        status = (' <span class="ask-rec">Recommended: <b>'
-                  + _e(", ".join(rec)) + '</b></span>')
-    rows = _ask_layout([a.label for a in b.answers])
-    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}{status}</p>'
-            f'<ul class="ask-answers ask-n-{len(items)}{rows}">'
+    # D71: one status slot between the question and the buttons, reserved on every
+    # ask, so a tap changes no height. Open: the recommendation, or empty.
+    # Closed: "Answered" or "No longer open" (the chosen button names the answer).
+    slot = ""
+    if base:
+        if live:
+            rec = [a.label for a in b.answers if a.tone == "good"]
+            if rec:
+                slot = "Recommended: <b>" + _e(", ".join(rec)) + "</b>"
+        else:
+            slot = "<b>Answered</b>" if state and state[0] == "answered" else "<b>No longer open</b>"
+        slot = f'<p class="ask-slot" aria-live="polite">{slot}</p>'
+    layout = _ask_layout([a.label for a in b.answers])
+    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>{slot}'
+            f'<ul class="ask-answers ask-n-{len(items)}{layout}">'
             f'{"".join(items)}</ul></section>')
 
 

@@ -1787,36 +1787,55 @@ enhance them.
   that ask: the tapped button becomes the answered markup (`ask-answer-chosen`, text
   "check, no-break space, label", white on black), every other button the closed markup
   (`ask-answer-off`, dashed, plain, no check; they are spans, so they are disabled), the
-  recommendation line goes, and one line appears under the ask in an
-  `aria-live="polite"` element (`<p class="ask-note">`, created empty before the first tap
-  so a screen reader sees it change). It is built with `textContent` and one `<b>`, never
-  `innerHTML`. On the tap itself: `Recorded: <b>Label</b>` or `Already answered: <b>label</b>`
-  (the first answer, not the tapped one); after a reload the restore (below) writes
-  `Answered: <b>label</b>`. Also `<b>Not recorded.</b> Try again.` (the buttons stay live),
-  `May have run. Check before tapping again.` and `No longer open.` (the last two close the
-  ask with none chosen). "Recorded:" is weight 400 and the label 800. The line is an ordinary
-  block, so a long label wraps and never clips. A second tap on the same token while a
+  slot's recommendation is replaced by the status (the status slot, below). It is built with
+  `textContent` and one `<b>`, never `innerHTML`. A second tap on the same token while a
   request is in flight is ignored.
+- **One status slot above the buttons (round 3, 2026-12-13).** Every ask in the built page
+  has `<p class="ask-slot" aria-live="polite">` between the question and the buttons: one
+  line, a fixed 18px high (ellipsis if it ever overflowed), present in every state, so the
+  page is exactly as tall before a tap, after it and after a reload (measured: 412 x 714 and
+  360 x 740, the scroll height and the pager's position do not change across tap, second tap
+  and reload, with two asks answered on the one screen). Before a tap it says
+  `Recommended: <b>Label</b>` (the tone-good labels) or is empty. After a tap it holds only
+  the status, in bold: `check, no-break space, Recorded`, `Already answered`, `Answered` (the
+  restore after a reload and the build of an answered ask), `Not recorded. Try again.`
+  (the buttons stay live), `May have run. Check first.` (one line; the result page keeps
+  "This may have run. Check before trying again.") and `No longer open` (the last two close
+  the ask with none chosen). The label is not repeated: the chosen button already has it
+  with its check. This replaces the per-ask `Recommended:` span in the question and the
+  `ask-note` line under the buttons of round 2, which added height on a tap. A card without
+  answers enabled has no slot.
 - **A check means "chosen", nothing else (revised 2026-12-13).** The default theme used to
   draw a check on the recommended answer (`tone: good`) before any tap, which read as
   already answered. Now an open ask has no check anywhere. The recommendation is a line
-  under the question, `Recommended: <b>Label</b>` (`<span class="ask-rec">`), and the
+  in the status slot above the buttons, `Recommended: <b>Label</b>`, and the
   recommended button keeps a heavier solid border while the ask is open (warn and bad keep
   theirs; those rules apply to open buttons only). After an answer, by tap, by the restore
   or on a page rebuilt after the answer, the chosen answer reads "check, no-break space,
-  label" and every other answer is closed and plain; the recommendation line is gone.
+  label" and every other answer is closed and plain; the slot now holds the status.
   The no-break space is in the text, so a label is not split from its glyph.
-- **Layout: whole buttons wrap, never a label (revised 2026-12-13).** A label such as
-  "Ask again" must not split across lines. The renderer estimates, conservatively and from
-  the character count (a bold character is taken as 9px at 16px type, 10px at 18px), whether
-  every label fits its equal-width column at 360 (316px usable) together with a check and a
-  space. If so, the answers sit in one row and do not wrap. If not, and the longest label is
-  12 characters or fewer, they sit two to a row (`ask-rows`, odd last one across both, 16px).
-  Longer labels sit one to a row (`ask-stack`): two to a row would need 15px type to hold a
-  16-character label with its check in Liberation Sans and would still overflow in a wider
-  font, so a label that needs the width gets all of it. The long-label case in the e2e
-  ("Approve quote A", "Hold both quotes", "Northwind Supply") stacks; "Quote A", "Quote B",
-  "Neither", "Ask again" are two by two.
+- **Layout: whole buttons wrap, never a label (revised, measured, round 3).** A label such
+  as "Ask again" must not split across lines, and a label that fits must not be stacked
+  needlessly. Round 2 stacked every ask with a label over 12 characters, which put the
+  consumer's Why chips (four labels, one over 12 characters) one to a row; that screen
+  overflowed by 92px at 360. The rule is now by width, from advance widths measured in
+  headless Chrome (Liberation Sans Bold, which has Arial's metrics and is no narrower than
+  the device face): a table of widths per character (`site._BOLD_WIDTHS`, ASCII 32 to 126, 650
+  per 1000 em for any other character), plus 1.116 em for the check and the no-break space
+  (the chosen answer is the widest state), times a 6% margin. Usable width at 360 is 316px
+  (22px side padding). The answers sit in one row, no wrap, when every label fits its
+  equal column (316 less 6px gaps, divided by the count, less 12px of button border and
+  padding; 18px type, 16px in four). Otherwise they go two to a row (`ask-rows`: columns of
+  155px, less 8px of chrome, so **147px of label**, 16px type; an odd last one spans both)
+  when every label fits that. Only a label that does not fit 147px stacks (`ask-stack`).
+  147px is about 7.55 em of bold text after the check, roughly 13 to 15 average letters.
+  Examples: "Ask for a third" and "Ask me again" are two to a row; "Approve quote A" (146.8px
+  before the margin, so on the edge), "Hold both quotes", "Maybe next week" and "Northwind
+  Supply" stack; "Quote A, Quote B, Neither, Ask again" and "Yes, Later, Not sure, Ask me
+  again" are two by two. A test renders a corpus of 21 labels and groups, open and answered, in
+  real Chrome at 316px of content and asserts that no label wraps or overflows its button,
+  and that the rule places each example as above. The estimate decides a layout only and never
+  sizes anything.
 - **Fallback.** With no `fetch`, a network error, or a reply that is not the service's
   JSON (a refusal page, a proxy error), a card's ask calls `form.submit()`: today's D68
   navigation, so nothing is lost silently. With scripting off the form works exactly
@@ -1836,7 +1855,9 @@ enhance them.
   `Sec-Fetch-Site` and `Origin` only, and a test sends that set. The per-request
   state that picks the JSON reply and the end-page back link is reset at the start of
   each request. Nothing is framed: the iframe approach is gone. The no-script result
-  page body now has 22px side padding, like the edition pages (it had 14px).
+  page body now has 22px side padding, like the edition pages (it had 14px). Round 3: the
+  result text is 18px, and a card's no-script result reads `Recorded: <label>` under the
+  question (it said "You chose:"; the GET confirm page keeps "You chose").
 - **Coming back to a page.** Nothing re-renders the site on a tap; the static pages
   change only at the next `edition build` or `edition render`. So the script asks, on
   load, which of the page's tokens are already answered, with GETs of
@@ -1852,7 +1873,7 @@ enhance them.
   failed request leaves the page as built.
 - **End page: one toggle button per channel, no "All good".** The end-page feedback (D56,
   D70) is multi-select. "Not useful today? Tap each one." is the one heading, with
-  "Tap again to undo." under it; each channel is a 2-column button and its own ask with its
+  "Tap again to undo." (18px) under it; each channel is a 2-column button and its own ask with its
   own token. Tapping flags that channel as not worth it, and a button that is flagged reads
   "cross, no-break space, label" white on black. With the script the button changes in place
   and the rest stay live; the page shows no status line, so nothing below the grid moves
@@ -1876,8 +1897,16 @@ enhance them.
     and neither can one whose token has expired or retired (410, closed). Every other ask
     stays one-use. The no-script result page says `Marked not useful: <label>` or
     `Unmarked: <label>` with a button "Back to end of edition" to `end.html` beside wherever
-    `back_url` points; a GET of a flagged token shows a confirm page that offers to unmark,
-    and changes nothing. A page built after a flag shows the flagged button as a form (a
+    `back_url` points. Round 3: a plain (non-JSON) POST on an already-flagged toggle (a
+    resubmit, a back-button repeat) no longer clears at once; it shows the confirm page
+    ("Unmark: <label>", a Confirm button posting to `<token>/<answer>/unmark`, and a Cancel
+    link to `end.html` for end-page asks), and only the `/unmark` POST clears (idempotent: with
+    nothing to clear it says `Unmarked` and marks nothing; on a card's ask or an answer that is
+    not offered it is a 404). The script's JSON POST keeps the one-tap toggle. A GET of a
+    flagged token shows the same confirm page and changes nothing. Two clears racing on one
+    flag: the loser finds nothing left to clear and answers `cleared` from the state; it never
+    falls through to reserve the token, so it cannot flag again or run the handler (a test
+    holds both clears at a barrier and asserts the handler ran 0 times more). A page built after a flag shows the flagged button as a form (a
     toggle), or without a form once its token has expired.
   - **Handler call, unchanged when marked.** `<handler> edition:_end <channel id> not-worth-it`:
     the answer id is still the second argument, and for `_end` the third is the ask id up to
@@ -1909,6 +1938,10 @@ enhance them.
 **Revisit if:** a handler needs to be told about a clear (add an argv shape), the warning
 count should follow the measured 14, a browser blocks the meta policy (the page then simply
 works without the script), the layout estimate is wrong on the real device font (measure
-and tune `ROWS_MAX_LABEL` and the per-character widths), or the owner wants the page to
-re-render on answer.
+and tune `FIT_MARGIN` or the width table in `site.py`), or the owner wants the page to
+re-render on answer, or toggles need a rate limit.
+
+**Follow-ups (not built).** No rate limit on toggles: a token holder can flag and clear
+in a loop, each flag running the handler once (reviewer finding, accepted as it is: the
+service is on the private network behind the identity check, and the log is append-only).
 *2026-12-13*
