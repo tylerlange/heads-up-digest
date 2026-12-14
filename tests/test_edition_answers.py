@@ -999,32 +999,40 @@ class TestScriptInBrowser(AnswersCase):
         self.assertEqual(sorted(marked), ["C03", "C18", "C20"])
         self.assertEqual(dom.count('aria-pressed="false"'), 17)
 
-    def test_restore_marks_card_asks_past_the_sixteen_token_batch(self):
+    def test_restore_marks_card_asks_on_every_page_of_a_long_screen(self):
+        """D74: twenty asks no longer sit on one page (they do not fit one), so the
+        sixteen-token batch is exercised by the end page above; here each page the
+        screen is cut into restores the asks that are on it."""
         n = 20
         blocks = [ask(f"q{i:02d}", f"Question {i}?") for i in range(n)]
         self.edition(["a"], answers_url=BASE,
                      limits={"max_blocks_per_screen": 40, "max_chars_per_screen": 9000})
         self.file_channel("a", one(*blocks, cid="a"))
         self.assertEqual(self.build()[0], 0)
-        page = self.page()
-        acts = re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/no"', page)
+        names = sorted(p.name for p in (self.state / "edition/site").glob("a-*.html"))
+        self.assertGreater(len(names), 1)
+        acts = [a for name in names
+                for a in re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/no"', self.page(name))]
         self.assertEqual(len(acts), n)
         srv = self.serve(argv=None)
         cfg, _ = channels.load()
-        for i in (1, 17, 19):                              # the last two are past the 16th
+        for i in (1, 17, 19):                              # spread over the pages
             self.assertEqual(self.js_post(srv, self.url(acts[i], "no"))[0], 200)
         front = _front(cfg.root / "site", srv.server_address[1])
         self.addCleanup(lambda: (front.shutdown(), front.server_close()))
-        dom = subprocess.run(
-            [self.chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
-             "--window-size=600,900", "--virtual-time-budget=8000",
-             f"http://{LO}:{front.server_address[1]}/m/a-1.html"],
-            capture_output=True, text=True, timeout=90).stdout
-        dom = dom.replace("&nbsp;", "\u00a0")
-        self.assertEqual(dom.count("ask-answer-chosen"), 3)
-        self.assertEqual(dom.count("\u2713\u00a0No"), 3)
-        self.assertEqual(dom.count('class="ask-form"'), 2 * (n - 3))
-        self.assertEqual(dom.count('<b>Answered</b>'), 3)     # the slot of each answered ask
+        chosen = forms = answered = 0
+        for name in names:
+            dom = subprocess.run(
+                [self.chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+                 "--window-size=600,900", "--virtual-time-budget=8000",
+                 f"http://{LO}:{front.server_address[1]}/m/{name}"],
+                capture_output=True, text=True, timeout=90).stdout.replace("&nbsp;", "\u00a0")
+            chosen += dom.count("\u2713\u00a0No")
+            forms += dom.count('class="ask-form"')
+            answered += dom.count('<b>Answered</b>')
+        self.assertEqual(chosen, 3)
+        self.assertEqual(forms, 2 * (n - 3))
+        self.assertEqual(answered, 3)                         # the slot of each answered ask
 
 
 class TestOneTap(AnswersCase):

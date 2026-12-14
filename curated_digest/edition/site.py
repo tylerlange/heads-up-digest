@@ -44,6 +44,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from string import Template
+from typing import NamedTuple
 
 from . import answers as answersmod
 from . import card as cardmod
@@ -657,8 +658,10 @@ def _chip_label(text) -> str:
     return out if out.strip() else text
 
 
-def group_sources(blocks):
-    """D54: (kept blocks with their paragraph markers, source list).
+def group_sources(blocks, closing=True):
+    """D54: (kept blocks with their paragraph markers, source list). `closing` is
+    false for a page that is not the last of its screen (D74): none of its blocks is
+    the closing button.
 
     `kept` is a list of (index, marks) for non-source blocks; `sources` is a
     list of (link, number) in first-seen order, deduplicated by href. A source
@@ -667,7 +670,7 @@ def group_sources(blocks):
     sources, seen, attach, kept = [], {}, {}, []
     last_i = len(blocks) - 1
     for i, b in enumerate(blocks):
-        if not _is_source(b, i == last_i):
+        if not _is_source(b, closing and i == last_i):
             kept.append(i)
             continue
         key = b.url if _href(b.url) else None
@@ -1173,6 +1176,7 @@ COMPACT_INDEX_ABOVE = 8
 
 BRIEF_FILE = "brief.html"
 BRIEF_TITLE = "In brief"
+CONTINUED = "Continued"   # D74: under the title of a continuation page
 BRIEF_ACCENT = "grey"
 
 
@@ -1264,6 +1268,521 @@ def _screen_parts(channel_title, screen):
     return screen.title, blocks
 
 
+# D74: pages that fit. A card's screens are written against a character budget, which
+# knows nothing about height: a chart, a wrapped heading, a sources strip or a 360px
+# phone's narrower lines each change how tall a page is, so a 700 character screen
+# could scroll and a 1400 one could fit. The renderer therefore measures. It estimates
+# each block's height from the default theme's geometry at both phone sizes and moves
+# whatever does not fit onto a continuation page, so no page scrolls. Like the
+# row estimate (D66) it works from per-character advance widths of the widest common UI
+# font (Noto Sans) measured in headless Chrome, and errs high: a page may split a line
+# early, it must never overflow (tests.test_edition_fit pins both in Chrome).
+FIT_VIEWPORTS = ((412, 714), (360, 740))   # CSS px (width, height): the sizes the theme is built for
+FIT_SLACK_PX = 2             # kept clear below the estimate (fractional heights)
+FIT_WIDTH_MARGIN = 1.01      # summed advances run a little over shaped text (kerning), so this is already high
+NARROW_PX = 380              # the theme's narrow-phone rule: max-width 380px (D74)
+HEAD_PX = 36                 # --band-height
+H1_PAD_PX, H1_LINE_PX = 18, 28.75
+KICKER_PX = 23               # the "Continued" line under a continuation page's title: 4px above, 16px, 11px below, less the title's own 8px below
+NOTICE_PX = 52.8             # a stale channel's notice: 2px borders, 8px padding, one 16px line, 12px below
+NAV_BORDER_PX = 4 + 56       # 2px borders, --pager-height (D74: 56, the tap target)
+TIGHT_MAX_OVER_PX = 32       # a page this far over, or less, may take the tight tier (fit-tight)
+# D74: the tiers, in px: the gap under a block, the pager's margin, the clear space under
+# the pager. A chart is 150px (the plot's own default height) in both: it grows into spare
+# height, it is never capped.
+TIERS = {False: {"gap": 11, "nav": 10, "bottom": 24},
+         True: {"gap": 6, "nav": 4, "bottom": 16}}
+
+
+def _side(vw) -> int:
+    """--side: 22px, 18px on a narrow phone (D74)."""
+    return 18 if vw <= NARROW_PX else 22
+
+
+def _prose(vw) -> int:
+    """--size-prose: 18px, 17px on a narrow phone (D74)."""
+    return 17 if vw <= NARROW_PX else 18
+
+# Advance widths in 1/1000 em, ASCII 32 to 126, of Noto Sans regular and bold in
+# headless Chrome (what `system-ui` resolves to there; Roboto, the device's face, is no wider).
+_REG_WIDTHS = (
+    260, 269, 408, 646, 572, 831, 732, 225, 300, 300, 551, 572, 268, 322, 268, 372,
+    572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 268, 268, 572, 572, 572, 434,
+    899, 639, 650, 632, 730, 556, 519, 728, 741, 339, 273, 619, 524, 907, 760, 781,
+    605, 781, 622, 549, 556, 731, 600, 930, 586, 566, 572, 329, 372, 329, 572, 444,
+    281, 561, 615, 480, 615, 564, 344, 615, 618, 258, 258, 534, 258, 935, 618, 605,
+    615, 615, 413, 479, 361, 618, 508, 786, 529, 510, 470, 380, 551, 380, 572,
+)
+_BOLD_TEXT_WIDTHS = (
+    260, 286, 472, 646, 572, 901, 750, 266, 339, 339, 545, 572, 285, 322, 285, 413,
+    572, 572, 572, 572, 572, 572, 572, 572, 572, 572, 285, 285, 572, 572, 572, 477,
+    897, 690, 672, 637, 740, 560, 549, 724, 765, 389, 331, 664, 565, 943, 813, 796,
+    628, 796, 660, 551, 579, 756, 650, 967, 667, 624, 579, 331, 413, 331, 572, 411,
+    362, 604, 633, 514, 633, 591, 387, 633, 657, 305, 305, 620, 305, 982, 657, 619,
+    633, 633, 454, 497, 434, 657, 569, 856, 578, 569, 488, 394, 551, 394, 572,
+)
+# Common non-ASCII characters (regular, bold); any other below U+0250 is a letter
+# about as wide as "o", anything else (CJK, emoji) is taken as a full em and a bit.
+_OTHER_WIDTHS = {
+    "\N{RIGHT SINGLE QUOTATION MARK}": (175, 217), "\N{LEFT SINGLE QUOTATION MARK}": (175, 217),
+    "\N{LEFT DOUBLE QUOTATION MARK}": (359, 445), "\N{RIGHT DOUBLE QUOTATION MARK}": (359, 445),
+    "\N{HORIZONTAL ELLIPSIS}": (791, 855), "\N{EN DASH}": (500, 500),
+    "\N{EM DASH}": (1000, 1000), "\N{MIDDLE DOT}": (268, 285), "\N{BULLET}": (376, 376),
+    "\N{DEGREE SIGN}": (428, 428), "\N{MULTIPLICATION SIGN}": (572, 572),
+    "\N{CHECK MARK}": (838, 838), "\N{BALLOT X}": (838, 838),
+    "\N{RIGHTWARDS ARROW}": (1000, 1000), "\N{UPWARDS ARROW}": (500, 500),
+    "\N{DOWNWARDS ARROW}": (500, 500), "\N{PLUS-MINUS SIGN}": (572, 572),
+    "\N{NO-BREAK SPACE}": (260, 260), "\N{POUND SIGN}": (572, 572), "\N{EURO SIGN}": (572, 572),
+    "\N{VULGAR FRACTION ONE HALF}": (771, 874), "\N{MINUS SIGN}": (584, 584),
+    "\N{ALMOST EQUAL TO}": (549, 549),
+}
+
+
+def _em(ch, bold) -> float:
+    o = ord(ch)
+    if 32 <= o < 127:
+        return (_BOLD_TEXT_WIDTHS if bold else _REG_WIDTHS)[o - 32] / 1000
+    if ch in _OTHER_WIDTHS:
+        return _OTHER_WIDTHS[ch][bold] / 1000
+    return (0.7 if bold else 0.65) if o < 0x250 else 1.1
+
+
+def _tw(text, size, bold=False) -> float:
+    return size * FIT_WIDTH_MARGIN * sum(_em(c, bold) for c in text)
+
+
+def _break(word, width, size, bold):
+    """(extra lines, width left on the last one) of a word wider than a line."""
+    lines, x = 0, 0.0
+    for ch in word:
+        cw = _tw(ch, size, bold)
+        if x and x + cw > width:
+            lines, x = lines + 1, 0.0
+        x += cw
+    return lines, x
+
+
+BREAK_AFTER_RE = re.compile(r".+?[-\u2013\u2014](?=\w)|.+")   # a line may also end after a dash
+
+
+def _wrap(text, width, size, bold=False) -> int:
+    """Lines `text` takes in `width`px: break at spaces and after a dash, a piece wider
+    than the line is broken anywhere (the theme sets overflow-wrap on every text
+    block); a newline is a break, an empty line still takes one."""
+    width = max(width, 1.0)
+    space = _tw(" ", size, bold)
+    total = 0
+    for para in str(text).split("\n"):
+        lines, x = 1, 0.0
+        for word in para.split():
+            for k, piece in enumerate(BREAK_AFTER_RE.findall(word)):
+                w = _tw(piece, size, bold)
+                if x and x + (space if k == 0 else 0) + w > width:
+                    lines, x = lines + 1, 0.0
+                elif x and k == 0:
+                    x += space
+                if w > width:     # broken between characters: a line holds whole ones
+                    more, w = _break(piece, width, size, bold)
+                    lines += more
+                x += w
+        total += lines
+    return total
+
+
+def _chip_px(c) -> float:
+    # the arrow is 0.85em and the label semi-bold: measured at 0.94 of all-bold, so 0.95
+    return 0.95 * _tw(f"{ARROWS.get(c.dir, '')} {c.text} {c.label}", 16, True)
+
+
+def _chip_lines(chips, width, gap) -> int:
+    lines, x = 1, 0.0
+    for c in chips:
+        w = _chip_px(c)
+        if x and x + gap + w > width:
+            lines, x = lines + 1, w
+        else:
+            x += (gap if x else 0) + w
+    return lines
+
+
+def _fig_px(f, width) -> float:
+    inner = width - 36   # 2px borders and 12px padding each side, less a toned row's wider bar
+    h = 6 + 18 + 20 * _wrap(f.label, inner, 16, True) + 37.4 * _wrap(f.value, inner, 34, True)
+    if f.delta:
+        h += 4 + 27
+    if f.context:
+        h += 20.8 * _wrap(f.context, inner, 16)
+    return h
+
+
+def _table_px(b, w) -> float:
+    cols = len(b.columns)
+    nat = [max(_tw(str(r[i]), 17) for r in (b.rows or ((),)) if i < len(r)) if b.rows else 0
+           for i in range(cols)]
+    nat = [max(n, _tw(str(b.columns[i]), 16, True), 1.0) for i, n in enumerate(nat)]
+    cell = lambda i: max(w * nat[i] / sum(nat) - 8, 20.0)
+    head = 18 + 20.8 * max(_wrap(c, cell(i), 16, True) for i, c in enumerate(b.columns))
+    return head + sum(17 + 22.1 * max(_wrap(c, cell(i), 17) for i, c in enumerate(r))
+                      for r in b.rows)
+
+
+def _quotes_px(b, vw, w) -> float:
+    compact, narrow = len(b.items) >= 4, vw <= 380
+    total = 4 + max(len(b.items) - 1, 0)   # the panel's borders and the rules between rows
+    for i in b.items:
+        pad = 9 if narrow else (7 if compact else 13)
+        if compact and not narrow:
+            head = 26.4          # name and value share a line
+        elif compact:
+            head = 20.4 + 25.2
+        else:
+            head = 19.2 + 30.8
+        gap = 12 if narrow and compact else 10 if compact else 14
+        room = w - 28 - (98 if compact and not narrow and i.spark else 0)   # the spark spans both rows
+        chg = ((0 if compact else 1) + 19.2 * _chip_lines(i.changes, room, gap)
+               if i.changes else 0)
+        total += pad + head + chg
+    return total
+
+
+def _sources_px(sources, w) -> float:
+    numbered = len(sources) > 1
+    x, row_h, total, rows = _tw("Sources", 16, True) + 8, 20.8, 0.0, 1
+    first = True
+    for n, s in enumerate(sources, 1):
+        text = _chip_label(s.text)
+        label = (f"{n} " if numbered else "") + text
+        cap = w - 84 if first else w
+        natural = _tw(label, 16, True) + 28
+        cw = min(natural, cap)
+        lines = _wrap(label, max(cw - 28, 1), 16, True)
+        ch = max(44.0, 14 + 19.2 * lines)
+        if x + cw > w and not first:
+            total, x, row_h, rows = total + row_h, 0.0, 0.0, rows + 1
+        first = False
+        x += cw + 8
+        row_h = max(row_h, ch)
+    return total + row_h + 8 * (rows - 1)
+
+
+def _geom(b, vw, *, answers, marks=0, tight=False):
+    """(margin above, height, margin below) of one block at a viewport `vw` wide."""
+    w = vw - 2 * _side(vw)
+    size, tier = _prose(vw), TIERS[tight]
+    gap, line = tier["gap"], _prose(vw) * 1.35
+    if isinstance(b, cardmod.Heading):
+        return 4, 22.8 * _wrap(b.text, w, 19, True), gap
+    if isinstance(b, cardmod.Text):
+        return 0, line * _wrap(b.text + "[1]" * marks, w, size), gap
+    if isinstance(b, cardmod.ListBlock):
+        rows = sum(max(56.0, 24 + 23.4 * _wrap(("! " if i.tone in ("warn", "bad") else "") + i.text,
+                                              w, 18)) + 1 for i in b.items)
+        return 0, 1 + rows, gap
+    if isinstance(b, cardmod.Figures):
+        cols = [_fig_px(f, (w - 10) / 2 if len(b.items) > 1 else w) for f in b.items]
+        rows = [max(cols[k:k + 2]) for k in range(0, len(cols), 2)]
+        if len(cols) % 2:
+            rows[-1] = _fig_px(b.items[-1], w)
+        return 0, sum(rows) + 10 * (len(rows) - 1), gap
+    if isinstance(b, cardmod.Table):
+        return 0, _table_px(b, w), gap
+    if isinstance(b, cardmod.Quote):
+        h = line * _wrap(b.text, w - 20, size)
+        if b.source:
+            h += 4 + 21.6 * _wrap(b.source, w - 20, 16)
+        return 0, h, gap
+    if isinstance(b, cardmod.Link):
+        return 0, max(56.0, 34 + 23.4 * _wrap(b.text, w - 32, 18, True)), gap
+    if isinstance(b, cardmod.Ask):
+        n = len(b.answers)
+        layout = _ask_layout([a.label for a in b.answers])
+        rows = 1 if not layout else (-(-n // 2) if layout == " ask-rows" else n)
+        return 0, (27.5 * _wrap(b.text, w, 22) + 10 + (16 if answers else 0)
+                   + 56 * rows + 6 * (rows - 1) + 12), gap
+    if isinstance(b, cardmod.Quotes):
+        return 0, _quotes_px(b, vw, w), gap
+    if isinstance(b, cardmod.Bars):
+        head = 0.0
+        if b.title or b.unit:
+            head = 4 + 20.8 * _wrap(f"{b.title or 'In'} ({b.unit or ''})", w, 16, True)
+        return 0, head + 30 * len(b.items) + 22, gap
+    if isinstance(b, cardmod.Spark):
+        chip = _tw(f"{ARROWS.get(b.dir, '')} {b.text}", 16, True) + 10 if b.text else 0
+        x_row = 22 if (b.x_start or b.x_end or b.x_ticks) else 0
+        return 0, 26 * _wrap(b.label, w - chip, 20, True) + 4 + 150 + x_row, gap
+    raise TypeError(f"unknown block {type(b).__name__}")
+
+
+def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False) -> float:
+    """The height of a page (title `h1`, `blocks`) at a phone `vw` px wide, without the
+    stretch that fills a short page to the screen."""
+    w = vw - 2 * _side(vw)
+    kept, sources, attach = group_sources(blocks, closing)
+    multi = len(sources) > 1
+    strip = (2, _sources_px(sources, w), TIERS[tight]["gap"]) if sources else None
+    items = []
+    for i in kept:
+        b = blocks[i]
+        if strip and isinstance(b, cardmod.Link):
+            items.append(strip)
+            strip = None
+        items.append(_geom(b, vw, answers=answers, tight=tight,
+                           marks=len(attach.get(i, ())) if multi else 0))
+    if strip:
+        items.append(strip)
+    flex = any(isinstance(blocks[i], cardmod.Spark) for i in kept)   # a flex column: margins add
+    main, prev = 0.0, None
+    for mt, h, mb in items:
+        main += (mt if prev is None else mt + prev if flex else max(mt, prev)) + h
+        prev = mb
+    main += prev or 0
+    head = H1_PAD_PX + H1_LINE_PX * _wrap(h1, w, 25, True) if h1 else 4
+    tier = TIERS[tight]
+    return (HEAD_PX + (NOTICE_PX if stale else 0) + head + (KICKER_PX if cont else 0) + main
+            + tier["nav"] + NAV_BORDER_PX + tier["bottom"])
+
+
+def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
+    """How a page fits both phone sizes: False (as it is), True (needs the tight tier,
+    fit-tight: less space between blocks, under the pager and in a chart) or None
+    (does not fit). The tight tier is for a page that is a little over, not a mash."""
+    def over(tight):
+        return max(_page_px(h1, blocks, closing, vw, answers=answers, stale=stale,
+                            tight=tight, cont=cont) - (vh - FIT_SLACK_PX)
+                   for vw, vh in FIT_VIEWPORTS)
+    normal = over(False)
+    if normal <= 0:
+        return False
+    if normal <= TIGHT_MAX_OVER_PX and over(True) <= 0:
+        return True
+    return None
+
+
+def page_fits(channel_title, screen, closing=True, *, answers=False, stale=False) -> bool:
+    """Whether `screen`, whole, is one page that fits (either tier)."""
+    h1, blocks = _screen_parts(channel_title, screen)
+    return _fit_tier(h1, blocks, closing, answers=answers, stale=stale) is not None
+
+
+SENTENCE_RE = re.compile(r"(?<=[.!?])(\s+)")
+MAX_PAGES = 99    # per screen and per card: the page file name takes two digits (serve.SLUG_PATTERN)
+CHARTS = (cardmod.Spark, cardmod.Bars, cardmod.Quotes, cardmod.Figures)
+CAPTION_LINES = 3   # a paragraph this short under a chart stays with it
+
+
+class Page(NamedTuple):
+    """One page of a card screen (D74). `h1` is the screen's own title, the same on
+    every page of it; `cont` marks a continuation (a "Continued" line under the
+    title); `tight` asks for the fit-tight tier; `closing` is true on the last page
+    only (it alone may end in the closing button)."""
+    title: str
+    h1: str
+    blocks: tuple
+    closing: bool = True
+    tight: bool = False
+    cont: bool = False
+
+
+def cap_pages(pages):
+    """A card's pages (all its screens) as at most MAX_PAGES: what is past the last
+    allowed page is merged into it (a runaway card overflows one page, it never loses text)."""
+    if len(pages) <= MAX_PAGES:
+        return pages
+    tail = pages[MAX_PAGES - 1:]
+    merged = tail[0]._replace(blocks=tuple(b for p in tail for b in p.blocks),
+                              closing=tail[-1].closing, tight=False)
+    return pages[:MAX_PAGES - 1] + [merged]
+
+
+def _units(blocks, closing):
+    """Blocks that must share a page: a source link stays with the paragraph it
+    supports (a leading one with the block after it), a heading with what follows it,
+    the closing button with the block before it, a chart with a short paragraph under it."""
+    out = []
+    last = len(blocks) - 1
+    for i, b in enumerate(blocks):
+        source = _is_source(b, closing and i == last)
+        if out and (source or (closing and i == last and isinstance(b, cardmod.Link))
+                    or all(isinstance(x, cardmod.Link) for x in out[-1])):
+            out[-1].append(b)        # the last case: a source with nothing before it
+        else:
+            out.append([b])
+    joined = []
+    for u in out:
+        prev = joined[-1] if joined else None
+        short = (isinstance(u[0], cardmod.Text)
+                 and _wrap(u[0].text, 360 - 2 * _side(360), 17) <= CAPTION_LINES)
+        if (prev and isinstance(prev[0], CHARTS) and short
+                and not any(isinstance(x, cardmod.Text) for x in prev)):
+            prev += u
+        else:
+            joined.append(u)
+    merged, held = [], []
+    for u in joined:
+        if all(isinstance(b, cardmod.Heading) for b in u) and u is not joined[-1]:
+            held += u              # a heading is never the last thing on a page
+            continue
+        merged.append(held + u)
+        held = []
+    if held:
+        merged.append(held)
+    return merged
+
+
+def _cut_text(text, fits):
+    """`text` as pieces that each pass `fits(piece, first)` (`first`: no piece
+    before it): at sentence ends, and at a space when one sentence alone is too long.
+    A piece that cannot fit is kept whole."""
+    parts = SENTENCE_RE.split(text)
+    sentences = ["".join(parts[i:i + 2]) for i in range(0, len(parts), 2)]
+    pieces, cur = [], ""
+    for sent in sentences:
+        if cur and not fits((cur + sent).strip(), not pieces):
+            pieces.append(cur.strip())
+            cur = ""
+        if not cur and not fits(sent.strip(), not pieces):          # one sentence too long: by words
+            words = re.split(r"(\s+)", sent)
+            for k in range(0, len(words), 2):
+                w = "".join(words[k:k + 2])
+                if cur and not fits((cur + w).strip(), not pieces):
+                    pieces.append(cur.strip())
+                    cur = ""
+                cur += w
+            continue
+        cur += sent
+    if cur.strip():
+        pieces.append(cur.strip())
+    return pieces or [text]
+
+
+def _cut_rows(rows, fits):
+    pieces, cur = [], []
+    for r in rows:
+        if cur and not fits(cur + [r], not pieces):
+            pieces.append(cur)
+            cur = []
+        cur.append(r)
+    return pieces + [cur] if cur else pieces
+
+
+def _split_unit(unit, fits):
+    """A unit that does not fit a page on its own, as smaller units: a text block at
+    sentences, a list or table by rows (a table keeps its columns), a chart apart from
+    the paragraph under it. Anything else (a chart, a figure grid, an ask) is one piece
+    and may overflow. Every piece is sized with what must travel with it: the leading
+    headings and sources on the first, the sources and the closing button on the last (`fits` takes
+    a list of blocks)."""
+    unit = list(unit)
+    lead = []
+    while (len(unit) > 1 and isinstance(unit[0], (cardmod.Heading, cardmod.Link))
+           and not all(isinstance(b, (cardmod.Heading, cardmod.Link)) for b in unit)):
+        lead.append(unit.pop(0))      # leading headings and sources go with the first piece
+    head, tail = unit[0], unit[1:]
+    if isinstance(head, CHARTS):
+        if tail and isinstance(tail[0], cardmod.Text):
+            return [lead + [head]] + ([tail] if fits(tail) else _split_unit(tail, fits))
+        return [lead + unit]
+    if isinstance(head, cardmod.Text):
+        mk, cut, probe = cardmod.Text, _cut_text, lambda t: t.split()[0]
+        src = head.text
+    elif isinstance(head, cardmod.ListBlock):
+        mk, cut, probe = (lambda r: cardmod.ListBlock(tuple(r))), _cut_rows, lambda r: r[:1]
+        src = list(head.items)
+    elif isinstance(head, cardmod.Table):
+        mk, cut, probe = (lambda r: cardmod.Table(head.columns, tuple(r))), _cut_rows, lambda r: r[:1]
+        src = list(head.rows)
+    else:
+        return [lead + unit]
+    pieces = cut(src, lambda p, first: fits((lead if first else []) + [mk(p)]))
+    if tail and not fits((lead if len(pieces) == 1 else []) + [mk(pieces[-1])] + tail) \
+            and fits([mk(probe(pieces[-1]))] + tail):
+        before = len(pieces) - 1       # the last piece is re-cut with the tail it carries
+        pieces[-1:] = cut(pieces[-1], lambda p, first: fits(
+            (lead if first and not before else []) + [mk(p)] + tail))
+    subs = [[mk(p)] for p in pieces]
+    subs[0] = lead + subs[0]
+    subs[-1] = subs[-1] + tail                       # sources and the closing button go last
+    return subs
+
+
+def paginate(channel_title, screen, *, answers=False, stale=False):
+    """D74: one card screen as [Page], the pages that each fit both phone sizes. A
+    screen that fits is one page, as it is; a longer one is cut at paragraphs,
+    sentences and rows, and every page keeps the screen's title."""
+    h1, blocks = _screen_parts(channel_title, screen)
+    kw = dict(answers=answers, stale=stale)
+    page = lambda bl, closing=True, cont=False: Page(
+        screen.title, h1, tuple(bl), closing,
+        _fit_tier(h1, bl, closing, cont=cont, **kw) is True, cont)
+    if _fit_tier(h1, blocks, True, **kw) is not None:
+        return [page(blocks)]
+    final = blocks[-1] if blocks else None
+
+    def fits(bl, cont):
+        return _fit_tier(h1, bl, bool(bl) and bl[-1] is final, cont=cont, **kw) is not None
+
+    pages, cur = [], []
+
+    def place(sub):
+        nonlocal cur
+        if cur and fits(cur + list(sub), bool(pages)):
+            cur = cur + list(sub)
+        else:
+            if cur:
+                pages.append(cur)
+            cur = list(sub)
+
+    for unit in _units(list(blocks), True):
+        if cur and fits(cur + unit, bool(pages)):
+            cur = cur + unit
+        elif fits(unit, bool(pages) or bool(cur)):
+            place(unit)
+        else:
+            for sub in _split_unit(unit, lambda bl: fits(bl, True)):
+                place(sub)
+    if cur:
+        pages.append(cur)
+    if len(pages) > MAX_PAGES:
+        pages[MAX_PAGES - 1:] = [sum(pages[MAX_PAGES - 1:], [])]
+    return [page(p, k == len(pages) - 1, k > 0) for k, p in enumerate(pages)]
+
+
+def _brief_file(n) -> str:
+    """D74: the In brief page, `brief.html`, and `brief-2.html` and on when its items
+    do not fit one page."""
+    return BRIEF_FILE if n == 1 else f"brief-{n}.html"
+
+
+BRIEF_CHROME_PX = HEAD_PX + 2 + 10 + NAV_BORDER_PX + 24   # band, padding, pager margin, pager, foot
+BRIEF_SLACK_PX = 1    # the rows are exact to 0.2px
+
+
+def _brief_item_px(detail, vw, first) -> float:
+    """One In brief item: the name and the fact are one line each, the detail at most two
+    (one on a narrow phone, so a row is as tall at 360 as at 412)."""
+    h = 9 + 17.6 + 19.55
+    detail = (detail or "").strip()
+    if detail:
+        h += 18.4 * (1 if vw <= NARROW_PX else min(2, _wrap(detail, vw - 2 * _side(vw) - 18, 16)))
+    return max(48.0, h + (0 if first else 1))
+
+
+def _brief_pages(briefed, cards):
+    """D74: the fyi channels as lists, one per In brief page, each of which fits both
+    phone sizes."""
+    def fits(items):
+        return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile.detail, vw, k == 0)
+                                         for k, e in enumerate(items)) <= vh - BRIEF_SLACK_PX
+                   for vw, vh in FIT_VIEWPORTS)
+    pages, cur = [], []
+    for e in briefed:
+        if cur and not fits(cur + [e]):
+            pages.append(cur)
+            cur = []
+        cur.append(e)
+    return pages + [cur] if cur else pages
+
+
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
            token_for=None, end_feedback=False, views=False) -> dict:
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
@@ -1315,11 +1834,18 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     # D67: the page chain is the listed channels, then the In brief page (when any
     # channel is fyi), then the end. A fyi channel's screens hang off the In brief page.
     live = [e for e in chans if e["id"] in cards]
+    # D74: each card screen becomes one or more pages that fit; counts and links follow.
+    paged = {e["id"]: cap_pages([pg for s in cards[e["id"]].screens
+                                 for pg in paginate(e["title"], s, answers=bool(answers_base),
+                                                    stale=e["status"] == "stale")])
+             for e in live}
     briefed = [e for e in live if _fyi(e, cards)]
     listed = [e for e in live if not _fyi(e, cards)]
+    brief_pages = _brief_pages(briefed, cards)      # D74: In brief is paged like a card
+    brief_of = {e["id"]: _brief_file(k) for k, pg in enumerate(brief_pages, 1) for e in pg}
     for e in live:
         card = cards[e["id"]]
-        total = len(card.screens)
+        total = len(paged[e["id"]])
         is_fyi = _fyi(e, cards)
         nxt_chan = None
         if not is_fyi:
@@ -1337,8 +1863,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             return render_block(b, answers_base=answers_base, state=st,
                                 neutral=neutral, last=last, marks=marks)
 
-        def body(blocks, block=block):
-            kept, sources, attach = group_sources(blocks)
+        def body(blocks, closing, block=block):
+            kept, sources, attach = group_sources(blocks, closing)
             multi = len(sources) > 1
             out, strip = [], render_sources(sources) if sources else ""
             for i in kept:
@@ -1350,42 +1876,54 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                     strip = ""
                 out.append(block(b, neutral=any(isinstance(x, cardmod.Ask)
                                                 for x in near),
-                                 last=i == len(blocks) - 1,
+                                 last=closing and i == len(blocks) - 1,
                                  marks=attach.get(i, ()) if multi else ()))
             return "".join(out) + strip
 
-        for n, screen in enumerate(card.screens, 1):
-            back = _screen_file(e["id"], n - 1) if n > 1 else (BRIEF_FILE if is_fyi else None)
+        for n, page in enumerate(paged[e["id"]], 1):
+            closing = page.closing
+            back = _screen_file(e["id"], n - 1) if n > 1 else (brief_of[e["id"]] if is_fyi else None)
             if n < total:
                 nxt, label = _screen_file(e["id"], n + 1), "Next"
             elif nxt_chan:
                 nxt = _screen_file(nxt_chan["id"], 1)
                 label = f'{nxt_chan["title"]} \u203a'
             elif is_fyi or briefed:
-                nxt, label = BRIEF_FILE, BRIEF_TITLE
+                nxt, label = brief_of[e["id"]] if is_fyi else BRIEF_FILE, BRIEF_TITLE
             else:
                 nxt, label = "end.html", "End"
-            h1, blocks = _screen_parts(e["title"], screen)
-            heading = f'<h1 class="screen-title">{_e(h1)}</h1>' if h1 else ""
+            heading = f'<h1 class="screen-title">{_e(page.h1)}</h1>' if page.h1 else ""
+            if page.cont:    # D74: a continuation says so, under the title it shares
+                heading += f'<p class="screen-cont">{CONTINUED}</p>'
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
-                channel=_e(e["title"]), screen=_e(screen.title), heading=heading,
-                doc_title=_e(_doc_title(screen.title, e["title"], manifest["title"])),
-                accent=_e("accent-" + _accent(e)), notice=notice,
-                blocks=body(blocks),
+                channel=_e(e["title"]), screen=_e(page.title), heading=heading,
+                doc_title=_e(_doc_title(page.title, e["title"], manifest["title"])),
+                accent=_e("accent-" + _accent(e) + (" fit-tight" if page.tight else "")),
+                notice=notice,
+                blocks=body(list(page.blocks), closing),
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css=css_href)
 
     if briefed:   # D67: after the last listed channel, before the end
-        back = _screen_file(listed[-1]["id"], len(cards[listed[-1]["id"]].screens)) if listed else "index.html"
-        count = f"{len(briefed)} item" + ("" if len(briefed) == 1 else "s")
-        files[BRIEF_FILE] = _fill(
-            skel["screen.html"], "screen.html", title=title, date=day, head=head,
-            channel=_e(BRIEF_TITLE), screen=_e(BRIEF_TITLE),
-            heading=f'<h1 class="screen-title brief-title">{_e(BRIEF_TITLE)}</h1>',
-            doc_title=_e(_doc_title(BRIEF_TITLE, manifest["title"])),
-            accent=_e("accent-" + BRIEF_ACCENT), notice="", blocks=_brief(briefed, cards),
-            nav=_nav(back, count, "end.html", "End"), position=count, css=css_href)
+        for k, pg in enumerate(brief_pages, 1):
+            back = (_screen_file(listed[-1]["id"], len(paged[listed[-1]["id"]])) if listed
+                    else "index.html") if k == 1 else _brief_file(k - 1)
+            nxt, label = ((_brief_file(k + 1), "Next") if k < len(brief_pages)
+                          else ("end.html", "End"))
+            count = f"{len(briefed)} item" + ("" if len(briefed) == 1 else "s")
+            if len(brief_pages) > 1:
+                count += f" \N{MIDDLE DOT} {k} / {len(brief_pages)}"
+            name = _brief_file(k)
+            if name in files:
+                raise ThemeError(f"a channel's page file {name} is the In brief page's name")
+            files[name] = _fill(
+                skel["screen.html"], "screen.html", title=title, date=day, head=head,
+                channel=_e(BRIEF_TITLE), screen=_e(BRIEF_TITLE),
+                heading=f'<h1 class="screen-title brief-title">{_e(BRIEF_TITLE)}</h1>',
+                doc_title=_e(_doc_title(BRIEF_TITLE, manifest["title"])),
+                accent=_e("accent-" + BRIEF_ACCENT), notice="", blocks=_brief(pg, cards),
+                nav=_nav(back, count, nxt, label), position=count, css=css_href)
 
     feedback = ""
     if end_feedback and answers_base:

@@ -235,7 +235,7 @@ class TestDwellRoute(DwellCase):
                f"{DWELL}/a-1/00", f"{DWELL}/a-1/1.5", f"{DWELL}/a-1/1e2", f"{DWELL}/a-1/abc",
                f"{DWELL}/a-1/", f"{DWELL}/a-1", f"{DWELL}/a-1/5/", f"{DWELL}/a-1/5?x=1",
                f"{DWELL}/a-1/%35", f"{DWELL}/a-1/9999999999999999999999",
-               f"{DWELL}/index.html/5", f"{DWELL}/a-0/5", f"{DWELL}/a-7/5", f"{DWELL}/A-1/5",
+               f"{DWELL}/index.html/5", f"{DWELL}/a-0/5", f"{DWELL}/a-100/5", f"{DWELL}/A-1/5",
                f"{DWELL}/x/5", f"{DWELL}/..%2fa-1/5", f"{DWELL}/a-1%0a/5",
                f"{BASE}/d/2026-02-31/index/5", f"{BASE}/d/2026-1-5/index/5",
                f"{BASE}/d//index/5", f"{BASE}/e/{DAY}/index/5", f"/d/{DAY}/index/5",
@@ -506,15 +506,16 @@ class TestTurning(BrowserCase):
 
     def test_a_host_without_a_freshness_header_costs_one_revalidation(self):
         """The limit of prefetch, pinned: with no Cache-Control and no Expires the
-        browser may not reuse a page without asking, so the turn is one conditional
-        request answered 304 with no body, not zero requests."""
+        turn costs at most one conditional request answered 304 with no body, never a
+        second full download. (Some Chrome builds reuse a fresh prefetch for a few
+        minutes without asking, so zero requests is allowed too.)"""
         bare = browser.SiteServer(self.site_dir(), self.svc.server_address[1])
         self.addCleanup(bare.close)
         c = self.chrome
         c.goto(bare.url("a-1.html"))
         self.assertTrue(c.wait_for(lambda: bare.count("a-2.html") >= 1))
         c.loaded_after(lambda: c.eval("document.querySelector('.nav-next').click()"))
-        self.assertEqual([s for m, p, s in bare.log if p == "/m/a-2.html"], [200, 304])
+        self.assertIn([s for m, p, s in bare.log if p == "/m/a-2.html"], ([200], [200, 304]))
 
     def swipes_that_stay(self, start):
         c = self.chrome
@@ -851,8 +852,8 @@ class TestLineFit(BrowserCase):
                 plain = self.sweep(names)
                 self.assertFalse([n for n, m in plain.items() if m["line"]])
                 fitting = {n for n, m in plain.items() if m["fits"]}
-                self.assertGreater(len(fitting), 25)                 # the sweep straddles the limit
-                self.assertLess(len(fitting), len(names))
+                self.assertGreater(len(fitting), 25)                 # pages up to the limit, which D74 now enforces
+                self.assertEqual(len(fitting), len(names))           # D74: what would not fit is split
                 tight = [m["slack"] for n, m in plain.items()
                          if n in fitting and m["slack"] is not None]
                 self.assertLessEqual(min(tight), 14)                 # some page is within a line of it

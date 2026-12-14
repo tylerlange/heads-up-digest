@@ -96,8 +96,8 @@ CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # The answer id grammar is D43's; strip its anchors so fullmatch does the work.
 ANSWER_PATTERN = actions.ACTION_ID_RE.pattern.strip("^$")
 # D69: the site's own page names: index, brief, end, or <channel id>-<screen>
-# (channel ids are task.ID_RE, a channel has at most MAX_SCREENS_CEILING screens).
-SLUG_PATTERN = r"index|brief|end|[a-z0-9][a-z0-9._-]{0,62}-[1-6]"
+# (channel ids are task.ID_RE; D74: a screen may run to several pages, at most 99 a channel).
+SLUG_PATTERN = r"index|brief|end|[a-z0-9][a-z0-9._-]{0,62}-[1-9][0-9]?"
 # D73: whole seconds 0 to 600, no leading zeros; the range is checked after the match.
 SECONDS_PATTERN = r"0|[1-9][0-9]{0,2}"
 
