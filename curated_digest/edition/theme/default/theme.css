@@ -388,7 +388,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
    ends), a baseline, the last point labelled, an optional dashed "usual"
    reference line labelled at its right end, and optional start and end labels.
    Its height is the screen's, not the width's: at least 96px, growing to fill
-   spare height on a screen that has some (at most 240px). A left strip and a right
+   spare height on a screen that has some (at most 300px, twice the 150px the
+   paginator budgets). A left strip and a right
    strip hold the text, the plot between them stretches both ways, and every stroke
    is non-scaling so it stays 2px or more. A white halo keeps the overlay labels
    readable over the line. Nothing is a hairline and nothing is grey. */
@@ -396,7 +397,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .b-spark { flex: 1 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
 .spark-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .spark-label { font-size: var(--size-base); font-weight: 800; }
-.spark-big { flex: 1 1 auto; min-height: 96px; max-height: 240px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(96px, 1fr) auto; margin-top: 4px; }
+.spark-big { flex: 1 1 auto; min-height: 96px; max-height: 300px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(96px, 1fr) auto; margin-top: 4px; }
 .spark-big > svg { display: block; overflow: visible; }
 .spark-big > .spark-strip, .spark-big > .spark-hatch, .spark-big > .spark-plot, .spark-big > .spark-over { grid-row: 1; height: 100%; min-height: 0; }
 .spark-big > .spark-left { grid-column: 1; }

@@ -267,6 +267,8 @@ def _bars(b) -> str:
 # spare screen height and the labels stay on their marks.
 SPARK_VW, SPARK_VH = 300, 100   # the plot's own units; stretched to the grid cell
 SPARK_TOP, SPARK_BOTTOM = 8, 92
+SPARK_PX = 150                  # the chart's budgeted height (see _geom); the theme lets it grow to twice this
+SPARK_MAX_PX = 2 * SPARK_PX     # theme.css .spark-big max-height
 SPARK_XROW = 22                 # px, the row of start and end labels when given
 
 
@@ -390,6 +392,30 @@ def _spark_usual_gutter(uy, ly):
     return max(opts, key=gap)
 
 
+def _nice_step(span) -> float:
+    """The smallest 1, 2, 2.5, 5 or 10 times a power of ten that is at least a
+    quarter of `span`: the tick step of an axis that carries about four intervals."""
+    want = span / 4
+    exp = math.floor(math.log10(want))
+    for m in (1, 2, 2.5, 5, 10):
+        step = m * 10 ** exp
+        if step >= want * (1 - 1e-9):
+            return step
+    return 10 ** (exp + 1)
+
+
+def _nice_range(lo, hi):
+    """`lo` and `hi` widened to whole multiples of a nice step, so the axis labels
+    read as round numbers (536.8 reads 540). A flat series is returned as it is."""
+    if hi <= lo:
+        return lo, hi
+    step = _nice_step(hi - lo)
+    places = max(0, 1 - math.floor(math.log10(step)))
+    nlo = round(math.floor(lo / step + 1e-9) * step, places)
+    nhi = round(math.ceil(hi / step - 1e-9) * step, places)
+    return min(nlo, lo), max(nhi, hi)       # the snap tolerance never leaves a point off the scale
+
+
 def _spark_mid(lo, hi):
     """The scale's midpoint, rounded to the precision of the end labels (a
     17.5 between 14 and 21 reads 18, a 17.05 between 14 and 20.1 reads 17.1, half
@@ -414,7 +440,7 @@ def _spark_chart(b) -> str:
     sits in the stretched plot."""
     vals = list(b.values)
     scale = vals + ([b.usual] if b.usual is not None else [])
-    lo, hi = min(scale), max(scale)
+    lo, hi = _nice_range(min(scale), max(scale))
     span = (hi - lo) or 1.0
     top, bottom = SPARK_TOP, SPARK_BOTTOM
     lo_t, hi_t, last_t = _label_num(lo), _label_num(hi), _label_num(vals[-1])
@@ -1665,7 +1691,7 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
     if isinstance(b, cardmod.Spark):
         chip = _tw(f"{ARROWS.get(b.dir, '')} {b.text}", 16, True) + 10 if b.text else 0
         x_row = 22 if (b.x_start or b.x_end or b.x_ticks) else 0
-        return 0, 26 * _wrap(b.label, w - chip, 20, True) + 4 + 150 + x_row, gap
+        return 0, 26 * _wrap(b.label, w - chip, 20, True) + 4 + SPARK_PX + x_row, gap
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -1949,7 +1975,15 @@ def _brief_pages(briefed, cards):
             pages.append(cur)
             cur = []
         cur.append(e)
-    return pages + [cur] if cur else pages
+    pages = pages + [cur] if cur else pages
+    if len(pages) > 1:   # same page count, rows spread evenly rather than a lone row last
+        q, r = divmod(len(briefed), len(pages))   # ceil(n / pages) rows first, then one fewer
+        sizes = [q + (k < r) for k in range(len(pages))]
+        at = [sum(sizes[:k]) for k in range(len(pages) + 1)]
+        even = [briefed[at[k]:at[k + 1]] for k in range(len(pages))]
+        if all(fits(pg) for pg in even):
+            return even
+    return pages
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,

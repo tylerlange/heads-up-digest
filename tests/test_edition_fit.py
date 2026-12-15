@@ -17,6 +17,7 @@ import json
 import re
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -522,6 +523,36 @@ class TestPaginate(unittest.TestCase):
             self.assertNotRegex(slug, f"^(?:{serve.SLUG_PATTERN})$")
 
 
+class TestBriefBalance(unittest.TestCase):
+    """The In brief rows are spread over the pages greedy filling needs, not stacked on
+    the first with a lone row on the last."""
+
+    @staticmethod
+    def pages(n, detail=None):
+        tile = types.SimpleNamespace(detail=detail)
+        briefed = [{"id": f"f{i}"} for i in range(n)]
+        cards = {e["id"]: types.SimpleNamespace(tile=tile) for e in briefed}
+        return [len(pg) for pg in site._brief_pages(briefed, cards)]
+
+    def test_rows_are_balanced_with_the_same_page_count(self):
+        per_page = max(n for n in range(1, 30) if len(self.pages(n)) == 1)
+        for extra in (1, 2, per_page - 1):
+            n = per_page + extra
+            sizes = self.pages(n)
+            with self.subTest(n=n):
+                self.assertEqual(len(sizes), 2)
+                self.assertEqual(sum(sizes), n)
+                self.assertEqual(sizes, [-(-n // 2), n // 2])
+        n = 2 * per_page + 1
+        sizes = self.pages(n)
+        self.assertEqual(len(sizes), 3)
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_a_full_page_is_unchanged(self):
+        per_page = max(n for n in range(1, 30) if len(self.pages(n)) == 1)
+        self.assertEqual(self.pages(per_page), [per_page])
+
+
 class TestTargets(unittest.TestCase):
     def test_pager_is_the_tap_target_height_and_text_wraps_anywhere(self):
         css = (Path(channels.DEFAULT_THEME) / "theme.css").read_text()
@@ -578,6 +609,32 @@ READ_JS = """JSON.stringify((() => {
   const d = document.documentElement;
   return {h: d.scrollHeight, w: d.scrollWidth, ih: innerHeight, iw: innerWidth, small};
 })())"""
+
+
+@unittest.skipUnless(_chrome(), "no Chrome to render with")
+class TestSparkUsesSpareHeight(unittest.TestCase):
+    """A spark alone on a screen grows past its 150px default into the spare height,
+    to at most twice the default, and the page still does not scroll."""
+
+    def test_spark_grows_within_its_cap(self):
+        entries = [("sp", "ok", card("sp", ("Trend", [
+            spark("Average queue time", usual=7, x_start="12 wk ago", x_end="this wk"),
+            text(60)])))]
+        with tempfile.TemporaryDirectory() as t:
+            out, _ = render(entries, t)
+            srv = browser.SiteServer(out)
+            self.addCleanup(srv.close)
+            page = next(n for n in sorted(p.name for p in out.glob("sp-*.html")))
+            for size in SIZES:
+                c = browser.Chrome(_chrome(), size)
+                self.addCleanup(c.close)
+                c.goto(srv.url(page))
+                h = float(c.eval("document.querySelector('.spark-big').getBoundingClientRect().height"))
+                r = json.loads(c.eval(READ_JS))
+                with self.subTest(size=size):
+                    self.assertGreater(h, 240, "chart did not use the spare height")
+                    self.assertLessEqual(h, site.SPARK_MAX_PX + 0.5)
+                    self.assertLessEqual(r["h"], size[1], "page scrolls")
 
 
 @unittest.skipUnless(_chrome(), "no Chrome to render with")
