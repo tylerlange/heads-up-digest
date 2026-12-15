@@ -411,8 +411,9 @@ def _nice_range(lo, hi):
         return lo, hi
     step = _nice_step(hi - lo)
     places = max(0, 1 - math.floor(math.log10(step)))
-    return (round(math.floor(lo / step + 1e-9) * step, places),
-            round(math.ceil(hi / step - 1e-9) * step, places))
+    nlo = round(math.floor(lo / step + 1e-9) * step, places)
+    nhi = round(math.ceil(hi / step - 1e-9) * step, places)
+    return min(nlo, lo), max(nhi, hi)       # the snap tolerance never leaves a point off the scale
 
 
 def _spark_mid(lo, hi):
