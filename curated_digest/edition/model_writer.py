@@ -1,4 +1,4 @@
-"""D49: the `model` edition writer. Source items in, one card out, no tools.
+"""The `model` edition writer. Source items in, one card out, no tools.
 
     writer:
       type: model
@@ -8,7 +8,7 @@
       max_items: 40                  # optional, 1..200
       max_screens: 1                 # optional, 1..6, at most the channel's
       budget_usd: 0.50               # optional hard ceiling per build
-      label: "Analysis, not advice"  # optional fixed line (N4, D49)
+      label: "Analysis, not advice"  # optional fixed line (N4)
 
 What holds the line, in order of strength:
   R20  the model has no tools, filesystem or network: it is `Provider.complete`.
@@ -18,7 +18,7 @@ What holds the line, in order of strength:
        model's own. A link names an item id that was sent (`item:i3`) and the
        writer swaps in that item's real URL. Anything else rejects the card.
 A rejected reply gets one retry with the error appended. After that the writer
-raises WriterError and the channel is stale or unavailable (R36, D47); a partial
+raises WriterError and the channel is stale or unavailable (R36); a partial
 card is never published.
 """
 import json
@@ -41,7 +41,7 @@ DEFAULT_BUDGET_USD = 0.50
 LABEL_MAX = 80
 PROMPT_MAX_BYTES = 20_000
 MAX_OUTPUT_TOKENS = 2000
-# D49: the budget is a ceiling, so the pre-call estimate is deliberately
+# The budget is a ceiling, so the pre-call estimate is deliberately
 # pessimistic: about three characters a token, priced at an upper bound no
 # current model exceeds. A provider's reported cost replaces it after the call.
 CHARS_PER_TOKEN = 3
@@ -200,7 +200,7 @@ def _scan(node, allowed, where="card"):
 
 def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
     """Parse the model's reply and return card JSON text, or raise CardError.
-    R31, D53: strict JSON; ask and chart blocks refused; no URL of the model's own; every
+    R31: strict JSON; ask and chart blocks refused; no URL of the model's own; every
     reference must name an item that was sent, and is replaced by its real url."""
     try:
         obj = json.loads(text)
@@ -209,26 +209,26 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
     if not isinstance(obj, dict) or set(obj) != {"tile", "screens"}:
         raise cardmod.CardError("reply must be an object with exactly tile and screens")
     if isinstance(obj["tile"], dict) and "trend" in obj["tile"]:
-        # D66: a tile's mini sparkline is a data graphic, deterministic-only (D53).
+        # A tile's mini sparkline is a data graphic, deterministic-only.
         raise cardmod.CardError("tile trend is not allowed")
     if isinstance(obj["tile"], dict) and "fyi" in obj["tile"]:
-        # D67: whether a channel needs the reader is the instance's call, set after the
+        # Whether a channel needs the reader is the instance's call, set after the
         # model has written, never the text of an untrusted model.
         raise cardmod.CardError("tile fyi is not allowed")
     for sc in obj["screens"] if isinstance(obj["screens"], list) else []:
         if isinstance(sc, dict) and "react" in sc:
-            # D77: which stories take a reaction row is the instance's call, attached
+            # Which stories take a reaction row is the instance's call, attached
             # after the model has written, never the text of an untrusted model.
             raise cardmod.CardError("screen react is not allowed")
         for b in sc.get("blocks", []) if isinstance(sc, dict) and isinstance(
                 sc.get("blocks"), list) else []:
             if isinstance(b, dict) and b.get("type") in cardmod.NOT_MODEL_BLOCKS:
-                # D48, D53: asks and data graphics come from deterministic writers.
+                # Asks and data graphics come from deterministic writers.
                 raise cardmod.CardError(f"{b['type']} blocks are not allowed")
             if isinstance(b, dict) and b.get("type") == "figures" and isinstance(
                     b.get("items"), list) and any(
                     isinstance(i, dict) and "delta" in i for i in b["items"]):
-                # D53: a figure's delta (a stated direction) is deterministic-only.
+                # A figure's delta (a stated direction) is deterministic-only.
                 raise cardmod.CardError("figures delta is not allowed")
     refs = _url_refs(obj)
     _scan(obj, {(id(c), k) for c, k in refs})

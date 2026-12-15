@@ -69,7 +69,7 @@ class HealthTests(Base):
         """R36 end to end. The store can spot it, but if `check` never asks,
         the one condition nothing else in the pipeline can see stays invisible:
         curation and rendering both read a retired feed as 'nothing new' and
-        stay correctly silent (D7)."""
+        stay correctly silent."""
         old = self.store.now() - 30 * 86400
         self.c.execute(
             """INSERT INTO source_state(source_id, last_ok_at, last_change_at,
@@ -107,7 +107,7 @@ class HealthTests(Base):
 
 
 class StuckAndBilling(Base):
-    """D38: a stuck task used to be silent until stale_tasks fired at 3x its
+    """A stuck task used to be silent until stale_tasks fired at 3x its
     interval, and a billing wall looked like ordinary waiting."""
 
     def _unit(self, job, status, **cols):

@@ -45,8 +45,7 @@ def _interval_seconds(schedule: str) -> int:
 def _stuck_tasks(conn) -> list[dict]:
     """Tasks whose newest unit is stuck. Only the newest: an older stuck unit
     that a later run superseded is history, not a current fault. Without this
-    a stuck task was silent until stale_tasks fired after 3x its interval
-    (D38)."""
+    a stuck task was silent until stale_tasks fired after 3x its interval."""
     rows = conn.execute(
         """SELECT u.job_id, u.attempts, u.last_error FROM units u
            WHERE u.job_id LIKE 'task:%' AND u.status='stuck'
@@ -70,7 +69,7 @@ def _billing(conn) -> list[str]:
 
 
 def _inbox_orphans(tasks) -> list[str]:
-    """D46: inbox directories holding entries that no loaded task reads. A
+    """Inbox directories holding entries that no loaded task reads. A
     producer writing into a name nobody delivers is the same silent failure as
     a typo in the task file, and from the producer's side it looks like it
     worked. Only a directory with a *.json counts: an empty one is a producer
@@ -94,7 +93,7 @@ def check(conn, tasks) -> dict:
     for t in tasks:
         schedule = t.schedule
         if schedule == taskmod.BUNDLED:
-            # D45: a member runs when its bundle does. One no bundle lists is
+            # A member runs when its bundle does. One no bundle lists is
             # a task error (load_all), not a health fact.
             if t.id not in owner:
                 continue

@@ -1,4 +1,4 @@
-"""D5: RSS/Atom, the first source. No feedparser — stdlib only, so this
+"""RSS/Atom, the first source. No feedparser — stdlib only, so this
 hand-rolls the (small) parts of RSS 2.0 / Atom that actually show up in the
 wild, deliberately staying loose about the rest."""
 import html

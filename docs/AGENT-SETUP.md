@@ -76,7 +76,7 @@ Ask one block at a time. Write the answers into
 3. Which model: `gemini:...` (needs a scoped Gemini key), `anthropic:...`
    (needs a scoped Anthropic API key, billed per token) or `claude:...`
    (needs the `claude` CLI signed in on this machine)? For raw internet
-   content, docs/DECISIONS.md D28 recommends Gemini.
+   content, Gemini is recommended: a plain HTTPS call has no tool layer to misconfigure.
 
 Optionally ask how digests should sound and edit
 `~/.config/curated-digest/voice.md` (not a secret).

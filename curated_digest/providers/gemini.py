@@ -142,7 +142,7 @@ class GeminiProvider:
             # account's, not the task's, and retrying the task three times
             # fixes nothing while the next dispatch tick would resubmit it
             # forever. Yield as "billing" so it never burns a retry; health
-            # reports it (D38), and H14 turns it stuck after 24h.
+            # reports it, and H14 turns it stuck after 24h.
             if e.code == 402:
                 raise RateLimited(f"gemini {e.code}: {detail}", "billing",
                                   int(time.time() + 6 * 3600)) from e

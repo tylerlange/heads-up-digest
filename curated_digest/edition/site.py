@@ -1,4 +1,4 @@
-"""D47: the render stage. Stored cards plus a theme in, a dict of files out.
+"""The render stage. Stored cards plus a theme in, a dict of files out.
 
 R3: a renderer must not fetch, judge or deliver. This reads the manifest and
 the stored cards from one edition directory and nothing else: no writer runs,
@@ -9,27 +9,27 @@ whole pages cleanly and scrolls badly). Block markup is generated here with
 stable class names; a theme supplies page skeletons (string.Template files),
 theme.css and, optionally, edition.js. See theme/README.md for the contract.
 
-D71: the pages work with no script at all (D47 still holds for content). One
+The pages work with no script at all (R55: no external request, one same-origin script). One
 first-party file, edition.js, is an enhancement: it records an answer in place.
 Every page names it with a script tag and a meta Content-Security-Policy that
 allows scripts from this origin only, both added to the finished page here, so a
 theme needs no placeholder. No page has inline script or an event handler attribute, and
 nothing from a card is ever put in script.
 
-D73: the same script turns pages (swipe, prefetch), checks `stamp.json` for a
+The same script turns pages (swipe, prefetch), checks `stamp.json` for a
 newer build and reports dwell time. For that every page's `<html>` tag carries
 `data-edition-date`, `data-page` and `data-page-hash`, and `stamp.json` lists the
 same hashes, so the script reads data and never text from a card.
 
-D48: an `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
-when a live token exists, and as plain text otherwise. D68: a live answer is a
+An `ask` block renders its answers to `<answers_base>/<token>/<answer id>`
+when a live token exists, and as plain text otherwise. A live answer is a
 one-button POST form, so one tap records (a link would need a second page load
 on the confirm page). The renderer never mints; it is handed a lookup function.
-D71: the end page's feedback is one toggle ask per channel (see `_feedback`).
-D77: a screen with `react` ends in one compact "More like this" / "Not for me" row
+The end page's feedback is one toggle ask per channel (see `_feedback`).
+A screen with `react` ends in one compact "More like this" / "Not for me" row
 (see `_react`), a one-tap form like any ask, drawn only when answers are on.
 
-D69: with answers enabled, every page ends with a decorative 1x1 image that
+With answers enabled, every page ends with a decorative 1x1 image that
 reports the page load to `<answers_base>/v/<edition date>/<page slug>`.
 
 R29/R31: card text is untrusted. Every piece of it goes through `_e`, and a
@@ -85,7 +85,7 @@ def _tone(tone) -> str:
 
 
 def _row(i) -> str:
-    """D52: a list row is one block. A linked row is a single anchor around the
+    """A list row is one block. A linked row is a single anchor around the
     whole text, so the entire row is the tap target."""
     href = _href(i.url) if i.url else None
     if href is None:
@@ -102,23 +102,23 @@ def _dir_cls(d) -> str:
 
 
 def _ct(tone) -> str:
-    """D62: the colour class of a chart, from the closed set only. A chart is
+    """The colour class of a chart, from the closed set only. A chart is
     neutral (black) unless its producer states `good` or `bad`; the direction of
     the numbers never picks a colour."""
     return f"ct-{tone}" if tone in cardmod.CHART_TONES else "ct-neutral"
 
 
 def _chip(d, text, label=None, tone=None) -> str:
-    """D53: arrow glyph plus text; the arrow carries direction without colour.
+    """Arrow glyph plus text; the arrow carries direction without colour.
     `d` was stated by the card's producer and is never guessed from `text`.
-    D62: colour comes from `tone`, not from `d`."""
+    Colour comes from `tone`, not from `d`."""
     lab = f' <span class="chip-label">{_e(label)}</span>' if label else ""
     return (f'<span class="chip {_ct(tone)} {_dir_cls(d)}"><span class="chip-arrow" aria-hidden="true">'
             f'{ARROWS.get(d, "")}</span> {_e(text)}{lab}</span>')
 
 
 def _n(v) -> str:
-    """A coordinate: the renderer formats every number it draws (D53)."""
+    """A coordinate: the renderer formats every number it draws."""
     out = f"{round(float(v), 2):.2f}".rstrip("0").rstrip(".")
     return "0" if out in ("-0", "") else out
 
@@ -135,10 +135,10 @@ def _trend(values) -> str:
 
 
 def _spark_svg(values, w, h, pad, cls, label, *, dot=4.5, decor=False) -> str:
-    """D53: the small sparkline of a quotes row: one polyline in a fixed viewBox,
+    """The small sparkline of a quotes row: one polyline in a fixed viewBox,
     last point marked, no axes, no text. Card text reaches the SVG only through
     `_e` in aria-label. The full chart of a `spark` block is `_spark_chart`.
-    D66: a tinted area under the line (a dotted start-value line was tried and
+    A tinted area under the line (a dotted start-value line was tried and
     dropped at the design gate: five stacked rows of hairlines read as noise).
     `decor` is for the front page's mini trends (tile.trend): the row already
     states the fact in text, so the svg is hidden from readers and carries no
@@ -175,7 +175,7 @@ def _quotes(b) -> str:
             f'<span class="q-value">{_e(i.value)}</span>'
             + (f'<span class="q-changes">{chips}</span>' if chips else "")
             + spark + "</li>")
-    # 4 or more rows use the compact band (D53).
+    # 4 or more rows use the compact band.
     cls = "b-quotes q-compact" if len(b.items) >= 4 else "b-quotes"
     return f'<ul class="{cls}">{"".join(rows)}</ul>'
 
@@ -185,7 +185,7 @@ BAR_W, BAR_H, BAR_PAD = 180, 36, 3
 
 def _bar_row(it, lo, hi, base, unit) -> str:
     """One bar in its own SVG, all rows on the block's shared scale (lo, hi).
-    D62: the value is a text cell beside the svg, not drawn at the bar end, so a
+    The value is a text cell beside the svg, not drawn at the bar end, so a
     label can never collide with a bar; every bar is the same height and the
     zero line is always drawn."""
     x0, x1 = BAR_PAD, BAR_W - BAR_PAD
@@ -223,12 +223,12 @@ def _bar_row(it, lo, hi, base, unit) -> str:
 
 
 def _bar_tone(tone) -> str:
-    """A class for a bar's tone, from the closed set only (D62 adds neutral)."""
+    """A class for a bar's tone, from the closed set only (plus neutral)."""
     return f"tone-{tone}" if tone in cardmod.BAR_TONES else ""
 
 
 def _bar_axis(lo, hi) -> str:
-    """D62: a closing row that names the zero line, so the reader can tell what
+    """A closing row that names the zero line, so the reader can tell what
     the bars are measured from. No viewBox: the "0" sits at a percentage of the
     width, so it stays aligned with the stretched bars and is never stretched."""
     span = (hi - lo) or 1.0
@@ -257,7 +257,7 @@ def _bars(b) -> str:
             f'{_bar_axis(lo, hi)}</ul></div>')
 
 
-# D62: the spark chart's height is the theme's to choose, not the width's. Three
+# The spark chart's height is the theme's to choose, not the width's. Three
 # SVGs sit side by side in a grid: a left strip with the axis labels, the plot
 # (stretched across the width and the height with preserveAspectRatio="none",
 # every stroke non-scaling) and a right strip with the last value. Text lives only
@@ -270,31 +270,31 @@ SPARK_TOP, SPARK_BOTTOM = 8, 92
 SPARK_XROW = 22                 # px, the row of start and end labels when given
 
 
-SPARK_TICK_LEN = 4              # D66: an x tick mark, in plot units up from the axis
-SPARK_LABEL_GAP = 18            # D66: % of the width an x tick label keeps from the end labels and from each other
-SPARK_NOTE_GAP = 25             # D66: % of the width; a band label this close to the mark label is dropped
-SPARK_CHAR_PCT = 4.5            # D66: a 16px label character as % of the plot width, estimated for a 360px phone
-SPARK_PAD_PCT = 2               # D66: clear space kept between two labels, same unit
+SPARK_TICK_LEN = 4              # An x tick mark, in plot units up from the axis
+SPARK_LABEL_GAP = 18            # % of the width an x tick label keeps from the end labels and from each other
+SPARK_NOTE_GAP = 25             # % of the width; a band label this close to the mark label is dropped
+SPARK_CHAR_PCT = 4.5            # A 16px label character as % of the plot width, estimated for a 360px phone
+SPARK_PAD_PCT = 2               # Clear space kept between two labels, same unit
 
 
 def _spark_px(at, n) -> float:
-    """D66: the plot x (in viewBox units) of a position along the series."""
+    """The plot x (in viewBox units) of a position along the series."""
     return 4 + (SPARK_VW - 8) * at / (n - 1)
 
 
 def _spark_pct(at, n) -> float:
-    """D66: the same position as a percentage of the chart's width, for the
+    """The same position as a percentage of the chart's width, for the
     overlay and the x-label row (no viewBox, so they are positioned by percent)."""
     return _spark_px(at, n) / SPARK_VW * 100
 
 
-SPARK_HATCH = 6                 # D66: px between the band's 45-degree hatch lines
-SPARK_HIGH_PCT = 45             # D66: a label whose stretch of line reaches the top 45% of the plot goes to the bottom
-SPARK_NOTE_LOW = 14             # D66: a bottom label's baseline, % up from the plot's bottom edge (just above the axis)
+SPARK_HATCH = 6                 # Px between the band's 45-degree hatch lines
+SPARK_HIGH_PCT = 45             # A label whose stretch of line reaches the top 45% of the plot goes to the bottom
+SPARK_NOTE_LOW = 14             # A bottom label's baseline, % up from the plot's bottom edge (just above the axis)
 
 
 def _spark_line_top(pts, a_pct, b_pct) -> float:
-    """D66: the smallest y (plot units, 0 at the top) the polyline reaches between
+    """The smallest y (plot units, 0 at the top) the polyline reaches between
     two x positions given as % of the width; interpolated at the ends, vertices
     between them counted."""
     a, b = sorted((a_pct / 100 * SPARK_VW, b_pct / 100 * SPARK_VW))
@@ -310,7 +310,7 @@ def _spark_line_top(pts, a_pct, b_pct) -> float:
 
 
 def _spark_line_span(pts, a_pct, b_pct):
-    """D76: the smallest and largest y (plot units, 0 at the top) the polyline
+    """The smallest and largest y (plot units, 0 at the top) the polyline
     reaches between two x positions given as % of the width. The same walk as
     `_spark_line_top`, with both ends of it."""
     a, b = sorted((a_pct / 100 * SPARK_VW, b_pct / 100 * SPARK_VW))
@@ -326,25 +326,25 @@ def _spark_line_span(pts, a_pct, b_pct):
     return min(ys), max(ys)
 
 
-# D76: where the "usual <value>" label goes. Boxes are in plot units, taken as
+# Where the "usual <value>" label goes. Boxes are in plot units, taken as
 # about 1px per unit (the plot is at least 96px tall, so a taller chart only adds
 # clearance): a 16px label is 13 above its baseline and 4 below it, plus a pad.
 SPARK_USUAL_ABOVE_DY, SPARK_USUAL_BELOW_DY = -6, 19   # baseline offsets from the usual line, px
 SPARK_TEXT_UP, SPARK_TEXT_DOWN, SPARK_TEXT_PAD = 13, 4, 2
-SPARK_USUAL_CLEAR = 6           # D76: the least gap, plot units, between the usual label and the data line to count as clear
-SPARK_LEFT_DX = 6               # D76: a left-end label's inset from the plot's left edge, px
-# D76: a left-end label's width, % of the plot width, is its text plus the inset; the
+SPARK_USUAL_CLEAR = 6           # The least gap, plot units, between the usual label and the data line to count as clear
+SPARK_LEFT_DX = 6               # A left-end label's inset from the plot's left edge, px
+# A left-end label's width, % of the plot width, is its text plus the inset; the
 # inset in % is taken as SPARK_LEFT_DX / 3 (a 360px phone's plot is about 300px wide
 # less the strips, so 6px is about 2%).
-SPARK_MARK_LINE_PCT = 1.5       # D76: half the width, % of the plot width, a mark's vertical rule keeps clear
-SPARK_GUTTER_LINES = 34         # D76: height, px, of the two-line "usual / value" label in the right strip
-# D66, D76: the y box of a band or mark label, plot units: [top, bottom] note, i.e. y="4%" dy="12"
+SPARK_MARK_LINE_PCT = 1.5       # Half the width, % of the plot width, a mark's vertical rule keeps clear
+SPARK_GUTTER_LINES = 34         # Height, px, of the two-line "usual / value" label in the right strip
+# The y box of a band or mark label, plot units: [top, bottom] note, i.e. y="4%" dy="12"
 # (baseline 16) or y=86% dy="-4" (baseline 82, SPARK_NOTE_LOW 14 up from the plot's foot).
 SPARK_NOTE_Y = {False: (3, 20), True: (69, 86)}
 
 
 def _spark_usual_place(pts, uy, text, obstacles):
-    """D76: choose where the "usual" label goes, deterministically. Candidates, in
+    """Choose where the "usual" label goes, deterministically. Candidates, in
     order, are above and below the dashed line at the plot's right end, then at its
     left end. Each is scored by its gap to the data line over the label's x span (the
     line's whole y-range there, so a line crossing the label counts as touching it)
@@ -375,7 +375,7 @@ def _spark_usual_place(pts, uy, text, obstacles):
 
 
 def _spark_usual_gutter(uy, ly):
-    """D76: the offset (px from the usual line to the top of the two-line label) in
+    """The offset (px from the usual line to the top of the two-line label) in
     the right strip that keeps the label off the last value's own text (`ly`, plot
     units): centred on the line if that clears, else above, else below, else the one
     with the most room. Every option is first clamped so the whole box stays inside
@@ -391,7 +391,7 @@ def _spark_usual_gutter(uy, ly):
 
 
 def _spark_mid(lo, hi):
-    """D66: the scale's midpoint, rounded to the precision of the end labels (a
+    """The scale's midpoint, rounded to the precision of the end labels (a
     17.5 between 14 and 21 reads 18, a 17.05 between 14 and 20.1 reads 17.1, half
     up). The gridline is drawn at the rounded value, so the label sits on its line."""
     places = max(len(t.split(".")[1]) if "." in t else 0 for t in (_label_num(lo), _label_num(hi)))
@@ -400,14 +400,14 @@ def _spark_mid(lo, hi):
 
 
 def _spark_chart(b) -> str:
-    """D62: the `spark` block's chart. A left axis with the low and high of the
+    """The `spark` block's chart. A left axis with the low and high of the
     scale labelled at its two ends, a baseline, the line with its last point
     marked and labelled, an optional dashed `usual` reference line labelled
     "usual <value>" at its right end, and optional `x_start` / `x_end` labels under
     the ends. Every stroke is 2px or more and black or the tone colour; meaning
     rests on position and text, not colour. Numbers are formatted here; card text
     reaches the SVG only as escaped text.
-    D66: a tinted area under the line and a hairline at the scale's midpoint with
+    A tinted area under the line and a hairline at the scale's midpoint with
     its own label, always; and the optional `x_ticks` (marks on the bottom axis,
     labels in the x row), `band` (a shaded, dash-edged x range) and `mark` (a solid
     vertical rule), each with a label in the overlay or the x row. Text still never
@@ -440,7 +440,7 @@ def _spark_chart(b) -> str:
     else:
         for yy, t, v in ((top, hi_t, hi), (bottom, lo_t, lo)):
             left.append(f'<line class="spark-axis" x1="{lw - 5}" y1="{yy}%" x2="{lw}" y2="{yy}%"/>')
-            # D66 (design gate 2026-12-13): when the last point is this end of the scale, its own
+            # When the last point is this end of the scale, its own
             # label already says the number at the same height; the axis keeps only the tick.
             if not (vals[-1] == v and last_t == t):
                 left.append(f'<text class="spark-tick" x="{lw - 8}" y="{yy}%" dy="5" text-anchor="end">{_e(t)}</text>')
@@ -457,7 +457,7 @@ def _spark_chart(b) -> str:
     over = []   # overlay text, positioned by percent
     band, mark = b.band, b.mark
     gutter = ""
-    obstacles = []   # D76: (x0 %, x1 %, y0, y1) the usual label must clear: band and mark labels, the band, the mark's rule
+    obstacles = []   # (x0 %, x1 %, y0, y1) the usual label must clear: band and mark labels, the band, the mark's rule
     if band:
         obstacles.append((_spark_pct(band["from"], n), _spark_pct(band["to"], n), 0, bottom))
         x1, x2 = _spark_px(band["from"], n), _spark_px(band["to"], n)
@@ -466,7 +466,7 @@ def _spark_chart(b) -> str:
         plot.append(f'<line class="spark-band-edge" x1="{_n(x2)}" y1="0" x2="{_n(x2)}" y2="{bottom}"/>')
     plot.append(f'<polygon class="spark-area" points="{area}"/>')
     hatch = ""
-    if band:   # D66: a hatch under the plot, in px (the plot is stretched, so it cannot hold one)
+    if band:   # A hatch under the plot, in px (the plot is stretched, so it cannot hold one)
         hid = "spark-hatch-" + hashlib.sha1(repr((b.values, band, n)).encode()).hexdigest()[:8]
         h1, h2 = _spark_pct(band["from"], n), _spark_pct(band["to"], n)
         hatch = ('<svg class="spark-hatch" aria-hidden="true" focusable="false">'
@@ -488,7 +488,7 @@ def _spark_chart(b) -> str:
     plot.append(f'<polyline class="spark-line" points="{line}"/>')
     # a zero-length line with a round cap is a dot that no stretching can squash
     plot.append(f'<line class="spark-dot" x1="{_n(lx)}" y1="{_n(ly)}" x2="{_n(lx)}" y2="{_n(ly)}"/>')
-    # band and mark labels sit inside the plot, in the overlay. D66: a mark label
+    # band and mark labels sit inside the plot, in the overlay. A mark label
     # hangs off its rule on the side with room; a band label is centred on its band
     # but kept inside the plot. Each goes at the top, or at the bottom just above the
     # axis when the line runs through the top SPARK_HIGH_PCT of the plot anywhere
@@ -526,7 +526,7 @@ def _spark_chart(b) -> str:
         obstacles.append(mark_ext + SPARK_NOTE_Y[mark_high])
         obstacles.append((mark_pct - SPARK_MARK_LINE_PCT, mark_pct + SPARK_MARK_LINE_PCT, 0, bottom))
     if b.usual is not None:
-        # D76: above or below the dashed line, at its right end unless that is crowded
+        # Above or below the dashed line, at its right end unless that is crowded
         # (it used to sit on the side the series' last third was farther from, which put
         # it on the data line when the line crossed there).
         utext = f"usual {_label_num(b.usual)}"
@@ -552,7 +552,7 @@ def _spark_chart(b) -> str:
         xe = (f'<text class="spark-x" x="100%" y="17" text-anchor="end">{_e(b.x_end)}</text>'
               if b.x_end else "")
         # A tick label keeps clear of the end labels and of the one before it (the
-        # tick mark itself stays, it is in the plot). D66: at least 18% of the width
+        # tick mark itself stays, it is in the plot). At least 18% of the width
         # from each, and never overlapping their estimated extent: a 7-character end
         # label is about a third of a 360px phone's plot.
         ext = lambda label: len(label) * SPARK_CHAR_PCT
@@ -599,8 +599,8 @@ def _spark_block(b) -> str:
             f'{_spark_chart(b)}</figure>')
 
 
-CHOSEN_GLYPH = "\u2713"     # D71: a check means "chosen", nothing else
-MARKED_GLYPH = "\u2717"     # D71: the end page's marked button
+CHOSEN_GLYPH = "\u2713"     # A check means "chosen", nothing else
+MARKED_GLYPH = "\u2717"     # The end page's marked button
 NBSP = "\u00a0"
 ROW_PX = 316                # 360 less the 22px side padding on both sides
 BUTTON_GAP_PX = 6
@@ -636,7 +636,7 @@ def _fits(labels, column, px, chrome=BUTTON_CHROME_PX) -> bool:
 
 
 def _ask_layout(labels) -> str:
-    """D71: a class for how the answers lay out at 360px so no label is ever
+    """A class for how the answers lay out at 360px so no label is ever
     broken mid-phrase ("Ask / again"), from the measured widths above. Side by
     side when every label, as the chosen answer with its check, fits its
     equal-width column (16px type in four, 18px in fewer); otherwise whole
@@ -653,13 +653,13 @@ def _ask_layout(labels) -> str:
 
 
 def _ask(b, base, state) -> str:
-    """D48. `state` is ("open", token), ("answered", label) or None; `base` is
+    """`state` is ("open", token), ("answered", label) or None; `base` is
     the configured answers url or None (answers disabled). Only a validated
     token (32 hex) and a validated answer id are ever put in a form action, and
-    both are escaped. D68: an open answer is a form with one submit button
+    both are escaped. An open answer is a form with one submit button
     (a native button, so it is focusable and announced as one).
 
-    D71: a check mark is the chosen answer and nothing else. A recommended
+    A check mark is the chosen answer and nothing else. A recommended
     answer (tone good) is said in a line under the question while the ask is
     open, and is not marked in the button; once the ask is answered the chosen
     answer is "check, no-break space, label" and every other is closed. The
@@ -682,7 +682,7 @@ def _ask(b, base, state) -> str:
                          f'{CHOSEN_GLYPH}{NBSP}{_e(a.label)}</span></li>')
         else:
             items.append(f'<li><span class="{cls} ask-answer-off">{_e(a.label)}</span></li>')
-    # D71: one status slot between the question and the buttons, reserved on every
+    # One status slot between the question and the buttons, reserved on every
     # ask, so a tap changes no height. Open: the recommendation, or empty.
     # Closed: "Answered" or "No longer open" (the chosen button names the answer).
     slot = ""
@@ -700,7 +700,7 @@ def _ask(b, base, state) -> str:
             f'{"".join(items)}</ul></section>')
 
 
-# D77, D78: the row is the two 56px buttons and nothing else. It follows the story in flow,
+# The row is the two 56px buttons and nothing else. It follows the story in flow,
 # 12px under the last block, and keeps at least 24px from the pager (the mis-tap guard): the
 # pager's own margin is 10px (4px tight), so the row pads 14px (20px tight) under itself.
 # REACT_ROW_PX is the worst-case cost a writer budgets for a story that carries a reaction:
@@ -714,11 +714,11 @@ REACT_ROW_PX = REACT_ABOVE_PX + REACT_BUTTON_PX + REACT_BELOW_PX[False]
 
 
 def _react(react_id, base, state) -> str:
-    """D77: the reaction row at the end of a story screen: two plain outlined 56px
+    """The reaction row at the end of a story screen: two plain outlined 56px
     buttons and nothing else (no question, no recommendation, no rule, no status slot).
     `state` is what answers.ask_state says about answers.react_ask(react_id):
-    ("open", token) draws two one-tap forms (D68), ("answered", label) the chosen answer
-    as "check, label" and the other closed (D71), and anything else draws nothing, so
+    ("open", token) draws two one-tap forms, ("answered", label) the chosen answer
+    as "check, label" and the other closed, and anything else draws nothing, so
     the page never shows a dead button. Without `base` (no answers_url) there is nothing
     to draw. State lives in the buttons themselves."""
     if not base or not state or state[0] not in ("open", "answered"):
@@ -747,14 +747,14 @@ def _react(react_id, base, state) -> str:
 
 
 def _feedback(asks, base, token_for, date) -> str:
-    """D56, D71: the end page's "not useful today" block. `asks` is
+    """The end page's "not useful today" block. `asks` is
     answers.feedback_asks: one ask per channel, each with one answer. Each
     channel is its own form (its own token), so any number can be tapped. These
     asks are toggles: a flagged channel is a filled button "X label" that is
     still a form (a second tap clears it; `aria-pressed` says which state it is
     in). A flag whose token has expired, or whose handler may have run, is the
     same filled button with no form. With nothing open and nothing flagged it is
-    one line (D62)."""
+    one line."""
     items, live, done = [], 0, 0
     for _cid, ask in asks:
         st = token_for(date, answersmod.FEEDBACK_CHANNEL, ask) if token_for else None
@@ -779,7 +779,7 @@ def _feedback(asks, base, token_for, date) -> str:
         else:
             items.append(f'<li><span class="ask-answer ask-answer-off">{_e(a.label)}</span></li>')
     if not live and not done:
-        # D62: a closed end-page ask is one line, not a question with dead buttons.
+        # A closed end-page ask is one line, not a question with dead buttons.
         return '<p class="ask-closed">Answers closed for this edition.</p>'
     hint = f'<p class="ask-hint">{_e(answersmod.FEEDBACK_HINT)}</p>' if live else ""
     return (f'<section class="b-ask b-feedback"><p class="ask-text">'
@@ -791,7 +791,7 @@ SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)
 
 
 def _is_source(b, last) -> bool:
-    """D54: a link block is a source unless it is the closing short-label button."""
+    """A link block is a source unless it is the closing short-label button."""
     return isinstance(b, cardmod.Link) and not (last and len(b.text) <= 12)
 
 
@@ -803,15 +803,15 @@ def _chip_label(text) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class _ReactRow:
-    """D77: stands for a screen's reaction row while pages are measured and cut. It is
+    """Stands for a screen's reaction row while pages are measured and cut. It is
     the last thing on a screen, travels with the block before it like the closing
     button, and is never in a Page's blocks (the renderer draws the row from Page.react)."""
     id: str
 
 
 def group_sources(blocks, closing=True):
-    """D54: (kept blocks with their paragraph markers, source list). `closing` is
-    false for a page that is not the last of its screen (D74): none of its blocks is
+    """(kept blocks with their paragraph markers, source list). `closing` is
+    false for a page that is not the last of its screen: none of its blocks is
     the closing button.
 
     `kept` is a list of (index, marks) for non-source blocks; `sources` is a
@@ -819,7 +819,7 @@ def group_sources(blocks, closing=True):
     link immediately after a text block attaches to that block: with two or
     more distinct sources the paragraph gets "[n]" markers."""
     sources, seen, attach, kept = [], {}, {}, []
-    last_i = len(blocks) - 1 - bool(blocks and isinstance(blocks[-1], _ReactRow))   # D77
+    last_i = len(blocks) - 1 - bool(blocks and isinstance(blocks[-1], _ReactRow))
     for i, b in enumerate(blocks):
         if not _is_source(b, closing and i == last_i):
             kept.append(i)
@@ -844,7 +844,7 @@ def group_sources(blocks, closing=True):
 
 
 def render_sources(sources) -> str:
-    """One strip of chips for every source on the screen (D54). Numbers appear
+    """One strip of chips for every source on the screen. Numbers appear
     only with two or more sources."""
     numbered = len(sources) > 1
     chips = []
@@ -862,8 +862,8 @@ def render_sources(sources) -> str:
 
 def render_block(b, *, answers_base=None, state=None, neutral=False,
                  last=True, marks=()) -> str:
-    """`neutral` drops a list's tones (D52: a list next to an ask is not an alert),
-    except `bad`: a failure is attention wherever it sits (D75)."""
+    """`neutral` drops a list's tones (a list next to an ask is not an alert),
+    except `bad`: a failure is attention wherever it sits."""
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
@@ -872,7 +872,7 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
     if isinstance(b, cardmod.ListBlock):
         tones = {i.tone for i in b.items}
         # A tone that every row shares carries no information: draw none (a failure is
-        # always drawn, D75).
+        # always drawn).
         keep = not (len(b.items) > 1 and len(tones) == 1 and tones != {"bad"})
         rows = "".join(
             (f'<li class="{_tone(i.tone).strip()}">'
@@ -904,7 +904,7 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
         src = f'<footer class="b-quote-source">{_e(b.source)}</footer>' if b.source else ""
         return f'<blockquote class="b-quote"><p>{_lines(b.text)}</p>{src}</blockquote>'
     if isinstance(b, cardmod.Link):
-        # D52: the heavy button is for a short label ("Read") closing a screen;
+        # The heavy button is for a short label ("Read") closing a screen;
         # anything else (a source name mid-page) is a compact row.
         kind = "btn" if last and len(b.text) <= 12 else "src"
         href = _href(b.url)
@@ -928,7 +928,7 @@ def _screen_file(cid, n) -> str:
 
 
 def _nav(back, pos, nxt, next_label) -> str:
-    """D52: Back | Home | Next. On a channel's first screen Back would be Home,
+    """Back | Home | Next. On a channel's first screen Back would be Home,
     so `back` is None and the bar is two equal buttons, Home | Next. The page
     count lives in the header band only."""
     home = '<a class="nav-home" href="index.html">Home</a>'
@@ -951,7 +951,7 @@ ICON_SVG = (
 
 
 def _manifest(title) -> str:
-    """D50: a web app manifest so "Add to Home screen" opens the edition full
+    """A web app manifest so "Add to Home screen" opens the edition full
     screen. `title` is the raw edition title; json.dumps does the escaping.
     start_url and scope are relative, so the site works under any path."""
     return json.dumps({
@@ -983,14 +983,14 @@ DATE_RE = re.compile(r"\d{4}-\d\d-\d\d")
 
 SCRIPT = "edition.js"
 DEFAULT_SCRIPT = Path(__file__).resolve().parent / "theme" / "default" / SCRIPT
-# D71: scripts from this origin only, no plugins, no <base>. Nothing else is
+# Scripts from this origin only, no plugins, no <base>. Nothing else is
 # restricted, so the stylesheet, inline svg, the view beacon image, links and
 # form posts (no form-action) behave as before.
 CSP = "script-src 'self'; object-src 'none'; base-uri 'none'"
 
 
 def _with_script(page, href) -> str:
-    """D71: the policy and the one script, last in the head so the policy
+    """The policy and the one script, last in the head so the policy
     precedes the script. Added here, not through a placeholder, so every theme
     gets them. A page with no `</head>` is left alone."""
     tags = (f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
@@ -1003,7 +1003,7 @@ _HTML_OPEN_RE = re.compile(r"<html\b")
 
 
 def _with_stamp(page, date, slug):
-    """D73: the page's own date, name and content hash as data attributes on its
+    """The page's own date, name and content hash as data attributes on its
     `<html>` tag, which the script reads to tell whether a newer build exists.
     The hash covers the finished page as written here, before the attributes, so
     it changes exactly when the page's content does. Returns (page, hash), or
@@ -1017,7 +1017,7 @@ def _with_stamp(page, date, slug):
 
 
 def _with_seen(page, base, date, slug) -> str:
-    """D69: the view beacon, last in the body so it never delays the visible
+    """The view beacon, last in the body so it never delays the visible
     page. Added here, not through a theme placeholder, so every theme gets it.
     `slug` is the page's file name without `.html`. A page with no `</body>`
     is left alone."""
@@ -1045,13 +1045,13 @@ FRESH_MAX_CHARS = 40   # a warn line longer than this names no card (one line at
 
 
 def _sat_out(e) -> bool:
-    """D63: the channel declared it has nothing today; it is not on the edition."""
+    """The channel declared it has nothing today; it is not on the edition."""
     return e.get("status") == "sat_out"
 
 
 def _not_ok(e) -> bool:
-    """D56: a card is not OK when its writer failed (stale or unavailable) or
-    it is a placeholder a later step has not replaced. D63: a channel that sat
+    """A card is not OK when its writer failed (stale or unavailable) or
+    it is a placeholder a later step has not replaced. A channel that sat
     out is neither OK nor broken; it is not counted."""
     if _sat_out(e):
         return False
@@ -1059,12 +1059,12 @@ def _not_ok(e) -> bool:
 
 
 def freshness(manifest):
-    """D56: (text, ok) for the home page's one-line trust header. All OK reads
+    """(text, ok) for the home page's one-line trust header. All OK reads
     "Built Sat 06:00 · 9 of 9 cards OK". With a failure the build time stays and
     the count is dropped: "Weather failed · built Sat 06:00", or "2 cards failed
     · built Sat 06:00" for two or more (a single name that would not fit one
     line is counted too: "1 card failed")."""
-    chans = [e for e in manifest["channels"] if not _sat_out(e)]   # D63
+    chans = [e for e in manifest["channels"] if not _sat_out(e)]
     bad = [e for e in chans if _not_ok(e)]
     built = _built(manifest.get("built_at"))
     if not chans:
@@ -1098,7 +1098,7 @@ def _load(edition_dir: Path):
     turns that channel unavailable on the page instead of failing the render
     (R36: shown, not hidden)."""
     manifest = json.loads((edition_dir / "edition.json").read_text("utf-8"))
-    # D56: the end-page ask is minted from the stored statuses, so it is
+    # The end-page ask is minted from the stored statuses, so it is
     # derived from them here too, before an unreadable card changes one.
     manifest["_stored_channels"] = [dict(e) for e in manifest["channels"]]
     cards = {}
@@ -1109,7 +1109,7 @@ def _load(edition_dir: Path):
             c = cardmod.loads(
                 (edition_dir / f"{e['id']}.json").read_text("utf-8"),
                 channel_id=e["id"], **READ_LIMITS)
-            # D63, R36: the manifest and the stored card must agree, in both
+            # R36: the manifest and the stored card must agree, in both
             # directions. A sat_out entry needs a sit-out card with the same
             # reason; anything else never looks quiet.
             if e["status"] == "sat_out":
@@ -1126,7 +1126,7 @@ def _load(edition_dir: Path):
 
 
 def _accent(e) -> str:
-    """A palette name from the closed set. Stored editions from before D52 hold
+    """A palette name from the closed set. Stored editions from before palette names hold
     `accent-N`; those map to the Nth palette colour."""
     a = e.get("accent")
     if a in ACCENTS:
@@ -1138,8 +1138,8 @@ def _accent(e) -> str:
 READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
 _NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react"})   # fields that are not read aloud
-SHOW_MINUTES_FROM = 3   # D64: a shorter read shows no minutes (a column of "1 m" says nothing)
-STAMPS = {"warn": "!", "bad": "\u00d7"}   # D64: the attention stamp; D65: a good tone gets none (a boxed "+" read as an expand button)
+SHOW_MINUTES_FROM = 3   # A shorter read shows no minutes (a column of "1 m" says nothing)
+STAMPS = {"warn": "!", "bad": "\u00d7"}   # The attention stamp; a good tone gets none (a boxed "+" read as an expand button)
 
 
 def _words(node) -> int:
@@ -1156,7 +1156,7 @@ def _words(node) -> int:
 
 
 def read_minutes(card) -> int:
-    """D64: a deterministic read time for the home page. A tile detail that
+    """A deterministic read time for the home page. A tile detail that
     declares one ("16 min read") wins; otherwise the words on the card's screens
     at 230 a minute, rounded up, never under 1."""
     m = DECLARED_READ_RE.search(card.tile.detail or "")
@@ -1166,10 +1166,10 @@ def read_minutes(card) -> int:
 
 
 def _lead(chans, cards):
-    """D64: the lead channel is the first `lead: true` entry that has a card
+    """The lead channel is the first `lead: true` entry that has a card
     and a tile detail (the block is a headline plus a dek). One that is
     unavailable or has no detail stays in the index as an ordinary row; no other
-    channel is promoted in its place. A sat-out lead (D63) is not in `chans`."""
+    channel is promoted in its place. A sat-out lead is not in `chans`."""
     for e in chans:
         if e.get("lead") is True and e["id"] in cards and _dek(cards[e["id"]]):
             return e
@@ -1184,7 +1184,7 @@ def _dek(card) -> str:
 
 
 def _row_fact(title, fact) -> str:
-    """D64: the row's name already sits above the fact, so a fact that begins
+    """The row's name already sits above the fact, so a fact that begins
     with it ("Desk not prepared" under DESK) loses it: "Not prepared". Case is
     ignored; a name must be followed by a space or a colon and then a word character
     ("Desk - not ready" stays as it is); never stripped to nothing."""
@@ -1195,13 +1195,13 @@ def _row_fact(title, fact) -> str:
     return rest[:1].upper() + rest[1:]
 
 
-# D66: the front page's mini trends (tile.trend): w, h, pad of the viewBox.
+# The front page's mini trends (tile.trend): w, h, pad of the viewBox.
 ROW_SPARK = (72, 26, 4)
 ROW_SPARK_PX, ROW_COMPACT_SPARK_PX = 72, 62   # the cell widths the stylesheet gives them
 LEAD_SPARK = (96, 34, 4)
 
 
-# D66: does a row's text fit beside its mini sparkline? The renderer cannot measure
+# Does a row's text fit beside its mini sparkline? The renderer cannot measure
 # text, so it estimates it: a per-character width in em of the font size, in a few
 # classes, for the theme's text at its two sizes. The constants are the widest member
 # of each class measured in headless Chrome with the default theme (system-ui falling
@@ -1255,7 +1255,7 @@ def _wrap_lines(text, width, table, size) -> int:
 
 
 def _spark_fits(title, fact, stamp, mins_text, compact) -> bool:
-    """D66: whether the row's mini sparkline may be drawn: only when the name and the
+    """Whether the row's mini sparkline may be drawn: only when the name and the
     fact still fit beside it at 412px as they fit without it. Compact rows put the name
     and the fact on one line; roomy rows give the fact ROW_LINES lines, and the spark
     may not add one."""
@@ -1272,8 +1272,8 @@ def _spark_fits(title, fact, stamp, mins_text, compact) -> bool:
 
 
 def _lead_block(e, cards) -> str:
-    """D64: the day's headline as one bordered block, one link to the channel's
-    first page. A tone adds a stamp to the tag, nothing else. D66: a tile `trend`
+    """The day's headline as one bordered block, one link to the channel's
+    first page. A tone adds a stamp to the tag, nothing else. A tile `trend`
     adds a mini sparkline at the right of the dek line."""
     c = cards[e["id"]]
     cls = f"lead tile-{_e(_accent(e))}" + (_tone(c.tile.tone) if c.tile.tone in STAMPS else "")
@@ -1288,16 +1288,16 @@ def _lead_block(e, cards) -> str:
         inner += f'<span class="lead-detail">{_e(_dek(c))}</span>'
     if e["status"] == "stale":
         inner += f'<span class="lead-note">Not updated since {_e(e["stale_since"])}</span>'
-    if c.tile.trend:   # D66: decoration of the stated fact, so hidden from readers
+    if c.tile.trend:   # Decoration of the stated fact, so hidden from readers
         inner += _spark_svg(c.tile.trend, *LEAD_SPARK, "spark lead-spark", None, dot=4, decor=True)
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
 
 
 def _index_row(e, cards, compact=False) -> str:
-    """D64: one channel as one row: accent bar, name over fact, read minutes.
+    """One channel as one row: accent bar, name over fact, read minutes.
     Attention is a stamp on the name. An unavailable channel is a dashed row
-    with a note and no minutes; a stale one keeps its note (D56 warn treatment).
-    D66: a tile `trend` adds a mini sparkline cell before the minutes."""
+    with a note and no minutes; a stale one keeps its note (the warn treatment).
+    A tile `trend` adds a mini sparkline cell before the minutes."""
     cls = f"row tile-{_e(_accent(e))}"
     name = f'<span class="row-name">{_e(e["title"])}</span>'
     bar = '<span class="row-bar" aria-hidden="true"></span>'
@@ -1313,7 +1313,7 @@ def _index_row(e, cards, compact=False) -> str:
     mins = read_minutes(c)
     cell = f'<span class="row-min">{mins} m</span>' if mins >= SHOW_MINUTES_FROM else ""
     spark = ""
-    # D66: a mini trend between the text and the minutes, only where the text fits beside it
+    # A mini trend between the text and the minutes, only where the text fits beside it
     if c.tile.trend and _spark_fits(e["title"], _row_fact(e["title"], c.tile.fact),
                                     c.tile.tone in STAMPS, f"{mins} m" if cell else "", compact):
         cls += " row--spark" + (" row--min" if cell else "")
@@ -1322,27 +1322,27 @@ def _index_row(e, cards, compact=False) -> str:
             f'<span class="row-body">{body}</span>{spark}{cell}</a>')
 
 
-# D65: the most index rows the roomy two-line layout holds under a lead block at
+# The most index rows the roomy two-line layout holds under a lead block at
 # 412 x 714 without scrolling (measured: eight fit, nine overflow by 19px). One
-# more row and the index switches to single-line rows. D67: the "In brief" row
+# more row and the index switches to single-line rows. The "In brief" row
 # counts like any other.
 COMPACT_INDEX_ABOVE = 8
 
 BRIEF_FILE = "brief.html"
 BRIEF_TITLE = "In brief"
-CONTINUED = "Continued"   # D74: under the title of a continuation page
+CONTINUED = "Continued"   # Under the title of a continuation page
 BRIEF_ACCENT = "grey"
 
 
 def _fyi(e, cards) -> bool:
-    """D67: a channel the reader need not look at today: its card says `fyi` and it is
+    """A channel the reader need not look at today: its card says `fyi` and it is
     healthy. A stale, unavailable or placeholder entry is never fyi, whatever its card
     says (R36: a fault is never "doesn't need you"); it stays on the front page."""
     return (e["id"] in cards and cards[e["id"]].tile.fyi is True and not _not_ok(e))
 
 
 def _brief_row(briefed) -> str:
-    """D67: the last index row, a link to the In brief page. The fact is the titles
+    """The last index row, a link to the In brief page. The fact is the titles
     of the fyi channels; CSS clamps it like any fact. Neutral accent, no stamp."""
     titles = ", ".join(e["title"] for e in briefed)
     return (f'<a class="row tile-{BRIEF_ACCENT} row-brief" href="{BRIEF_FILE}">'
@@ -1352,10 +1352,10 @@ def _brief_row(briefed) -> str:
 
 
 def _front(chans, cards) -> str:
-    """D64: the front page: the lead block (when there is one), then an index
-    of every other channel, in edition order. D65: above COMPACT_INDEX_ABOVE rows
+    """The front page: the lead block (when there is one), then an index
+    of every other channel, in edition order. Above COMPACT_INDEX_ABOVE rows
     the index gets `index--compact` (one line per row, set here, no script).
-    D67: fyi channels are not listed; one last row, "In brief", links to them, and
+    Fyi channels are not listed; one last row, "In brief", links to them, and
     counts toward the compact threshold. The lead is chosen among listed entries."""
     briefed = [e for e in chans if _fyi(e, cards)]
     listed = [e for e in chans if not _fyi(e, cards)]
@@ -1371,7 +1371,7 @@ def _front(chans, cards) -> str:
 
 
 def _brief_item(e, cards) -> str:
-    """D67: one fyi channel on the In brief page, one link to its first screen:
+    """One fyi channel on the In brief page, one link to its first screen:
     accent bar, the channel title, the tile fact on one line, the tile detail (two
     lines at most) when there is one. The fact loses a leading channel name as on a row."""
     c = cards[e["id"]]
@@ -1393,7 +1393,7 @@ GENERIC_TITLE_WORDS = ("today",)
 
 
 def _doc_title(*parts) -> str:
-    """D62: the tab title, "Screen - Channel - Edition", with a segment dropped
+    """The tab title, "Screen - Channel - Edition", with a segment dropped
     when it repeats the one before it (a screen named like its channel would read
     "Desk - Desk - Morning edition"). Comparison ignores case and edge space."""
     kept = []
@@ -1404,7 +1404,7 @@ def _doc_title(*parts) -> str:
 
 
 def _screen_parts(channel_title, screen):
-    """D52: one title, and the header band already names the channel. Returns
+    """One title, and the header band already names the channel. Returns
     (h1 text, blocks). The screen title is dropped when it is the
     channel title, the channel title plus a generic word, or just "Today"; the
     first block is then promoted to h1 if it is a heading. A kept title drops a
@@ -1422,26 +1422,26 @@ def _screen_parts(channel_title, screen):
     return screen.title, blocks
 
 
-# D74: pages that fit. A card's screens are written against a character budget, which
+# Pages that fit. A card's screens are written against a character budget, which
 # knows nothing about height: a chart, a wrapped heading, a sources strip or a 360px
 # phone's narrower lines each change how tall a page is, so a 700 character screen
 # could scroll and a 1400 one could fit. The renderer therefore measures. It estimates
 # each block's height from the default theme's geometry at both phone sizes and moves
 # whatever does not fit onto a continuation page, so no page scrolls. Like the
-# row estimate (D66) it works from per-character advance widths of the widest common UI
+# row estimate it works from per-character advance widths of the widest common UI
 # font (Noto Sans) measured in headless Chrome, and errs high: a page may split a line
 # early, it must never overflow (tests.test_edition_fit pins both in Chrome).
 FIT_VIEWPORTS = ((412, 714), (360, 740))   # CSS px (width, height): the sizes the theme is built for
 FIT_SLACK_PX = 2             # kept clear below the estimate (fractional heights)
 FIT_WIDTH_MARGIN = 1.01      # summed advances run a little over shaped text (kerning), so this is already high
-NARROW_PX = 380              # the theme's narrow-phone rule: max-width 380px (D74)
+NARROW_PX = 380              # the theme's narrow-phone rule: max-width 380px
 HEAD_PX = 36                 # --band-height
 H1_PAD_PX, H1_LINE_PX = 18, 28.75
 KICKER_PX = 23               # the "Continued" line under a continuation page's title: 4px above, 16px, 11px below, less the title's own 8px below
 NOTICE_PX = 52.8             # a stale channel's notice: 2px borders, 8px padding, one 16px line, 12px below
-NAV_BORDER_PX = 4 + 56       # 2px borders, --pager-height (D74: 56, the tap target)
+NAV_BORDER_PX = 4 + 56       # 2px borders, --pager-height (56, the tap target)
 TIGHT_MAX_OVER_PX = 32       # a page this far over, or less, may take the tight tier (fit-tight)
-# D74: the tiers, in px: the gap under a block, the pager's margin, the clear space under
+# The tiers, in px: the gap under a block, the pager's margin, the clear space under
 # the pager. A chart is 150px (the plot's own default height) in both: it grows into spare
 # height, it is never capped.
 TIERS = {False: {"gap": 11, "nav": 10, "bottom": 24},
@@ -1449,12 +1449,12 @@ TIERS = {False: {"gap": 11, "nav": 10, "bottom": 24},
 
 
 def _side(vw) -> int:
-    """--side: 22px, 18px on a narrow phone (D74)."""
+    """--side: 22px, 18px on a narrow phone."""
     return 18 if vw <= NARROW_PX else 22
 
 
 def _prose(vw) -> int:
-    """--size-prose: 18px, 17px on a narrow phone (D74)."""
+    """--size-prose: 18px, 17px on a narrow phone."""
     return 17 if vw <= NARROW_PX else 18
 
 # Advance widths in 1/1000 em, ASCII 32 to 126, of Noto Sans regular and bold in
@@ -1717,7 +1717,7 @@ def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
 def page_fits(channel_title, screen, closing=True, *, answers=False, stale=False) -> bool:
     """Whether `screen`, whole, is one page that fits (either tier)."""
     h1, blocks = _screen_parts(channel_title, screen)
-    if screen.react and answers and closing and not stale:   # D77: the row is part of the page
+    if screen.react and answers and closing and not stale:   # The row is part of the page
         blocks = blocks + [_ReactRow(screen.react)]
     return _fit_tier(h1, blocks, closing, answers=answers, stale=stale) is not None
 
@@ -1729,7 +1729,7 @@ CAPTION_LINES = 3   # a paragraph this short under a chart stays with it
 
 
 class Page(NamedTuple):
-    """One page of a card screen (D74). `h1` is the screen's own title, the same on
+    """One page of a card screen. `h1` is the screen's own title, the same on
     every page of it; `cont` marks a continuation (a "Continued" line under the
     title); `tight` asks for the fit-tight tier; `closing` is true on the last page
     only (it alone may end in the closing button)."""
@@ -1739,7 +1739,7 @@ class Page(NamedTuple):
     closing: bool = True
     tight: bool = False
     cont: bool = False
-    react: str | None = None     # D77: draw this story's reaction row after the blocks
+    react: str | None = None     # Draw this story's reaction row after the blocks
 
 
 def cap_pages(pages):
@@ -1866,12 +1866,12 @@ def _split_unit(unit, fits):
 
 
 def paginate(channel_title, screen, *, answers=False, stale=False):
-    """D74: one card screen as [Page], the pages that each fit both phone sizes. A
+    """One card screen as [Page], the pages that each fit both phone sizes. A
     screen that fits is one page, as it is; a longer one is cut at paragraphs,
     sentences and rows, and every page keeps the screen's title."""
     h1, core = _screen_parts(channel_title, screen)
-    # D77: a reaction row (only when answers are on and the card is fresh: a stale
-    # card's asks are never open, D48) is the screen's last block, so
+    # A reaction row (only when answers are on and the card is fresh: a stale
+    # card's asks are never open) is the screen's last block, so
     # every cut below measures it with the last piece and a page that gains it splits.
     row = [_ReactRow(screen.react)] if screen.react and answers and not stale else []
     blocks = core + row
@@ -1917,7 +1917,7 @@ def paginate(channel_title, screen, *, answers=False, stale=False):
 
 
 def _brief_file(n) -> str:
-    """D74: the In brief page, `brief.html`, and `brief-2.html` and on when its items
+    """The In brief page, `brief.html`, and `brief-2.html` and on when its items
     do not fit one page."""
     return BRIEF_FILE if n == 1 else f"brief-{n}.html"
 
@@ -1937,7 +1937,7 @@ def _brief_item_px(detail, vw, first) -> float:
 
 
 def _brief_pages(briefed, cards):
-    """D74: the fyi channels as lists, one per In brief page, each of which fits both
+    """The fyi channels as lists, one per In brief page, each of which fits both
     phone sizes."""
     def fits(items):
         return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile.detail, vw, k == 0)
@@ -1955,26 +1955,26 @@ def _brief_pages(briefed, cards):
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
            token_for=None, end_feedback=False, views=False) -> dict:
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
-    `views` (D69) adds the view beacon to every page; it needs `answers_base`.
+    `views` adds the view beacon to every page; it needs `answers_base`.
     `token_for(date, channel id, ask)` returns ("open", token),
     ("marked", token) (an end-page flag), ("answered", label) or None
     (answers.ask_state); it
-    is not consulted for a stale channel, whose asks are never open (D48)."""
+    is not consulted for a stale channel, whose asks are never open."""
     edition_dir, theme_dir = Path(edition_dir), Path(theme_dir)
     try:
         skel = {n: Template((theme_dir / n).read_text("utf-8")) for n in SKELETONS}
         css = (theme_dir / "theme.css").read_text("utf-8")
-        # D71: a theme may bring its own edition.js; one without it gets the default's.
+        # A theme may bring its own edition.js; one without it gets the default's.
         js_path = theme_dir / SCRIPT
         js = (js_path if js_path.is_file() else DEFAULT_SCRIPT).read_text("utf-8")
     except OSError as e:
         raise ThemeError(f"theme {theme_dir}: {e}") from e
-    # D62: the stylesheet URL carries its content hash, so a reader that cached an
+    # The stylesheet URL carries its content hash, so a reader that cached an
     # older theme.css never pairs new pages with old styles (seen on a phone).
     css_href = "theme.css?v=" + hashlib.sha256(css.encode("utf-8")).hexdigest()[:10]
     js_href = f"{SCRIPT}?v=" + hashlib.sha256(js.encode("utf-8")).hexdigest()[:10]
     manifest, cards = _load(edition_dir)
-    # D63: a channel that sat out is left off the edition entirely, so every
+    # A channel that sat out is left off the edition entirely, so every
     # list below (grid, page order, counts) is built from the rest.
     chans = [e for e in manifest["channels"] if not _sat_out(e)]
     manifest["channels"] = chans   # freshness() filters sat_out itself too: defence in depth
@@ -2000,17 +2000,17 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         tiles=_front(chans, cards),
         tiles_class=f"tiles-n-{len(chans)}", css=css_href)
 
-    # D67: the page chain is the listed channels, then the In brief page (when any
+    # The page chain is the listed channels, then the In brief page (when any
     # channel is fyi), then the end. A fyi channel's screens hang off the In brief page.
     live = [e for e in chans if e["id"] in cards]
-    # D74: each card screen becomes one or more pages that fit; counts and links follow.
+    # Each card screen becomes one or more pages that fit; counts and links follow.
     paged = {e["id"]: cap_pages([pg for s in cards[e["id"]].screens
                                  for pg in paginate(e["title"], s, answers=bool(answers_base),
                                                     stale=e["status"] == "stale")])
              for e in live}
     briefed = [e for e in live if _fyi(e, cards)]
     listed = [e for e in live if not _fyi(e, cards)]
-    brief_pages = _brief_pages(briefed, cards)      # D74: In brief is paged like a card
+    brief_pages = _brief_pages(briefed, cards)      # In brief is paged like a card
     brief_of = {e["id"]: _brief_file(k) for k, pg in enumerate(brief_pages, 1) for e in pg}
     for e in live:
         card = cards[e["id"]]
@@ -2032,7 +2032,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             return render_block(b, answers_base=answers_base, state=st,
                                 neutral=neutral, last=last, marks=marks)
 
-        def react_row(page, e=e):    # D77: the reaction row, after the screen's content
+        def react_row(page, e=e):    # The reaction row, after the screen's content
             if not (page.react and answers_base and token_for and e["status"] == "ok"):
                 return ""
             return _react(page.react, answers_base, token_for(
@@ -2068,7 +2068,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             else:
                 nxt, label = "end.html", "End"
             heading = f'<h1 class="screen-title">{_e(page.h1)}</h1>' if page.h1 else ""
-            if page.cont:    # D74: a continuation says so, under the title it shares
+            if page.cont:    # A continuation says so, under the title it shares
                 heading += f'<p class="screen-cont">{CONTINUED}</p>'
             files[_screen_file(e["id"], n)] = _fill(
                 skel["screen.html"], "screen.html", title=title, date=day, head=head,
@@ -2080,7 +2080,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 nav=_nav(back, f"{n} / {total}", nxt, label),
                 position=f"{n} / {total}", css=css_href)
 
-    if briefed:   # D67: after the last listed channel, before the end
+    if briefed:   # After the last listed channel, before the end
         for k, pg in enumerate(brief_pages, 1):
             back = (_screen_file(listed[-1]["id"], len(paged[listed[-1]["id"]])) if listed
                     else "index.html") if k == 1 else _brief_file(k - 1)
@@ -2111,15 +2111,15 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                               end_class=" end-feedback" if feedback else "",
                               home='<a class="home" href="index.html">Home</a>',
                               css=css_href)
-    if views and answers_base:    # D69: every page reports its own load
+    if views and answers_base:    # Every page reports its own load
         for name in list(files):
             if name.endswith(".html"):
                 files[name] = _with_seen(files[name], answers_base,
                                          manifest["date"], name[:-len(".html")])
-    for name in list(files):               # D71: every page, answers or not
+    for name in list(files):               # Every page, answers or not
         if name.endswith(".html"):
             files[name] = _with_script(files[name], js_href)
-    if DATE_RE.fullmatch(str(manifest["date"])):   # D73: pages carry their hash, one file lists them
+    if DATE_RE.fullmatch(str(manifest["date"])):   # Pages carry their hash, one file lists them
         hashes = {}
         for name in list(files):
             if name.endswith(".html"):

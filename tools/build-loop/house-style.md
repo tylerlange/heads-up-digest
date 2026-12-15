@@ -8,8 +8,8 @@ them as complete:
 - Comments explain WHY, and name the failure the line prevents. Dense and
   purposeful, never restating what the code says. Read a neighbouring module
   and match its density exactly.
-- Tag requirements inline where relevant (R14, H9, D28); the specs are
-  docs/REQUIREMENTS.md, docs/HARNESS.md and docs/DECISIONS.md.
+- Tag requirements inline where relevant (R14, H9); the specs are
+  docs/REQUIREMENTS.md and docs/HARNESS.md.
 - Tests are the definition of done. Every behaviour change gets a test that
   fails if it regresses. Test names read as sentences describing the failure.
 - Stdlib only, so it runs on a locked-down host with no package installs.
@@ -17,7 +17,7 @@ them as complete:
   unittest, never pytest.
 - Direct, high-density prose in commit messages. No filler, no LLM tropes, no
   em-dash tics. State what changed and why it mattered.
-- Never relitigate docs/DECISIONS.md. If a task conflicts with one, stop and say so.
+- Never relitigate docs/REQUIREMENTS.md. If a task conflicts with it, stop and say so.
 - Secrets never in code, git, or logs.
 - Commit messages end with:
   Co-Authored-By: Claude <noreply@anthropic.com>

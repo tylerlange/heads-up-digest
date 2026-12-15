@@ -323,7 +323,7 @@ class StoreTests(unittest.TestCase):
              self.store.unchanged_sources(self.c, {"feed": 3600})], ["feed"])
 
     def test_the_tier_column_lands_on_a_pre_existing_items_table(self):
-        """D57: an items table from before the column gets it, every old row
+        """An items table from before the column gets it, every old row
         reading `act`, so an upgrade changes nothing already stored."""
         self.c.execute("DROP TABLE items")
         self.c.execute("""CREATE TABLE items (
@@ -344,7 +344,7 @@ class StoreTests(unittest.TestCase):
         cols = [r["name"] for r in self.c.execute("PRAGMA table_info(items)")]
         self.assertEqual(cols.count("tier"), 1)
 
-    # -- D57: a declared fyi note comes back when the producer says act
+    # -- A declared fyi note comes back when the producer says act
     def declared(self, tier):
         return FakeItem(id="n1", source_id="inbox", title="note", tier=tier)
 

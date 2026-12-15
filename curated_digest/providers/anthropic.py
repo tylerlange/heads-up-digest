@@ -132,7 +132,7 @@ class AnthropicProvider:
             out = self._call(req, timeout)
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:500]
-            # Same contract as the Gemini adapter (D38): a capacity or billing
+            # Same contract as the Gemini adapter: a capacity or billing
             # wall is a yield, never a failure, so it never burns a retry.
             if e.code == 400 and "credit balance is too low" in detail.lower():
                 raise RateLimited(f"anthropic {e.code}: {detail}", "billing",

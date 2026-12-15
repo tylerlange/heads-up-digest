@@ -1,7 +1,7 @@
-"""D48: `curated-digest edition answers serve`, the edition's one listener.
+"""`curated-digest edition answers serve`, the edition's one listener.
 
 A tap on an `ask` answer on the page lands here. This is a second narrow
-exception to D2, modelled on D43, and everything below exists to keep it narrow:
+exception to the no-bidirectional-chat rule, modelled on inline buttons, and everything below exists to keep it narrow:
 
   - Loopback only by default, behind the operator's reverse proxy on a private
     network. Binding anywhere else needs an explicit flag.
@@ -25,13 +25,13 @@ exception to D2, modelled on D43, and everything below exists to keep it narrow:
   - Every request on a real token by an allowed caller is logged append-only.
     Unknown tokens and refused logins get one stderr line, not a table row.
 
-D68: an open answer on the page is a one-button form that POSTs straight to
+An open answer on the page is a one-button form that POSTs straight to
 `<prefix>/<token>/<answer id>`, so one tap records. The GET confirm page stays
 for links that arrive any other way. The same-origin rule is unchanged (see
 `_same_origin`): a form POST from the edition's own page carries
 `Sec-Fetch-Site: same-origin`, and an Origin that is the host or "null".
 
-D71: edition.js (the page's one first-party script) submits the same POST with
+The page's one first-party script, edition.js, submits the same POST with
 fetch and `Accept: application/json`. A POST that passes `_same_origin` and
 asks for JSON gets `{"result", "answer", "label"}` instead of a page, with the
 same status codes; `result` is one of recorded, already, failed, may_have_run,
@@ -41,21 +41,21 @@ DENY framing headers. One more read-only route, `<prefix>/s/<token>[/<token>...]
 page opened later can show them; it reveals only the answer id and label of
 tokens the caller names, under the same host and login checks.
 
-D71, toggles: the end page's per-channel asks (see answers.is_toggle) are the one
+Toggles: the end page's per-channel asks (see answers.is_toggle) are the one
 exception to "one answer per token". A JSON POST on a flagged one clears
 it (200, result "cleared"; no handler runs; the token is open again), and a later tap
 flags it again and runs the handler again. A plain form POST on a flagged one shows the
 confirm page, whose form posts to `<token>/<answer>/unmark`, so a resubmit or a stale
 page never flips a flag silently. Every other ask stays one-use.
 
-D69: one more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
+One more anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`, is the
 target of the page's view beacon (an image). A GET by an allowed login appends
 one row to `views` (deduped, capped; see answers.record_view) and answers 204.
 It runs no handler and touches no token. The slug is one of the site's own
 page names (SLUG_PATTERN), anything else is a 404 before the database. With
 `views: false` in the edition config the route does not exist.
 
-D73: one more anchored route, `<prefix>/d/<YYYY-MM-DD>/<page slug>/<seconds>`, the
+One more anchored route, `<prefix>/d/<YYYY-MM-DD>/<page slug>/<seconds>`, the
 target of the page's leaving beacon (a POST with no body, `navigator.sendBeacon`).
 It must be same-origin, as an answer POST is, and appends one `dwell` row (see
 answers.record_dwell), answering 204. Seconds is an integer 0 to 600. It exists
@@ -88,17 +88,17 @@ DRAIN_MAX = 1 << 20                # unread request body discarded after a respo
 DRAIN_SECONDS = 2.0
 REQUEST_DEADLINE = 15.0            # wall clock to receive a request, headers included
 MAX_CONNECTIONS = 16               # beyond this, 503
-MAX_STATE_TOKENS = 16              # D71: tokens one state request may name
+MAX_STATE_TOKENS = 16              # Tokens one state request may name
 MAYBE_RAN = "This may have run. Check before trying again."
 PREFIX_RE = re.compile(r"(/[A-Za-z0-9._~-]+)*")
 TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# The answer id grammar is D43's; strip its anchors so fullmatch does the work.
+# The answer id grammar is the inline buttons'; strip its anchors so fullmatch does the work.
 ANSWER_PATTERN = actions.ACTION_ID_RE.pattern.strip("^$")
-# D69: the site's own page names: index, brief, end, or <channel id>-<screen>
-# (channel ids are task.ID_RE; D74: a screen may run to several pages, at most 99 a channel).
+# The site's own page names: index, brief, end, or <channel id>-<screen>
+# (channel ids are task.ID_RE; a screen may run to several pages, at most 99 a channel).
 SLUG_PATTERN = r"index|brief|end|[a-z0-9][a-z0-9._-]{0,62}-[1-9][0-9]?"
-# D73: whole seconds 0 to 600, no leading zeros; the range is checked after the match.
+# Whole seconds 0 to 600, no leading zeros; the range is checked after the match.
 SECONDS_PATTERN = r"0|[1-9][0-9]{0,2}"
 
 SECURITY_HEADERS = {
@@ -244,8 +244,8 @@ class Handler(BaseHTTPRequestHandler):
     # Set before any request line is parsed, so an error page for an overlong
     # line can be written (send_response and log_request read these).
     command, requestline, request_version = None, "", "HTTP/1.0"
-    _json = False        # D71: set per request, only after the same-origin check
-    _end = False         # D71: the token on this request is an end-page ask
+    _json = False        # Set per request, only after the same-origin check
+    _end = False         # The token on this request is an end-page ask
 
     # -- plumbing ---------------------------------------------------------
 
@@ -353,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(doc)
 
     def _reply(self, status, result, answer, label, title, *lines):
-        """D71: the JSON reply when the page's script asked for one, else the
+        """The JSON reply when the page's script asked for one, else the
         result page. Same status either way."""
         if self._json:
             return self._send_json(status, {"result": result, "answer": answer,
@@ -361,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
         self._message(status, title, *lines)
 
     def _back_link(self, label="Back to the edition"):
-        """D71: an end-page ask goes back to the end page (`end.html` beside
+        """An end-page ask goes back to the end page (`end.html` beside
         wherever `back_url` points), anything else to `back_url`."""
         href = self.server.cfg.back_url
         if self._end:
@@ -414,13 +414,13 @@ class Handler(BaseHTTPRequestHandler):
             self.log_message("refused: host not allowed")
             return self._message(421, "Misdirected", "This host is not served here.")
         vm = srv.view_re.fullmatch(self.path) if srv.view_re else None
-        if vm:                                     # D69
+        if vm:
             return self._view(method, *vm.groups())
         dm = srv.dwell_re.fullmatch(self.path) if srv.dwell_re else None
-        if dm:                                     # D73
+        if dm:
             return self._dwell(method, *dm.groups())
         sm = srv.state_re.fullmatch(self.path)
-        if sm:                                     # D71
+        if sm:
             return self._states(method, sm.group(1).split("/"))
         m = srv.route_re.fullmatch(self.path)
         if not m:                                  # before the database is touched
@@ -452,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
                     log("refused", "cross-origin request: site=%.20r origin=%.80r" % (
                         self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")))
                     return self._message(403, "Not allowed", "Cross-site request refused.")
-                self._json = self._wants_json()     # D71: only after the origin check
+                self._json = self._wants_json()     # Only after the origin check
                 cl = self.headers.get("Content-Length")
                 if cl is not None and not (cl.isascii() and cl.isdigit()):
                     log("invalid", "bad Content-Length")
@@ -463,7 +463,7 @@ class Handler(BaseHTTPRequestHandler):
             if unmark and not (toggle and ans in offered):
                 return self._message(404, "Not found", "That answer is not offered.")
             if toggle and spent and spent["state"] in ("done", "recorded") and ans in offered:
-                # D71: the end page's asks are toggles. A tap on a flag clears it.
+                # The end page's asks are toggles. A tap on a flag clears it.
                 if row["retired_at"] is not None or now > row["expires_at"]:
                     log("expired", "retired" if row["retired_at"] is not None else "expired")
                     return self._reply(410, "closed", ans, offered[ans]["label"],
@@ -501,7 +501,7 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
     def _view(self, method, day, slug):
-        """D69: record one page view and answer 204. Same login check as an
+        """Record one page view and answer 204. Same login check as an
         answer; no token, no handler, nothing read from the request but the
         path and the login."""
         srv = self.server
@@ -531,7 +531,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _dwell(self, method, day, slug, seconds):
-        """D73: record one reading-time row and answer 204. The checks all come
+        """Record one reading-time row and answer 204. The checks all come
         before the database: a real date, seconds 0 to 600, a POST (GET and HEAD
         are 405), an allowed login, and the same-origin test an answer POST gets.
         Nothing is read from the request but the path and those headers."""
@@ -567,7 +567,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _states(self, method, tokens):
-        """D71: which of these tokens are already answered. Read-only: nothing
+        """Which of these tokens are already answered. Read-only: nothing
         is written or logged. Unknown and open tokens are left out, so the reply
         says nothing about a token the caller does not hold; for a spent one it
         gives the answer id and label, which the holder could learn by tapping."""
@@ -653,7 +653,7 @@ class Handler(BaseHTTPRequestHandler):
         if outcome == "uncertain":
             return self._reply(500, "may_have_run", ans, label, "May have run",
                                row["ask_text"], f"You chose: {label}", text, MAYBE_RAN)
-        if self._end:                       # D71: "Marked not useful: <channel>"
+        if self._end:                       # "Marked not useful: <channel>"
             return self._reply(200, "recorded", ans, label, f"Marked not useful: {label}",
                                *([text] if outcome == "done" else []))
         lines = [f"Recorded: {label}"]      # the question heads the page; the status is said once

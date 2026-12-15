@@ -1,4 +1,4 @@
-"""D47: an edition is a paged static site built from per-channel cards.
+"""An edition is a paged static site built from per-channel cards.
 
 Three stages with a file between each, so any one reruns alone:
 

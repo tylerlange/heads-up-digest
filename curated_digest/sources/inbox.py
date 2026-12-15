@@ -1,4 +1,4 @@
-"""D46: a directory other programs on this host write notifications into.
+"""A directory other programs on this host write notifications into.
 
 A producer used to hold the bot credential and call the chat API itself, which
 put a secret in every script and a second, hand-rolled throttle next to the
@@ -9,7 +9,7 @@ the engine does the rest (curation, dedup, schedule, delivery, R14).
 
 A file is the CURRENT STATE of one condition, not a queued event. Writing it
 opens or updates the item; deleting it, or setting `"state": "resolved"`,
-resolves it. That is the shape D37 already handles (FINDINGS_ARE_CURRENT), so a
+resolves it. That is the shape the check findings already handle (FINDINGS_ARE_CURRENT), so a
 condition that clears and returns alerts again, and the engine never consumes
 or deletes a producer's file. A queue would need consume-on-read, which means a
 crash between read and delivery loses the message (R14).
@@ -17,20 +17,20 @@ crash between read and delivery loses the message (R14).
 File schema, a JSON object: `title` (required string), `body`, `link`
 (http/https only, else dropped), `state` ("open" default | "resolved"),
 `expires` (epoch seconds; in the past, the file counts as absent), `tier`
-("act" default | "fyi", D57: a bundle with `show: act` withholds an fyi note;
+("act" default | "fyi", a bundle with `show: act` withholds an fyi note;
 anything but the exact string "fyi" is act). Unknown
 fields are ignored. There is no urgency field: how loudly, how often and under
 what heading a message is delivered belongs to the task that reads the
 directory, so a producer cannot escalate itself (R25).
 
 Identity is source + key (the file stem) + title, as a shell finding's is
-source + headline (D32): an unchanged title is reported once, a changed one is
+source + headline: an unchanged title is reported once, a changed one is
 a new item and alerts again. Body changes alone do not re-alert.
 
 The text is untrusted (any local process can write here) and is only ever
 rendered, never obeyed: titles and bodies are stripped of control, bidi and
 zero-width characters (textclean) and capped. Tasks reading an inbox should use
-`model: verbatim:title` (D39) so no model sees it at all.
+`model: verbatim:title` so no model sees it at all.
 
 Failure visibility (R36). A source directory that does not exist is a producer
 that has not written yet: zero items, not broken. A file that will not parse
@@ -127,7 +127,7 @@ def _link(v) -> str:
 
 
 def _tier(v) -> str:
-    """D57: only the exact string `fyi` lowers an item. Anything else, absent,
+    """Only the exact string `fyi` lowers an item. Anything else, absent,
     misspelt or the wrong type, is `act`, so a producer's typo shows a note
     rather than hiding one."""
     return "fyi" if v == "fyi" else "act"

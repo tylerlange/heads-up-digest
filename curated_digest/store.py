@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS items (
   body         TEXT,
   published_at INTEGER,            -- may be NULL: feeds lie about dates
   fetched_at   INTEGER NOT NULL,
-  tier         TEXT NOT NULL DEFAULT 'act',   -- D57: act | fyi, as the producer declared
+  tier         TEXT NOT NULL DEFAULT 'act',   -- act | fyi, as the producer declared
   PRIMARY KEY (source_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS items_seen ON items(source_id, fetched_at);
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS deliveries_task ON deliveries(task_id, sent_at);
 
--- D43: inline buttons. A button carries an opaque random token, never an item
+-- Inline buttons. A button carries an opaque random token, never an item
 -- id or a title: Telegram echoes callback data back verbatim, so anything in it
 -- is untrusted on the way in. The token is looked up here, and only these
 -- columns, written by the engine itself, ever reach the action handler.
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS action_tokens (
   created_at  INTEGER NOT NULL
 );
 
--- D43: every tap and what came of it, including the ones refused. Append-only:
+-- Every tap and what came of it, including the ones refused. Append-only:
 -- the triggers below make an UPDATE or DELETE an error, so the record of what a
 -- button did cannot be rewritten by a later bug.
 CREATE TABLE IF NOT EXISTS actions (
@@ -141,8 +141,8 @@ FIRST_RUN_CAP = 10          # R15
 # rather than an oversight: it is far longer than any renderer we have plans
 # for looks back, and short enough that the ledger stays a file you can copy.
 RETENTION_DAYS = 180
-# D57: the `reported` reason for a note its producer declared `fyi` and a
-# `show: act` bundle withheld. Distinct from `withheld` (a model's fyi, D51) so
+# The `reported` reason for a note its producer declared `fyi` and a
+# `show: act` bundle withheld. Distinct from `withheld` (a model's fyi) so
 # that an escalation to `act` re-offers only the former.
 WITHHELD_DECLARED = "withheld_declared"
 
@@ -197,17 +197,17 @@ def ingest(conn, items) -> int:
     """R13: items are retained, not consumed. Re-ingesting an item we already
     have is a no-op — the first `fetched_at` we saw is the true one, and
     overwriting it would let an edited feed resurrect old items. The one field
-    that may change is `tier` (D57)."""
+    that may change is `tier`."""
     new = 0
     for it in items:
-        tier = getattr(it, "tier", "act")     # duck-typed items predate D57
+        tier = getattr(it, "tier", "act")     # duck-typed items predate tiers
         if tier == "act":
-            # D57: a producer-declared fyi note settled as `withheld_declared`
+            # A producer-declared fyi note settled as `withheld_declared`
             # must come back when the producer says `act`. Unconditional and
             # first, on both paths: the items row may be gone (swept, R13) while
             # the tombstone is kept, and a crash after this statement leaves
             # at worst a stale items.tier that the next ingest corrects. Only the
-            # declared reason: a model's fyi judgment (D51) stays settled.
+            # declared reason: a model's fyi judgment stays settled.
             conn.execute(
                 "DELETE FROM reported WHERE source_id=? AND item_id=? "
                 "AND reason=?", (it.source_id, it.id, WITHHELD_DECLARED))
@@ -227,7 +227,7 @@ def ingest(conn, items) -> int:
 
 
 def forget_resolved(conn, source_id, current_ids) -> int:
-    """D37: drop a state-reporting source's findings that it no longer reports.
+    """Drop a state-reporting source's findings that it no longer reports.
 
     R12 ("reported once, never again") is right for events and wrong for
     states. A check headline is its identity, so without this a fault that
@@ -266,7 +266,7 @@ def candidates(conn, task_id, source_ids, limit=None,
     `watermark`. That is what makes losing the store survivable rather than
     catastrophic.
 
-    `by_fetch` names sources whose findings are states (D37, D58): their
+    `by_fetch` names sources whose findings are states: their
     `published_at` is an onset date, not a recency, so they order by
     `fetched_at` and a long-running fault is not written off first.
     """
@@ -350,13 +350,13 @@ def mark_judged(conn, task_id, rows) -> int:
 
 
 def mark_withheld(conn, task_id, rows) -> int:
-    """D51: FYI findings a bundle with `show: act` chose not to show.
+    """FYI findings a bundle with `show: act` chose not to show.
 
     Settled like a rejection (R22, no re-judging, no pile-up) and never sent
     later. Not a delivery, so it is kept apart from `delivered`, and the caller
     records it only once the run is complete (the shown part confirmed, or
     nothing to send). A note whose producer declared it `fyi` (its stored tier)
-    is recorded as `withheld_declared` instead (D57)."""
+    is recorded as `withheld_declared` instead."""
     declared = [r for r in rows if _declared_fyi(r)]
     n = _record(conn, task_id, declared, WITHHELD_DECLARED)
     return n + _record(conn, task_id,
@@ -513,7 +513,7 @@ def unchanged_sources(conn, interval_by_source, *, factor=3, at=None) -> list[di
     `record_failure` covers the loud half — 404, a parse error, a timeout. This
     covers the source that keeps saying yes and never says anything, which is
     the case nothing else in the pipeline can see: every layer downstream reads
-    "no new items" and correctly stays silent (D7).
+    "no new items" and correctly stays silent.
 
     Deliberately skips a source that is already failing. It would otherwise be
     reported twice under two different names for one underlying problem, and a

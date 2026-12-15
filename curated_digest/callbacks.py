@@ -1,7 +1,7 @@
-"""D43: `curated-digest callbacks`, the poller for inline-button taps.
+"""`curated-digest callbacks`, the poller for inline-button taps.
 
-This is the only inbound path, and it is deliberately narrow (D2 still holds
-for everything else):
+This is the only inbound path, and it is deliberately narrow (the rule against
+bidirectional chat still holds for everything else):
 
   - It asks Telegram for `callback_query` updates only. Text messages are
     never requested, and anything that is not a callback query is skipped.

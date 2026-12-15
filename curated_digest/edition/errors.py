@@ -1,4 +1,4 @@
-"""D47: the two errors every writer and the config loader share. Their own
+"""The two errors every writer and the config loader share. Their own
 module so a writer can raise them without importing the registry."""
 
 

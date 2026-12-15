@@ -1,10 +1,10 @@
 [Unit]
-Description=curated-digest edition answers (D48): record taps on ask answers
+Description=curated-digest edition answers: record taps on ask answers
 
 [Service]
 # Example unit, installed by hand like the tick (see curated-digest-tick.service).
 # Only needed when edition.yaml sets answers_url. This is a long-running
-# listener, the one daemon in this repo (D48 states the cost). It binds
+# listener, the one daemon in this repo. It binds
 # loopback only; put your reverse proxy in front of it and see docs/REFERENCE.md
 # for what the proxy must do with the identity header.
 # The action handler is the program named by CURATED_DIGEST_ACTION_HANDLER

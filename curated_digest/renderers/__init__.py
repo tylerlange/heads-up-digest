@@ -15,15 +15,15 @@ class Artifact:
     # exactly these — a renderer that caps its tiers has dropped findings the
     # curator kept, and marking those reported loses them for good (R14).
     rendered_ids: tuple[str, ...] = ()
-    # D43: inline buttons, as rows of (label, callback data). Formatting is the
+    # Inline buttons, as rows of (label, callback data). Formatting is the
     # renderer's (R28); a channel that cannot show buttons ignores them, and
     # the text still stands on its own.
     buttons: tuple = ()
-    # D45: for each row of `buttons`, the index of the body line it belongs to
+    # For each row of `buttons`, the index of the body line it belongs to
     # (split on "\n"), so a channel that splits a long message can put each
     # row under its own bullet. Empty: every row goes on the last chunk.
     button_lines: tuple = ()
-    # D45: a bundle presents several tasks' items in one message. Each entry is
+    # A bundle presents several tasks' items in one message. Each entry is
     # (task id, item ids presented), so the caller advances each member's
     # state on exactly what it showed (R14). Empty for a single task, whose
     # ids are `rendered_ids`.

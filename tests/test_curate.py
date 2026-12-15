@@ -243,7 +243,7 @@ class ProviderSeam(unittest.TestCase):
 
 
 class VerbatimCuration(unittest.TestCase):
-    """D39: `verbatim:title` delivers the item's own text with no model call, so
+    """`verbatim:title` delivers the item's own text with no model call, so
     a provider quota wall cannot stop a machine-fact alert (R42b)."""
 
     SPEC = "verbatim:title"
@@ -549,7 +549,7 @@ class GeminiInlineRetry(unittest.TestCase):
 
     def test_a_billing_failure_yields_as_billing_and_is_not_retried(self):
         """402 is the account's problem, not the task's: it must not burn the
-        task's retries (D38), and it is not worth hammering in-process."""
+        task's retries, and it is not worth hammering in-process."""
         from curated_digest.providers.gemini import GeminiProvider
         from curated_digest.providers.base import RateLimited
         with unittest.mock.patch.dict("os.environ", {"GEMINI_API_KEY": "k"}), \

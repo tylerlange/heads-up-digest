@@ -1,11 +1,11 @@
-"""D77: per-story reactions. A screen may carry `react`, a story key; the build mints a
+"""Per-story reactions. A screen may carry `react`, a story key; the build mints a
 "More like this" / "Not for me" pair under ask id `react:<key>` and the page draws one
-compact row at the end of the screen (the last page of it, when D74 split it).
+compact row at the end of the screen (the last page of it, when paging split it).
 
 Unit tests pin the card schema, the minting, the markup and where the row is drawn.
 The browser tests (headless Chrome, tests/browser.py; skipped without Chrome) pin what
 the reader sees: a tap records in place against the real answer service, and every
-page of the D74 sweep, with a reaction row on every story screen, still fits at both
+page of the paging sweep, with a reaction row on every story screen, still fits at both
 phone sizes."""
 import json
 import re
@@ -360,7 +360,7 @@ class TestInBrowser(unittest.TestCase):
                             m = json.loads(row)
                             self.assertAlmostEqual(m["h"], site.REACT_BUTTON_PX, delta=0.5)
                             self.assertGreaterEqual(m["nav"] - m["bottom"], 24 - 0.5,
-                                                    "row under 24px from the pager")   # D78: the mis-tap guard
+                                                    "row under 24px from the pager")   # The mis-tap guard
                             if m["above"] is not None:
                                 self.assertGreaterEqual(m["above"], 12 - 0.5)
                             for h, left, right in m["t"]:
@@ -406,7 +406,7 @@ class TestInBrowser(unittest.TestCase):
 
 @unittest.skipUnless(_chrome(), "no Chrome to render with")
 class TestTapInPlace(ReactCase):
-    """The real answer service behind one origin, as D71's tests have it."""
+    """The real answer service behind one origin, as the answer-service tests have it."""
 
     def open_page(self, size, name="a-1.html"):
         self.setup_react()
@@ -421,7 +421,7 @@ class TestTapInPlace(ReactCase):
 
     def tap_in_place(self, size):
         c, front = self.open_page(size)
-        # D78: on a short story the row follows the last block, 12px under it
+        # On a short story the row follows the last block, 12px under it
         gap = c.eval("(() => { const r = document.querySelector('.b-react');"
                      " return r.getBoundingClientRect().top"
                      " - r.previousElementSibling.getBoundingClientRect().bottom; })()")
@@ -513,7 +513,7 @@ class TestTapInPlace(ReactCase):
                          "✓ Not for me")
 
     def test_the_answer_service_is_what_records_with_script_off(self):
-        # Without script the form posts to the service (D68): same URL, same token.
+        # Without script the form posts to the service: same URL, same token.
         self.setup_edition(story(("Short", "short-1", [TEXT])))
         self.build()
         srv = self.serve(argv=None)

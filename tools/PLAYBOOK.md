@@ -36,8 +36,8 @@ Run one iteration by hand first and read the diff before letting it go unattende
    `CLAUDE_CONFINE_ROOTS` plus a PreToolUse hook, not by the model agreeing.
 6. **Pausable.** `curated-digest pause` hands the usage window back to an
    interactive session without killing work in flight (H16, H17).
-7. **Decisions are not relitigated.** An item that conflicts with
-   docs/DECISIONS.md stays unchecked with a note.
+7. **Requirements are not relitigated.** An item that conflicts with
+   docs/REQUIREMENTS.md stays unchecked with a note.
 
 ## Who did what
 
@@ -60,7 +60,7 @@ reliability checks, and the injection regression fixtures.
 
 Format: trigger, lesson, status (graduated to where, or accepted).
 
-### L1. Full system prompt beats the slim one (was D31)
+### L1. Full system prompt beats the slim one
 - **Trigger:** a measured A/B: three identical work items per arm from the same
   commit, same model, isolated worktrees, blind review. Full: $8.44, 0
   correctness bugs. Slim (house-style.md only): $7.35, 2 bugs, both silent
@@ -97,13 +97,13 @@ Format: trigger, lesson, status (graduated to where, or accepted).
   anything referencing a path across repos needs a behavioural check.
 - **Status:** graduated: `verify.sh`, R45, R49.
 
-### L5. Delegation saves context, not quota (was D11)
+### L5. Delegation saves context, not quota
 - **Trigger:** fanning out subagents did not stretch the usage window.
 - **Lesson:** subagents draw on the same pool; use them to keep the
   orchestrator's context small, one agent unless lanes are independent.
 - **Status:** accepted practice (table above).
 
-### L6. Spec tooling deferred (was D10)
+### L6. Spec tooling deferred
 - **Trigger:** a spec framework fit well in principle (specs survive session
   boundaries; a spec is easier for a non-engineer to review than a diff).
 - **Lesson:** skipped to avoid ceremony before the first thing shipped.

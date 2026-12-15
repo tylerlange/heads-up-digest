@@ -1,10 +1,10 @@
-"""D47: the fictional sample `edition init` writes. Every value is invented;
+"""The fictional sample `edition init` writes. Every value is invented;
 the cards use the `file` writer so the sample builds with no scripts and no
 network, and they exercise every block type."""
 import json
 
 EDITION_YAML = """\
-# D47: an edition is a home screen of tiles, one per channel, in this order.
+# An edition is a home screen of tiles, one per channel, in this order.
 title: Sample Edition
 channels:
   - almanac
@@ -13,15 +13,15 @@ channels:
 # theme: path/to/theme-dir        # default: the built-in theme
 # site_dir: path/to/site          # default: <state dir>/edition/site
 # limits: {max_blocks_per_screen: 12, max_chars_per_screen: 1400}
-# D48: answers. Set answers_url to the path your reverse proxy serves
+# Answers. Set answers_url to the path your reverse proxy serves
 # `curated-digest edition answers serve` under; unset, asks render as plain text.
 # answers_url: /morning/a
-# end: {feedback: true}            # D56, D71: end page, "Not useful today? Tap each one."; needs answers_url
+# end: {feedback: true}            # End page, "Not useful today? Tap each one."; needs answers_url
 # back_url: ../../                 # where "Cancel" and "Back" go from a confirm page
-# views: false                   # D69: with answers_url set, pages report loads (owner logins only, kept locally); false turns that off
+# views: false                   # With answers_url set, pages report loads (owner logins only, kept locally); false turns that off
 # allowed_hosts: [tap.example.net]   # the host your proxy serves; others get 421
 # allowed_logins: [reader-login]   # Tailscale-User-Login values; see REFERENCE
-# external_asks: [rate-deck]       # D72: ids `edition answers mint-external` may mint asks under (not channels); needs answers_url
+# external_asks: [rate-deck]       # Ids `edition answers mint-external` may mint asks under (not channels); needs answers_url
 """
 
 CHANNELS = {
@@ -55,7 +55,7 @@ writer:
   path: cards/numbers.json
 """
 
-# D49: a model channel, written by `edition init` but deliberately NOT listed in
+# A model channel, written by `edition init` but deliberately NOT listed in
 # EDITION_YAML, so building the sample never calls a model. List it under
 # `channels:` and give `model` a real provider:model to use it.
 MODEL_CHANNEL = {
@@ -88,8 +88,8 @@ CARDS = {
         "channel": "almanac",
         "generated_at": "2026-01-01T06:00:00+00:00",
         "tile": {"fact": "Sunrise 7:21, sunset 16:48", "detail": "Day length +1 min",
-                 "trend": [8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8],   # D66: the front-page mini trend
-                 "fyi": True},   # D67: nothing here needs the reader; it goes on the In brief page
+                 "trend": [8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8],   # The front-page mini trend
+                 "fyi": True},   # Nothing here needs the reader; it goes on the In brief page
         "screens": [
             {"title": "Today", "blocks": [
                 {"type": "figures", "items": [
@@ -170,7 +170,7 @@ CARDS["numbers"] = {
                 {"label": "Press", "value": -9.5, "text": "-9.5%", "tone": "bad"}]},
             {"type": "spark", "label": "Weekly volume, 12 weeks", "text": "-6%", "dir": "down",
              "usual": 17, "x_start": "12 wk ago", "x_end": "this wk",
-             "x_ticks": [{"at": 6, "label": "wk 7"}],   # D66
+             "x_ticks": [{"at": 6, "label": "wk 7"}],
              "band": {"from": 1, "to": 4, "label": "deload"},
              "mark": {"at": 9, "label": "new plan"},
              "values": [14, 15.2, 15.8, 17, 16.4, 18.1, 19.5, 18.8, 20.1, 19.4, 19.4, 18.2]}]},

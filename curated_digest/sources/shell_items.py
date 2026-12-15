@@ -1,9 +1,9 @@
-"""D44: a check that reports several independent findings at once.
+"""A check that reports several independent findings at once.
 
-`shell` makes the first line of stdout the one item a check can report (D32).
+`shell` makes the first line of stdout the one item a check can report.
 That is right for a disk check and wrong for a list: five new job postings or
 three finished builds are five or three findings, each of which the reader may
-want to act on separately (D43 puts a button on each). Folding them into one
+want to act on separately (each gets a button). Folding them into one
 headline makes them one item, one button, and one identity that changes
 whenever any member of the set does.
 
@@ -15,13 +15,13 @@ output cap). Only exit 1's stdout differs: one JSON object per line,
      "published": "2026-12-12T08:30:00Z"}
 
 `id` and `title` are required; `body`, `url` and `published` are optional.
-`published` (D58) is an ISO 8601 date or date-time, when the thing itself
+`published` is an ISO 8601 date or date-time, when the thing itself
 happened or was published (not when the check ran). It becomes the item's
 `published_at`, which curation and the edition writer already show; one that
 is malformed is dropped, not an error: a wrong date must not hide a finding. The id is the
 item's identity for dedup and is what an action handler receives, so it must
 be stable for as long as the condition lasts and carry whatever the handler
-needs to find the thing again. Findings are states (D37): one the check stops
+needs to find the thing again. Findings are states: one the check stops
 emitting is forgotten, and its return alerts again.
 
 Anything malformed (a line that is not an object, a missing field, a bad id, a
@@ -42,7 +42,7 @@ MAX_ITEMS = 50
 ID_MAX = 200
 TITLE_CHARS = shell.TITLE_CHARS
 BODY_CHARS = shell.BODY_CHARS
-# D58: `YYYY-MM-DD`, or a date-time to the minute or second with an optional
+# `YYYY-MM-DD`, or a date-time to the minute or second with an optional
 # fraction and a `Z` or numeric offset (none means UTC). Nothing looser:
 # fromisoformat alone would take `20261212`, week dates and more.
 PUBLISHED_RE = re.compile(
@@ -66,7 +66,7 @@ def valid_id(v) -> bool:
 
 
 def parse_published(v, fetched_at) -> int | None:
-    """D58: an ISO 8601 string to epoch seconds UTC, else None. Strict, and a
+    """An ISO 8601 string to epoch seconds UTC, else None. Strict, and a
     miss is silent because the field is optional: any non-string, any other
     shape, an impossible date, a year before 2000 or a time more than a day
     ahead of the fetch is dropped."""

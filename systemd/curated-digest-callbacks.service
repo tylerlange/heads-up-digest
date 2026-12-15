@@ -1,5 +1,5 @@
 [Unit]
-Description=curated-digest inline-button poller (D43): answer taps, then exit
+Description=curated-digest inline-button poller: answer taps, then exit
 
 [Service]
 Type=oneshot

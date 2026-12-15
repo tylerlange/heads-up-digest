@@ -1,4 +1,4 @@
-"""D43/D44: inline buttons on the way out, and checks that report several
+"""Inline buttons on the way out, and checks that report several
 findings. The poller (the way back in) is in test_callbacks.py.
 
 What these pin: a task's `actions` are validated strictly; each presented item
@@ -320,7 +320,7 @@ class ShellItems(unittest.TestCase):
 
 
 class ShellItemsPublished(unittest.TestCase):
-    """D58: an optional, strictly validated ISO `published` becomes published_at."""
+    """An optional, strictly validated ISO `published` becomes published_at."""
     NOW = 1_797_000_000          # 2026-12-11T13:20:00Z
 
     def pub(self, value, **extra):

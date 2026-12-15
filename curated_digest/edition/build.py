@@ -1,4 +1,4 @@
-"""D47: the write stage and the edition store.
+"""The write stage and the edition store.
 
     <state dir>/edition/editions/<YYYY-MM-DD>/<channel>.json   one card each
     <state dir>/edition/editions/<YYYY-MM-DD>/edition.json     the manifest
@@ -8,7 +8,7 @@ whose writer or card failed is never dropped from it (R36): it is `stale`
 (the last good card, marked with the date it dates from) or `unavailable`,
 and carries the error text, so a broken channel cannot look like a quiet one.
 
-D63: a channel whose writer printed a valid sit-out card is `sat_out`, with its
+A channel whose writer printed a valid sit-out card is `sat_out`, with its
 `reason`: an explicit declaration that today has nothing worth the reader's time,
 not a failure. The card is stored like any other so a re-render reads the same
 decision, and the renderer leaves the channel off the edition entirely.
@@ -72,7 +72,7 @@ def read_manifest(cfg, day):
 def _last_good(cfg, channel, before, limits):
     """The newest stored card for `channel` from a date earlier than `before`,
     as (Card, date it dates from). A card that no longer validates is skipped:
-    stale content must meet the same contract as fresh content (R31). D63: a
+    stale content must meet the same contract as fresh content (R31). A
     sit-out is skipped too; it is a decision for its day, not content, so a
     later failure falls back to the last real card and never to a sit-out."""
     root = editions_root(cfg)
@@ -103,7 +103,7 @@ SIT_OUT_MAX_AHEAD = timedelta(minutes=10)   # clock skew
 
 
 def _check_sit_out_fresh(c, now):
-    """D63, R36: a sit-out is accepted only if it was written for this build. A
+    """R36: a sit-out is accepted only if it was written for this build. A
     writer that is stuck replaying an old sit-out card (or a clock that is wrong)
     must not turn into a quiet day, so a stale or future stamp is a failure and
     takes the stale/unavailable path. A naive stamp or `now` is UTC."""
@@ -131,9 +131,9 @@ def build(date, *, cfg=None, now=None) -> dict:
                  "status": "ok", "stale_since": None, "error": None}
         if ch.lead:
             entry["lead"] = True
-        if not ch.end_feedback:  # D70: left out of the end-page ask; stored only when false
+        if not ch.end_feedback:  # Left out of the end-page ask; stored only when false
             entry["end_feedback"] = False
-        if ch.placeholder:  # D56: counts as not OK until a later step clears it
+        if ch.placeholder:  # Counts as not OK until a later step clears it
             entry["placeholder"] = True
         try:
             text = chan.WRITERS[ch.writer["type"]].run(ch.writer, cfg.edition_dir,
@@ -143,7 +143,7 @@ def build(date, *, cfg=None, now=None) -> dict:
             if isinstance(c, cardmod.SitOut):
                 _check_sit_out_fresh(c, now)
             atomic_write(out / f"{ch.id}.json", cardmod.to_json(c))
-            if isinstance(c, cardmod.SitOut):   # D63: wins over a D56 placeholder
+            if isinstance(c, cardmod.SitOut):   # Wins over a placeholder
                 entry.update(status="sat_out", reason=c.reason)
                 entry.pop("placeholder", None)
                 summary["sat_out_reasons"][ch.id] = c.reason

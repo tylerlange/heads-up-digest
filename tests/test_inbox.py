@@ -1,6 +1,6 @@
-"""D46: the inbox source and `notify`.
+"""The inbox source and `notify`.
 
-What matters here: a file is a state (written opens, deleted resolves, D37), a
+What matters here: a file is a state (written opens, deleted resolves), a
 broken file is visible without taking the rest down (R36), a producer cannot
 reach outside its directory or escalate itself, and nothing a producer writes
 is obeyed.

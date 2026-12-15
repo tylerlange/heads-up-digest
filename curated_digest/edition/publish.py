@@ -1,4 +1,4 @@
-"""D47: delivery of a rendered site. R4: knows nothing about what produced
+"""Delivery of a rendered site. R4: knows nothing about what produced
 the files; it takes {relative path: content} and a directory.
 
 A reader (a browser on the device) never sees a half-written site: the new
