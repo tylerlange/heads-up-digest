@@ -581,6 +581,32 @@ READ_JS = """JSON.stringify((() => {
 
 
 @unittest.skipUnless(_chrome(), "no Chrome to render with")
+class TestSparkUsesSpareHeight(unittest.TestCase):
+    """A spark alone on a screen grows past its 150px default into the spare height,
+    to at most twice the default, and the page still does not scroll."""
+
+    def test_spark_grows_within_its_cap(self):
+        entries = [("sp", "ok", card("sp", ("Trend", [
+            spark("Average queue time", usual=7, x_start="12 wk ago", x_end="this wk"),
+            text(60)])))]
+        with tempfile.TemporaryDirectory() as t:
+            out, _ = render(entries, t)
+            srv = browser.SiteServer(out)
+            self.addCleanup(srv.close)
+            page = next(n for n in sorted(p.name for p in out.glob("sp-*.html")))
+            for size in SIZES:
+                c = browser.Chrome(_chrome(), size)
+                self.addCleanup(c.close)
+                c.goto(srv.url(page))
+                h = float(c.eval("document.querySelector('.spark-big').getBoundingClientRect().height"))
+                r = json.loads(c.eval(READ_JS))
+                with self.subTest(size=size):
+                    self.assertGreater(h, 240, "chart did not use the spare height")
+                    self.assertLessEqual(h, site.SPARK_MAX_PX + 0.5)
+                    self.assertLessEqual(r["h"], size[1], "page scrolls")
+
+
+@unittest.skipUnless(_chrome(), "no Chrome to render with")
 class TestEveryPageFits(unittest.TestCase):
     """The acceptance test for the page-fit rule: the fictional sweep, at both phone sizes."""
 

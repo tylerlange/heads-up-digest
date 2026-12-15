@@ -267,6 +267,8 @@ def _bars(b) -> str:
 # spare screen height and the labels stay on their marks.
 SPARK_VW, SPARK_VH = 300, 100   # the plot's own units; stretched to the grid cell
 SPARK_TOP, SPARK_BOTTOM = 8, 92
+SPARK_PX = 150                  # the chart's budgeted height (see _geom); the theme lets it grow to twice this
+SPARK_MAX_PX = 2 * SPARK_PX     # theme.css .spark-big max-height
 SPARK_XROW = 22                 # px, the row of start and end labels when given
 
 
@@ -1688,7 +1690,7 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
     if isinstance(b, cardmod.Spark):
         chip = _tw(f"{ARROWS.get(b.dir, '')} {b.text}", 16, True) + 10 if b.text else 0
         x_row = 22 if (b.x_start or b.x_end or b.x_ticks) else 0
-        return 0, 26 * _wrap(b.label, w - chip, 20, True) + 4 + 150 + x_row, gap
+        return 0, 26 * _wrap(b.label, w - chip, 20, True) + 4 + SPARK_PX + x_row, gap
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
