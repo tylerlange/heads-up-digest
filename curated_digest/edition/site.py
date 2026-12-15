@@ -1974,7 +1974,15 @@ def _brief_pages(briefed, cards):
             pages.append(cur)
             cur = []
         cur.append(e)
-    return pages + [cur] if cur else pages
+    pages = pages + [cur] if cur else pages
+    if len(pages) > 1:   # same page count, rows spread evenly rather than a lone row last
+        q, r = divmod(len(briefed), len(pages))   # ceil(n / pages) rows first, then one fewer
+        sizes = [q + (k < r) for k in range(len(pages))]
+        at = [sum(sizes[:k]) for k in range(len(pages) + 1)]
+        even = [briefed[at[k]:at[k + 1]] for k in range(len(pages))]
+        if all(fits(pg) for pg in even):
+            return even
+    return pages
 
 
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,

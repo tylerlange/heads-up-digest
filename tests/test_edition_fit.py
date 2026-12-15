@@ -17,6 +17,7 @@ import json
 import re
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -520,6 +521,36 @@ class TestPaginate(unittest.TestCase):
             self.assertRegex(slug, f"^(?:{serve.SLUG_PATTERN})$")
         for slug in ("gym-0", "gym-100", "gym-", "gym"):
             self.assertNotRegex(slug, f"^(?:{serve.SLUG_PATTERN})$")
+
+
+class TestBriefBalance(unittest.TestCase):
+    """The In brief rows are spread over the pages greedy filling needs, not stacked on
+    the first with a lone row on the last."""
+
+    @staticmethod
+    def pages(n, detail=None):
+        tile = types.SimpleNamespace(detail=detail)
+        briefed = [{"id": f"f{i}"} for i in range(n)]
+        cards = {e["id"]: types.SimpleNamespace(tile=tile) for e in briefed}
+        return [len(pg) for pg in site._brief_pages(briefed, cards)]
+
+    def test_rows_are_balanced_with_the_same_page_count(self):
+        per_page = max(n for n in range(1, 30) if len(self.pages(n)) == 1)
+        for extra in (1, 2, per_page - 1):
+            n = per_page + extra
+            sizes = self.pages(n)
+            with self.subTest(n=n):
+                self.assertEqual(len(sizes), 2)
+                self.assertEqual(sum(sizes), n)
+                self.assertEqual(sizes, [-(-n // 2), n // 2])
+        n = 2 * per_page + 1
+        sizes = self.pages(n)
+        self.assertEqual(len(sizes), 3)
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_a_full_page_is_unchanged(self):
+        per_page = max(n for n in range(1, 30) if len(self.pages(n)) == 1)
+        self.assertEqual(self.pages(per_page), [per_page])
 
 
 class TestTargets(unittest.TestCase):

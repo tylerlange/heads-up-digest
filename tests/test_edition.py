@@ -3446,9 +3446,13 @@ class TestBriefFit(EditionCase):
         return json.loads(html.unescape(m.group(1)))
 
     def test_eight_items_with_a_one_line_detail_fit_without_scrolling(self):
-        files = self.build(9, detail=self.DETAIL)
-        self.assertIn("brief-2.html", files)           # the ninth is on the second page
-        self.assertIn("9 items \N{MIDDLE DOT} 1 / 2", files["brief.html"])
+        files = self.build(8, detail=self.DETAIL)
+        self.assertNotIn("brief-2.html", files)
+        self.assertIn("8 items", files["brief.html"])
+        nine = self.build(9, detail=self.DETAIL)       # the ninth takes a second page: 5 and 4, not 8 and 1
+        self.assertIn("9 items \N{MIDDLE DOT} 1 / 2", nine["brief.html"])
+        self.assertEqual(nine["brief.html"].count('class="brief-item'), 5)
+        self.assertEqual(nine["brief-2.html"].count('class="brief-item'), 4)
         for size in self.WIDTHS:
             with self.subTest(size=size):
                 r = self.measure(files, size)
@@ -3479,7 +3483,7 @@ class TestBriefFit(EditionCase):
     def test_a_detail_is_one_line_on_a_narrow_phone(self):
         """Up to 380px wide a long detail is cut to one line, so a row is not taller
         at 360 than at 412 (the page is cut for the taller of the two)."""
-        files = self.build(8, detail=self.LONG_DETAIL)
+        files = self.build(self.CAP_TWO, detail=self.LONG_DETAIL)
         r = self.measure(files, (360, 740))
         self.assertEqual(len(r["items"]), self.CAP_TWO)
         self.assertLessEqual(r["sh"], 740)
@@ -3488,12 +3492,13 @@ class TestBriefFit(EditionCase):
 
     def test_two_line_details_cap_the_capacity_at_412(self):
         """With every detail two lines (412 wide), six fit on a page; the next is not
-        squeezed on, it goes to a second page, so no page scrolls."""
+        squeezed on, it goes to a second page, so no page scrolls. The two pages
+        share the rows, so the first holds four of seven."""
         for count in (self.CAP_TWO, self.CAP_TWO + 1):
             files = self.build(count, detail=self.LONG_DETAIL)
             r = self.measure(files, (412, 714))
             self.assertLessEqual(r["sh"], 714, count)
-            self.assertEqual(len(r["items"]), self.CAP_TWO, count)
+            self.assertEqual(len(r["items"]), -(-count // (2 if count > self.CAP_TWO else 1)), count)
             self.assertEqual("brief-2.html" in files, count > self.CAP_TWO)
 
 
