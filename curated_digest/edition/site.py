@@ -390,6 +390,29 @@ def _spark_usual_gutter(uy, ly):
     return max(opts, key=gap)
 
 
+def _nice_step(span) -> float:
+    """The smallest 1, 2, 2.5, 5 or 10 times a power of ten that is at least a
+    quarter of `span`: the tick step of an axis that carries about four intervals."""
+    want = span / 4
+    exp = math.floor(math.log10(want))
+    for m in (1, 2, 2.5, 5, 10):
+        step = m * 10 ** exp
+        if step >= want * (1 - 1e-9):
+            return step
+    return 10 ** (exp + 1)
+
+
+def _nice_range(lo, hi):
+    """`lo` and `hi` widened to whole multiples of a nice step, so the axis labels
+    read as round numbers (536.8 reads 540). A flat series is returned as it is."""
+    if hi <= lo:
+        return lo, hi
+    step = _nice_step(hi - lo)
+    places = max(0, 1 - math.floor(math.log10(step)))
+    return (round(math.floor(lo / step + 1e-9) * step, places),
+            round(math.ceil(hi / step - 1e-9) * step, places))
+
+
 def _spark_mid(lo, hi):
     """The scale's midpoint, rounded to the precision of the end labels (a
     17.5 between 14 and 21 reads 18, a 17.05 between 14 and 20.1 reads 17.1, half
@@ -414,7 +437,7 @@ def _spark_chart(b) -> str:
     sits in the stretched plot."""
     vals = list(b.values)
     scale = vals + ([b.usual] if b.usual is not None else [])
-    lo, hi = min(scale), max(scale)
+    lo, hi = _nice_range(min(scale), max(scale))
     span = (hi - lo) or 1.0
     top, bottom = SPARK_TOP, SPARK_BOTTOM
     lo_t, hi_t, last_t = _label_num(lo), _label_num(hi), _label_num(vals[-1])

@@ -7,6 +7,7 @@ import contextlib
 import html
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -325,6 +326,23 @@ class TestCharts(unittest.TestCase):
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertIn("points=", flat)
 
+    def test_spark_axis_ends_are_nice_ticks(self):
+        self.assertEqual(site._nice_range(480.3, 536.8), (480, 540))
+        self.assertEqual(site._nice_range(0.12, 0.47), (0.1, 0.5))
+        self.assertEqual(site._nice_range(-3.2, 7.9), (-5, 10))
+        self.assertEqual(site._nice_range(2, 2), (2, 2))
+        for lo, hi in ((480.3, 536.8), (17.05, 20.1), (1234, 98765), (0.003, 0.0071)):
+            nlo, nhi = site._nice_range(lo, hi)
+            self.assertLessEqual(nlo, lo)
+            self.assertGreaterEqual(nhi, hi)
+            step = site._nice_step(hi - lo)
+            mant = step / 10 ** math.floor(math.log10(step))
+            self.assertTrue(any(abs(mant - m) < 1e-9 for m in (1, 2, 2.5, 5)), step)
+        h = self.html({"type": "spark", "label": "l", "values": [490.5, 510, 536.8, 500]})
+        ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
+        self.assertEqual(ticks[:2], ["540", "480"])
+        self.assertNotIn("536.8", "".join(ticks))
+
     def test_spark_has_axis_labels_last_point_and_usual_line(self):
         """Low and high are labelled at the axis ends (no separate row), the
         last point is labelled, `usual` is a dashed line labelled "usual"."""
@@ -346,7 +364,7 @@ class TestCharts(unittest.TestCase):
         self.assertNotIn("spark-usual", plain)
         # The scale includes `usual`, so a reference line outside the data stays on the chart.
         wide = self.html(dict(self.S, usual=10))
-        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])   # no midpoint beside usual
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "0"])   # no midpoint beside usual; the scale is widened to 0..10
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertEqual(flat.count("spark-tick"), 1)
         # The height belongs to the theme (it grows into spare screen height),
@@ -458,7 +476,7 @@ class TestCharts(unittest.TestCase):
         """The mark label is an obstacle. Mark at 5 of 10 puts its label (to the rule's
         right) across the usual label's right-end span, and the line there is far enough below
         that the label would otherwise go above the usual line and onto the mark label."""
-        values = [10, 1] + [5.7] * 8
+        values = [10, 0] + [4] * 8
         kind, box, h = self.usual_place(values, 7.5, mark={"at": 5, "label": "plan"})
         mx = re.search(r'<line class="spark-mark" x1="([\d.]+)"', h)
         mark_pct = float(mx.group(1)) / site.SPARK_VW * 100
@@ -813,22 +831,22 @@ class TestRicherCharts(unittest.TestCase):
         self.assertEqual(len(area), 10 + 2)
         self.assertTrue(area[-1].endswith(",92") and area[-2].endswith(",92"))   # closed down to the axis
         self.assertEqual(plot.count('class="spark-grid"'), 1)
-        # the gridline sits at the rounded label value (5 on a 1..8 scale), not the exact middle
-        self.assertRegex(plot, r'<line class="spark-grid" x1="0" y1="44" x2="300" y2="44"/>')
+        # the gridline sits at the midpoint of the widened scale (0..8, so 4)
+        self.assertRegex(plot, r'<line class="spark-grid" x1="0" y1="50" x2="300" y2="50"/>')
         self.assertTrue(plot.index("spark-grid") < plot.index("spark-axis"))      # drawn first
         ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
-        self.assertEqual(ticks, ["1", "5"])           # 8 is the last point's own label; 4.5 is not whole between whole ends: rounds half up
-        self.assertRegex(h, r'<text class="spark-tick" x="\d+" y="44%" dy="5" text-anchor="end">5</text>')
+        self.assertEqual(ticks, ["0", "4"])   # 8 is the last point's own label; the 1..8 scale is widened to 0..8, midpoint 4
+        self.assertRegex(h, r'<text class="spark-tick" x="\d+" y="50%" dy="5" text-anchor="end">4</text>')
         self.assertEqual(h.count('class="spark-axis"'), 5)
         self.assertNotIn("<text", plot)
 
     def test_axis_end_label_is_not_repeated_by_the_last_point(self):
-        h = self.html(dict(self.S, values=[460, 300, 75]))
-        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h), ["460", "268"])
+        h = self.html(dict(self.S, values=[500, 300, 100]))
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h), ["500", "300"])
         self.assertEqual(h.count('class="spark-axis"'), 5)      # axis, baseline and all three ticks stay
-        self.assertIn(">75<", h)                                # said once, by the end point
-        h = self.html(dict(self.S, values=[75, 300, 460, 100]))
-        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)[:2], ["460", "75"])
+        self.assertIn(">100<", h)                               # said once, by the end point
+        h = self.html(dict(self.S, values=[75, 300, 460, 100]))   # widened to 0..500
+        self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)[:2], ["500", "0"])
 
     def test_midpoint_label_formatting(self):
         mid = lambda vals, **kw: re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>',
@@ -836,11 +854,11 @@ class TestRicherCharts(unittest.TestCase):
         self.assertEqual(mid([10, 20]), ["10", "15"])    # each series ends at its high, labelled by the end point
         self.assertEqual(mid([0, 1000]), ["0", "500"])
         self.assertEqual(mid([0.5, 1.5]), ["0.5", "1"])
-        self.assertEqual(mid([1.25, 2.5]), ["1.25", "1.88"])    # a non-whole scale keeps its decimals
+        self.assertEqual(mid([1.25, 2.5]), ["1", "1.8"])    # widened to 1..2.5; a non-whole scale keeps its decimals
         self.assertEqual(mid([3, 4]), ["3"])                      # 3.5 rounds to 4, the same text as the high: skipped
         self.assertEqual(mid([2, 3]), ["2"])                      # 2.5 rounds to 3: skipped
         self.assertEqual(mid([2, 4]), ["2", "3"])
-        self.assertEqual(mid([1, 2], usual=9), ["9", "1"])             # `usual` is the reference: no midpoint
+        self.assertEqual(mid([1, 2], usual=9), ["10", "0"])           # `usual` is the reference: no midpoint
         self.assertNotIn("spark-grid", self.html(dict(self.S, values=[1, 2], usual=9)))
 
     def test_sub_precision_span_draws_no_midpoint(self):
