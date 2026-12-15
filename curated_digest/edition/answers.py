@@ -1,7 +1,7 @@
-"""D48: the answers store. Tokens minted at build, and the append-only log.
+"""The answers store. Tokens minted at build, and the append-only log.
 
 The edition keeps its own SQLite file, `<state dir>/edition/answers.db`, and
-does not use the engine ledger. D47 says the edition touches nothing of the
+does not use the engine ledger. The edition touches nothing of the
 digest pipeline's ledger or store, and the answer service is a long-lived
 process that should hold no handle on it: if it were compromised, the
 worst reach is this one file, which holds questions and taps and no credentials.
@@ -10,9 +10,9 @@ worst reach is this one file, which holds questions and taps and no credentials.
                  edition date, channel, ask id, ask text, the allowed answers
                  (JSON), created_at. The page the reader taps only ever names
                  the token and an answer id; everything else is read from this
-                 row, never from the URL (D48).
+                 row, never from the URL.
   answer_log     every request on a real token by an allowed caller,
-                 append-only by trigger (as `actions` is for D43), with the
+                 append-only by trigger (as `actions` is for buttons), with the
                  outcome. Unknown tokens and refused logins get a stderr line
                  instead, so an unauthenticated caller cannot grow the table.
   token_state    the one small mutable table: a token's presence here means it
@@ -23,7 +23,7 @@ worst reach is this one file, which holds questions and taps and no credentials.
                  retry. A timeout, a crash, a killed service or a failed
                  write leaves `started`: spent, and shown as "may have run".
 
-D56, reworked in D71: the end page can carry asks that no card declares, one per
+The end page can carry asks that no card declares, one per
 channel, "Not useful today?", each with the one answer "<channel title>". A tap
 flags that channel as not worth reading. Each is an ask like any other with its
 own token, keyed (edition date, "_end", "not-worth-it:<channel id>"); the answer
@@ -34,8 +34,8 @@ recorded tap carries the edition date and the channel id, and `answers list
 --json` returns them as `date`, `channel: "_end"`, `ask_id: "not-worth-it:<channel
 id>"` and `answer: <channel id>`. The handler is run as `<handler> edition:_end
 <channel id> not-worth-it`. Any number of channels may be flagged in an edition.
-Rows from before D71 have `ask_id: "not-worth-it"` and `answer` a channel id or
-"all-good" (one answer per edition); they stay readable. A viewed end page (D69)
+Rows from before the per-channel asks have `ask_id: "not-worth-it"` and `answer` a channel id or
+"all-good" (one answer per edition); they stay readable. A viewed end page
 with no flags means nothing was flagged.
 
 These asks are toggles (the one exception to "one answer per token"): a tap on a
@@ -48,7 +48,7 @@ state: a flag that was cleared is left out (with `include_cleared`, the history
 is returned, `cleared` rows included). Only a settled flag (`done`, `recorded`)
 can be cleared; a flag whose handler may have run (`started`) stays spent.
 
-D69: `views` is the reading signal: one row per page load of an edition page,
+`views` is the reading signal: one row per page load of an edition page,
 written by the answer service when the page's beacon image is fetched.
 
   views          at (epoch seconds), login (the proxy's Tailscale-User-Login,
@@ -57,11 +57,11 @@ written by the answer service when the page's beacon image is fetched.
                  only what the beacon sends: no address, no user agent, no
                  token. Read it with `edition views list --json`.
 
-D72: asks that no card declares (an operator tool's own page) are minted by
+Asks that no card declares (an operator tool's own page) are minted by
 `mint_external` under a channel id listed in `external_asks`, with the same rows,
 rules and handler call as a card's ask.
 
-D73: `dwell` is the reading time: one row per stretch a page was visible, written
+`dwell` is the reading time: one row per stretch a page was visible, written
 when the page's script sends its leaving beacon.
 
   dwell          at (epoch seconds), login, edition date, page slug, seconds
@@ -71,7 +71,7 @@ when the page's script sends its leaving beacon.
 
 An ask is identified by (edition date, channel, ask id). Once any token for
 that triple is spent, a build mints nothing for it and the page shows it as
-answered; a changed ask before any answer retires the old token (D48).
+answered; a changed ask before any answer retires the old token.
 """
 import json
 import os
@@ -91,16 +91,16 @@ TOKEN_KEEP = 30 * 86400                    # rows are pruned well after they sto
 OUTCOMES = ("started", "done", "failed", "uncertain", "recorded", "duplicate",
             "expired", "refused", "ignored", "invalid", "cleared")
 DETAIL_MAX = 500
-VIEW_DEDUPE_SECONDS = 10                   # D69: an identical view inside this is not a new row
-VIEWS_PER_HOUR_MAX = 600                   # D69: a flood stops growing the table (one reader makes dozens a day)
-DWELL_MAX_SECONDS = 600                    # D73: the longest stretch a row can claim
-DWELL_DEDUPE_SECONDS = 10                  # D73: an identical (login, date, slug, seconds) inside this is not a new row
-DWELLS_PER_HOUR_MAX = 600                  # D73: a flood stops growing the table
+VIEW_DEDUPE_SECONDS = 10                   # An identical view inside this is not a new row
+VIEWS_PER_HOUR_MAX = 600                   # A flood stops growing the table (one reader makes dozens a day)
+DWELL_MAX_SECONDS = 600                    # The longest stretch a row can claim
+DWELL_DEDUPE_SECONDS = 10                  # An identical (login, date, slug, seconds) inside this is not a new row
+DWELLS_PER_HOUR_MAX = 600                  # A flood stops growing the table
 
-FEEDBACK_CHANNEL = "_end"               # D56: the pseudo-channel the end page's ask lives under
+FEEDBACK_CHANNEL = "_end"               # The pseudo-channel the end page's ask lives under
 FEEDBACK_ASK_ID = "not-worth-it"        # the handler's third argument; the stored ask id is this + ":<channel id>"
-FEEDBACK_TOGGLE_PREFIX = FEEDBACK_ASK_ID + ":"   # D71: ask ids that are toggles
-FEEDBACK_ALL_GOOD = "all-good"          # D71: no longer offered; old rows keep it, and no channel may take it as an id
+FEEDBACK_TOGGLE_PREFIX = FEEDBACK_ASK_ID + ":"   # Ask ids that are toggles
+FEEDBACK_ALL_GOOD = "all-good"          # No longer offered; old rows keep it, and no channel may take it as an id
 FEEDBACK_TEXT = "Not useful today?"     # the question stored with each channel's token
 FEEDBACK_HEADING = "Not useful today? Tap each one."   # the end page's one heading
 FEEDBACK_HINT = "Tap again to undo."    # the line under it
@@ -191,10 +191,10 @@ def connect(cfg, *, create=True):
 
 
 def feedback_asks(channels):
-    """D56, D71: the end page's asks for these manifest channel entries, in
-    edition order: one per channel that has a card (not `unavailable`, and D63
+    """The end page's asks for these manifest channel entries, in
+    edition order: one per channel that has a card (not `unavailable`, and
     not `sat_out`: there is nothing on the edition to call not worth it) and has
-    not opted out (D70: manifest `end_feedback: false`). Each is an Ask with the
+    not opted out (manifest `end_feedback: false`). Each is an Ask with the
     one answer "<channel title>" (answer id = channel id) and ask id
     "not-worth-it:<channel id>". The same function mints and renders, so the
     page finds the token the build minted. A channel id that is not a valid
@@ -214,22 +214,22 @@ def feedback_asks(channels):
     return out
 
 
-FEEDBACK_MAX_CHANNELS = 12    # D70: channel buttons the end page holds at 412 x 714
+FEEDBACK_MAX_CHANNELS = 12    # Channel buttons the end page holds at 412 x 714
 
 
 def feedback_overflow(channels) -> int:
-    """D70/D71: how many channel buttons the end page has beyond what it fits
+    """How many channel buttons the end page has beyond what it fits
     (0 when it fits or there is nothing to ask)."""
     return max(0, len(feedback_asks(channels)) - FEEDBACK_MAX_CHANNELS)
 
 
 REACT_PREFIX = cardmod.REACT_PREFIX
-REACT_TEXT = "More like this?"     # stored with the token, never drawn on the page (D77)
+REACT_TEXT = "More like this?"     # stored with the token, never drawn on the page
 REACT_ANSWERS = (cardmod.Answer("more", "More like this"), cardmod.Answer("less", "Not for me"))
 
 
 def react_ask(react_id):
-    """D77: the ask minted and rendered for a screen's `react` key: ask id
+    """The ask minted and rendered for a screen's `react` key: ask id
     "react:<id>", answers `more` and `less`, no tone (nothing is recommended). The
     build and the page both call this, so the page finds the token the build
     minted. The handler is called as `<handler> edition:<channel> more|less react:<id>`
@@ -240,7 +240,7 @@ def react_ask(react_id):
 def handler_item(channel, ask_id) -> str:
     """The third argument the handler receives. For a card's ask it is the ask
     id; for the end page it is "not-worth-it" (the channel flagged is the second
-    argument), the shape handlers have always been called with (D56)."""
+    argument), the shape handlers have always been called with."""
     return ask_id.split(":", 1)[0] if channel == FEEDBACK_CHANNEL else ask_id
 
 
@@ -286,7 +286,7 @@ def _label(answers_json, answer_id) -> str:
 
 
 def is_toggle(channel, ask_id) -> bool:
-    """D71: the end page's per-channel asks can be tapped again to clear them."""
+    """The end page's per-channel asks can be tapped again to clear them."""
     return channel == FEEDBACK_CHANNEL and ask_id.startswith(FEEDBACK_TOGGLE_PREFIX)
 
 
@@ -345,11 +345,11 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
         path = cfg.root / "editions" / date / f"{ch.id}.json"
         c = cardmod.loads(path.read_text("utf-8"), channel_id=ch.id,
                           max_screens=ch.max_screens, **cfg.limits)
-        if isinstance(c, cardmod.SitOut):   # D63: no card, so no asks
+        if isinstance(c, cardmod.SitOut):   # No card, so no asks
             continue
         wanted += [(ch.id, b) for s in c.screens for b in s.blocks
                    if isinstance(b, cardmod.Ask)]
-        wanted += [(ch.id, react_ask(s.react)) for s in c.screens if s.react]   # D77
+        wanted += [(ch.id, react_ask(s.react)) for s in c.screens if s.react]
     if getattr(cfg, "end_feedback", False):
         wanted += [(FEEDBACK_CHANNEL, ask) for _cid, ask in
                    feedback_asks(buildmod.read_manifest(cfg, date).get("channels", []))]
@@ -372,12 +372,12 @@ def mint_for_build(cfg, date, channel_ids, *, now=None) -> dict:
     return counts
 
 
-EXTERNAL_MAX_ASKS = 128                    # D72: asks in one mint-external call
-EXTERNAL_MAX_BYTES = 256 * 1024            # D72: size of the asks file
+EXTERNAL_MAX_ASKS = 128                    # Asks in one mint-external call
+EXTERNAL_MAX_BYTES = 256 * 1024            # Size of the asks file
 
 
 def mint_external(cfg, date, channel, asks, *, now=None) -> dict:
-    """D72: tokens for asks that no card declares, under a channel the operator
+    """Tokens for asks that no card declares, under a channel the operator
     listed in `external_asks`. `asks` are validated `card.Ask`s with distinct ids.
     Per (date, channel, ask id) exactly as `mint_for_build`, in one transaction.
     Returns {ask id: token, or None when that ask was already answered}.
@@ -411,7 +411,7 @@ def mint_external(cfg, date, channel, asks, *, now=None) -> dict:
 
 def token_lookup(cfg):
     """A `(date, channel, ask) -> state` callable for the renderer, read only.
-    It never creates the database, so rendering cannot mint (D48)."""
+    It never creates the database, so rendering cannot mint."""
     conn = connect(cfg, create=False)
 
     def lookup(date, channel, ask):
@@ -471,7 +471,7 @@ def settle(conn, outcome, token, answer_id, row, login, detail, *, now=None):
 
 
 def clear(conn, token, answer_id, row, login, *, now=None) -> bool:
-    """D71: clear a settled flag on a toggle ask. Deletes the token's
+    """Clear a settled flag on a toggle ask. Deletes the token's
     `token_state` row (so the token takes a new tap) and logs `cleared`, in one
     transaction. False when there was nothing settled to clear (another tap got
     there first, or the handler may have run), and nothing is written."""
@@ -511,7 +511,7 @@ def listing(cfg, date=None, *, include_cleared=False) -> list:
     """Recorded answers (including failed attempts) as plain dicts, oldest first.
     The reading surface for other programs, so they never open the database.
 
-    D71: the effective state. A flag on a toggle ask (the end page) that was
+    The effective state. A flag on a toggle ask (the end page) that was
     later cleared is left out, so a re-tap shows as a fresh row after it. With
     `include_cleared` the history is returned as it was logged: the flags and
     the `cleared` rows between them."""
@@ -546,7 +546,7 @@ def listing(cfg, date=None, *, include_cleared=False) -> list:
 
 
 def record_view(conn, *, login, date, slug, now=None) -> bool:
-    """D69: append one page view. Returns False (and writes nothing) when the
+    """Append one page view. Returns False (and writes nothing) when the
     same (login, date, slug) was already recorded within VIEW_DEDUPE_SECONDS,
     or when the table has taken VIEWS_PER_HOUR_MAX rows in the last hour, so a
     reload storm cannot grow it. The check and the insert are one transaction."""
@@ -598,7 +598,7 @@ def views_listing(cfg, days=None, *, now=None) -> list:
 
 
 def record_dwell(conn, *, login, date, slug, seconds, now=None) -> bool:
-    """D73: append one reading-time row. Returns False (and writes nothing) when
+    """Append one reading-time row. Returns False (and writes nothing) when
     `seconds` is not an integer 0 to DWELL_MAX_SECONDS, when the same (login,
     date, slug, seconds) was recorded within DWELL_DEDUPE_SECONDS (a beacon sent
     twice), or when the table has taken DWELLS_PER_HOUR_MAX rows in the last

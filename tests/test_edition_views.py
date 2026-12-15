@@ -1,4 +1,4 @@
-"""D69: the reading signal. Every rendered edition page carries a 1x1 beacon
+"""The reading signal. Every rendered edition page carries a 1x1 beacon
 image when answers are on; the answer service turns a GET of it into one
 append-only row, deduped and capped, answering 204.
 

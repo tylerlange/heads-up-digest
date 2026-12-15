@@ -26,7 +26,7 @@ item and is reported once. Volatile detail (counts, ages, byte sizes) belongs
 in the body, never in that first line — put "5 days" in the title and every run
 mints a new item and re-notifies.
 
-That identity lasts only as long as the condition does (D37). A feed item is
+That identity lasts only as long as the condition does. A feed item is
 an event: once reported, it is done. A check finding is a state: when the
 check stops reporting it, the problem is over, and the same headline next
 month is a new occurrence that must alert again. FINDINGS_ARE_CURRENT tells

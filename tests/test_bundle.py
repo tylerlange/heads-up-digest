@@ -1,4 +1,4 @@
-"""D45: a bundle delivers several tasks as one message.
+"""A bundle delivers several tasks as one message.
 
 What these pin: the schema refuses what a bundle cannot mean (urgent, a
 member with its own schedule, a field a member owns); sections come needs-you
@@ -246,7 +246,7 @@ class UrgentIsNeverBundled(Fixture):
         submitted = {s["task"] for s in json.loads(buf.getvalue())["submitted"]}
         self.assertIn("pager", submitted)
         self.assertNotIn("news", submitted)
-        # The bundle's own window gates it like any task (D33).
+        # The bundle's own window gates it like any task.
         due_now = taskmod.in_window('06:00-22:00', __import__("time").time())
         self.assertEqual("morning" in submitted, due_now)
 
@@ -393,7 +393,7 @@ class State(Fixture):
 
 
 class ShowAct(Fixture):
-    """D51: `show: act` drops FYI findings and settles them as withheld."""
+    """`show: act` drops FYI findings and settles them as withheld."""
 
     def setUp(self):
         super().setUp()
@@ -496,7 +496,7 @@ class ShowAct(Fixture):
 
 
 class ShowActFailOpen(ShowAct):
-    """A notification is never withheld on a guess (D51)."""
+    """A notification is never withheld on a guess."""
     def inbox(self, tid, criteria):
         d = self.root / "state" / "inbox" / "alerts"
         d.mkdir(parents=True, exist_ok=True)
@@ -705,7 +705,7 @@ class Chunking(unittest.TestCase):
 
 
 class InboxTier(Fixture):
-    """D57: an inbox note declares itself `fyi`; a `show: act` bundle withholds
+    """An inbox note declares itself `fyi`; a `show: act` bundle withholds
     it and settles it; nothing else about an inbox note changes."""
 
     def note(self, key, title, **extra):
@@ -740,7 +740,7 @@ class InboxTier(Fixture):
         self.assertNotIn("Weekly report", body)
         self.assertEqual(sorted(self.reasons().values()), ["delivered", "withheld_declared"])
         self.assertEqual(res["withheld"], 1)
-        # Not re-sent, and the file is still there for the edition (D46).
+        # Not re-sent, and the file is still there for the edition.
         self.assertTrue((self.root / "state/inbox/notes/weekly.json").exists())
         self.sent.clear()
         self.assertEqual(self.run_bundle()["outcome"], "silent")
@@ -809,7 +809,7 @@ class InboxTier(Fixture):
 
 
     def test_a_model_fyi_stays_settled_when_the_item_is_ingested_again(self):
-        """D51's withheld rows are not D57's: only a declared note is re-offered."""
+        """Withheld rows are not tier-declared notes: only a declared note is re-offered."""
         self.member("news", source=items_cmd(("n1", "News one")), criteria="fyi")
         self.bundle(["health", "news"], extra="show: act")
         self.run_bundle()
@@ -819,7 +819,7 @@ class InboxTier(Fixture):
 
 
 class PublishedIsOnsetForStates(Fixture):
-    """D58: a state source's `published` is an onset, not a recency."""
+    """A state source's `published` is an onset, not a recency."""
 
     def test_an_old_onset_does_not_age_a_standing_fault_out(self):
         old = "2026-01-01"

@@ -1,15 +1,15 @@
-"""D47: the card, the contract between a channel's writer and the renderer.
+"""The card, the contract between a channel's writer and the renderer.
 
 A card is JSON, all text plain and never HTML:
 
   {"channel": "<id>", "generated_at": "<ISO 8601>",
    "tile": {"fact": "<one line>", "detail": "<optional second line>",
             "tone": "<optional: good | warn | bad | info>",
-            "trend": [<optional: 2 to SPARK_MAX numbers, D66>],
-            "fyi": <optional bool, D67>},
+            "trend": [<optional: 2 to SPARK_MAX numbers>],
+            "fyi": <optional bool>},
    "screens": [{"title": "<str>", "blocks": [<block>, ...]}, ...]}
 
-D63: an event-only channel may sit out a day instead. Its card is
+An event-only channel may sit out a day instead. Its card is
 `{"channel": "<id>", "generated_at": "<ISO 8601>", "sit_out": "<one line reason>"}`
 and nothing else: a `tile` or `screens` beside `sit_out` rejects the card. The
 reason is plain text on one line (at most TILE_LINE_MAX characters), for the
@@ -22,27 +22,27 @@ is from this build (within 26 hours before it, 10 minutes after), so an old
 sit-out replayed by a stuck writer is a failure, not a quiet day (R36).
 
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
-spark (BLOCK_KEYS below is the whole schema). D53: `quotes`, `bars` and `spark`
+spark (BLOCK_KEYS below is the whole schema). `quotes`, `bars` and `spark`
 are data graphics (an instrument panel, bars, one trend line). Like `ask` they
 are never accepted from a model (NOT_MODEL_BLOCKS): a deterministic writer
-computes them. An `ask` is a question with 1 to 4 fixed answers
-(D48): `{"type": "ask", "id": "<item id>", "text": "<question>",
+computes them. An `ask` is a question with 1 to 4 fixed answers:
+`{"type": "ask", "id": "<item id>", "text": "<question>",
 "answers": [{"id": "yes", "label": "Yes", "tone": "<optional>"}, ...]}`.
 It is the only block that can lead to anything inbound, and it carries no
 free text in either direction.
 
-D66: a `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
+A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
 `mark` (`{"at": <number 0..len-1>, "label": <str>}`); labels are at most
 XLABEL_MAX characters. A tile may add `trend` (2 to SPARK_MAX numbers), the mini
 sparkline on the front page. All are optional and deterministic-writer only.
 
-D67: a tile may add `fyi` (a JSON true or false, nothing else): nothing in this
+A tile may add `fyi` (a JSON true or false, nothing else): nothing in this
 card needs the reader today. The renderer moves such a channel off the front
 page onto an "In brief" page, unless the channel is stale or unavailable. Like
 `trend` it is never accepted from a model: the instance sets it afterwards.
 
-D77: a screen may add `react`: `{"id": "<item key>"}` (REACT_ID_RE), the story this
+A screen may add `react`: `{"id": "<item key>"}` (REACT_ID_RE), the story this
 screen is about. The build mints a "More like this" / "Not for me" pair for it and the
 page draws one compact row at the end of the screen. Ids are unique within a card, a
 screen with an `ask` block may not carry one (one question per screen), and like `fyi`
@@ -68,11 +68,11 @@ URL_RE = re.compile(r"https?://\S+")
 # One line on a tile; a longer one would wrap the grid on a small screen.
 TILE_LINE_MAX = 160
 TITLE_MAX = 120
-# D48: an ask's id is also the item id the operator's handler receives, so it
+# An ask's id is also the item id the operator's handler receives, so it
 # starts with a letter or digit (never reads as an option) and stays short.
 ASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9._:-]{0,63}")
 ASK_TEXT_MAX = 300
-# D77: a screen's reaction key. The ask it mints is "react:<id>", so the longest key
+# A screen's reaction key. The ask it mints is "react:<id>", so the longest key
 # keeps the ask id inside ASK_ID_RE's 64 characters.
 REACT_PREFIX = "react:"   # the minted ask id is REACT_PREFIX + id (answers.react_ask)
 REACT_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")
@@ -92,13 +92,13 @@ BLOCK_KEYS = {
     "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end",
               "x_ticks", "band", "mark"}),
 }
-# D48, D53: blocks a model writer may not emit (model_writer.check_reply).
+# Blocks a model writer may not emit (model_writer.check_reply).
 NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
 
-# D53: limits for the data graphics. Numbers are finite and bounded so the
+# Limits for the data graphics. Numbers are finite and bounded so the
 # renderer's arithmetic can never overflow; text is short so rows never wrap.
 DIRS = ("up", "down", "flat")
-# D62: what a chart's number means, apart from which way it moved. `dir` draws the
+# What a chart's number means, apart from which way it moved. `dir` draws the
 # arrow; `tone` picks the colour. A fall in resting heart rate is `down` and `good`;
 # a fall in sleep is `down` and `bad`; a figure with no opinion is `neutral` (the
 # default, drawn black), so red is only ever a stated alarm.
@@ -108,8 +108,8 @@ QUOTES_MAX, BARS_MAX = 8, 8
 SPARK_MIN, SPARK_MAX = 2, 60
 NAME_MAX, VALUE_MAX, CHANGE_TEXT_MAX, CHANGE_LABEL_MAX = 40, 20, 16, 12
 BAR_TEXT_MAX, UNIT_MAX, CHART_TITLE_MAX = 16, 12, 80
-XLABEL_MAX = 14   # D62: a spark's start and end x labels share one row
-XTICKS_MAX = 4    # D66: a spark's optional labelled ticks along the bottom axis
+XLABEL_MAX = 14   # A spark's start and end x labels share one row
+XTICKS_MAX = 4    # A spark's optional labelled ticks along the bottom axis
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -118,7 +118,7 @@ XTICKS_MAX = 4    # D66: a spark's optional labelled ticks along the bottom axis
 TONES = ("good", "warn", "bad", "info")
 
 
-BAR_TONES = TONES + ("neutral",)   # D62
+BAR_TONES = TONES + ("neutral",)
 
 
 class CardError(ValueError):
@@ -130,8 +130,8 @@ class Tile:
     fact: str
     detail: str | None = None
     tone: str | None = None
-    trend: tuple | None = None   # D66: a mini sparkline on the front page
-    fyi: bool = False            # D67: nothing here needs the reader; shown on the In brief page
+    trend: tuple | None = None   # A mini sparkline on the front page
+    fyi: bool = False            # Nothing here needs the reader; shown on the In brief page
 
 
 @dataclass(frozen=True)
@@ -161,8 +161,8 @@ class ListBlock:
 
 @dataclass(frozen=True)
 class Delta:
-    """D53: a direction the producer states; the renderer never infers it.
-    D62: `tone` is separate from `dir` and defaults to neutral."""
+    """A direction the producer states; the renderer never infers it.
+    `tone` is separate from `dir` and defaults to neutral."""
     text: str
     dir: str
     tone: str = "neutral"
@@ -233,7 +233,7 @@ class Instrument:
     value: str
     changes: tuple = ()
     spark: tuple | None = None
-    tone: str = "neutral"   # D62: the colour of the row's sparkline
+    tone: str = "neutral"   # The colour of the row's sparkline
 
 
 @dataclass(frozen=True)
@@ -266,10 +266,10 @@ class Spark:
     text: str | None = None
     dir: str | None = None
     tone: str = "neutral"
-    usual: float | None = None   # D62: a dashed reference line
-    x_start: str | None = None   # D62: what the first and last points are, e.g. "12 wk ago", "this wk"
+    usual: float | None = None   # A dashed reference line
+    x_start: str | None = None   # What the first and last points are, e.g. "12 wk ago", "this wk"
     x_end: str | None = None
-    # D66: plain dicts in the wire shape, so a stored card round-trips through
+    # Plain dicts in the wire shape, so a stored card round-trips through
     # to_json: x_ticks [{"at", "label"}], band {"from", "to", "label"?}, mark {"at", "label"}.
     x_ticks: tuple | None = None
     band: dict | None = None
@@ -281,7 +281,7 @@ class Spark:
 class Screen:
     title: str
     blocks: tuple
-    react: str | None = None   # D77: the story key a reaction row is minted for
+    react: str | None = None   # The story key a reaction row is minted for
 
 
 @dataclass(frozen=True)
@@ -294,7 +294,7 @@ class Card:
 
 @dataclass(frozen=True)
 class SitOut:
-    """D63: a valid card that says the channel has nothing worth the reader's
+    """A valid card that says the channel has nothing worth the reader's
     time today. Not a Card: it has no tile and no screens."""
     channel: str
     generated_at: str
@@ -340,7 +340,7 @@ def _tone(value, where):
 
 
 def _chart_tone(value, where):
-    """D62: absent means neutral; anything outside the closed set is rejected."""
+    """Absent means neutral; anything outside the closed set is rejected."""
     if value is None:
         return "neutral"
     if value not in CHART_TONES:
@@ -434,7 +434,7 @@ def _bars(raw, where):
 
 
 def _spark_marks(raw, where, n):
-    """D66: the optional x_ticks, band and mark of a spark, as plain dicts in the
+    """The optional x_ticks, band and mark of a spark, as plain dicts in the
     wire shape. Positions are indices into `values` (a mark's may be fractional);
     labels share the x-label limit."""
     ticks = band = mark = None
@@ -569,8 +569,8 @@ def _block(raw, where):
 
 
 def _ask(raw, where) -> Ask:
-    """D48. Ids are matched with fullmatch (a `$` would admit a trailing
-    newline); the answer id grammar is the one D43 buttons use."""
+    """Ids are matched with fullmatch (a `$` would admit a trailing
+    newline); the answer id grammar is the one inline buttons use."""
     aid = _str(raw["id"], f"{where}.id", limit=64)
     if not ASK_ID_RE.fullmatch(aid):
         _fail(f"{where}.id", f"must match {ASK_ID_RE.pattern}")
@@ -593,7 +593,7 @@ def _ask(raw, where) -> Ask:
 
 
 def _react(raw, where) -> str:
-    """D77: a screen's `react` block, `{"id": ...}`; returns the id."""
+    """A screen's `react` block, `{"id": ...}`; returns the id."""
     _obj(raw, where, {"id"})
     rid = _str(raw["id"], f"{where}.id", limit=48)
     if not REACT_ID_RE.fullmatch(rid):
@@ -602,7 +602,7 @@ def _react(raw, where) -> str:
 
 
 def external_ask(raw, where="asks[0]") -> Ask:
-    """D72: an ask from outside any card, as `{"ask_id", "question", "answers"}`.
+    """An ask from outside any card, as `{"ask_id", "question", "answers"}`.
     It goes through the same rules as a card's ask (`_ask`): ask id and answer id
     grammars, the question and label length caps, 1..MAX_ACTIONS distinct
     answers. Raises CardError."""
@@ -659,7 +659,7 @@ def _header(obj, channel_id) -> str:
 
 def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
              max_chars_per_screen=1400) -> "Card | SitOut":
-    if isinstance(obj, dict) and "sit_out" in obj:   # D63: closed, no tile or screens
+    if isinstance(obj, dict) and "sit_out" in obj:   # Closed, no tile or screens
         _obj(obj, "card", {"channel", "generated_at", "sit_out"})
         stamp = _header(obj, channel_id)
         return SitOut(channel_id, stamp,
@@ -670,7 +670,7 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
     t = _obj(obj["tile"], "card.tile", {"fact"}, {"detail", "tone", "trend", "fyi"})
     detail, trend = t.get("detail"), t.get("trend")
     fyi = t.get("fyi", False)
-    if not isinstance(fyi, bool):   # D67: a real JSON bool; 0, 1, "true" and null are not
+    if not isinstance(fyi, bool):   # A real JSON bool; 0, 1, "true" and null are not
         _fail("card.tile.fyi", "must be true or false")
     tile = Tile(_str(t["fact"], "card.tile.fact", limit=TILE_LINE_MAX),
                 _str(detail, "card.tile.detail", limit=TILE_LINE_MAX)
@@ -698,7 +698,7 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
             _fail(w, f"{chars} characters, limit {max_chars_per_screen}")
         react = _react(rs.get("react"), f"{w}.react") if "react" in rs else None
         if react and any(isinstance(b, Ask) for b in blocks):
-            _fail(w, "react and an ask on one screen (one question per screen, D77)")
+            _fail(w, "react and an ask on one screen (one question per screen)")
         screens.append(Screen(title, blocks, react))
     seen, reacts = set(), set()
     for sc in screens:
@@ -711,7 +711,7 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
             if sc.react in reacts:
                 _fail("card", f"duplicate react id {sc.react!r}")
             reacts.add(sc.react)
-    for b_id in seen:   # D77: the minted ask is "react:<id>"; a card's own ask may not take it
+    for b_id in seen:   # The minted ask is "react:<id>"; a card's own ask may not take it
         if b_id.startswith(REACT_PREFIX) and b_id[len(REACT_PREFIX):] in reacts:
             _fail("card", f"ask id {b_id!r} collides with a react id")
     return Card(channel_id, stamp, tile, tuple(screens))
@@ -734,14 +734,14 @@ def _clean(v):
 
 
 def to_json(card: "Card | SitOut") -> str:
-    if isinstance(card, SitOut):   # D63: the stored form is the wire form
+    if isinstance(card, SitOut):   # The stored form is the wire form
         card = {"channel": card.channel, "generated_at": card.generated_at,
                 "sit_out": card.reason}
     else:
         card = asdict(card)
-        if not card["tile"]["fyi"]:   # D67: stored only when set, so older cards round-trip unchanged
+        if not card["tile"]["fyi"]:   # Stored only when set, so older cards round-trip unchanged
             del card["tile"]["fyi"]
-        for sc in card["screens"]:    # D77: the wire form is {"id": ...}, stored only when set
+        for sc in card["screens"]:    # The wire form is {"id": ...}, stored only when set
             if sc["react"]:
                 sc["react"] = {"id": sc["react"]}
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"

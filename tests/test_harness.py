@@ -124,7 +124,7 @@ class Harness(Base):
             self.assertGreater(u["resume_after"], time.time())
 
     def test_job_reported_rate_limit_via_sidecar_wins_over_exit_text(self):
-        """D38: a job that writes the result sidecar is classified from it,
+        """A job that writes the result sidecar is classified from it,
         with no signature text anywhere in its output and an exit code
         (75) that classify() has never heard of."""
         resume = int(time.time()) + 3 * 3600
@@ -324,7 +324,7 @@ class Confinement(Base):
 
 
 class Drain(Base):
-    """D40: a drain is a bounded sequence of units, stopped by idle, pause, a
+    """A drain is a bounded sequence of units, stopped by idle, pause, a
     time budget or the first rate limit."""
 
     def submit(self, c, jid, cmd="echo x >> runs.txt", priority=0):
@@ -433,7 +433,7 @@ class Priority(Base):
         db = self.dir / "old.db"
         legacy = self.ledger.SCHEMA.replace(
             "  priority           INTEGER NOT NULL DEFAULT 0,"
-            "   -- D40: urgent claims first\n", "")
+            "   -- Urgent claims first\n", "")
         self.assertNotIn("priority", legacy)
         raw = sqlite3.connect(db)
         raw.executescript(legacy)

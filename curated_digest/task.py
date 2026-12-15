@@ -20,12 +20,12 @@ SCHEDULE_EVERY_RE = re.compile(r"^every (\d+)(m|h)$")
 SCHEDULE_DAILY_RE = re.compile(r"^daily at (\d{2}):(\d{2})$")
 WINDOW_RE = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 URGENCIES = ("digest", "urgent")
-# D41: `prompt` was removed. Named here so a task file that still says it gets
+# `prompt` was removed. Named here so a task file that still says it gets
 # a message that says what happened, not a generic "must be one of".
 REMOVED_URGENCIES = ("prompt",)
-# D40: claim order in a drain. Urgent ahead of digest, whatever their age.
+# Claim order in a drain. Urgent ahead of digest, whatever their age.
 PRIORITY = {"urgent": 10, "digest": 0}
-# D39: the one non-provider model spec. Items are delivered as their own title,
+# The one non-provider model spec. Items are delivered as their own title,
 # no model call. Any other `verbatim:<x>` is an error rather than a guess.
 VERBATIM_PREFIX = "verbatim:"
 VERBATIM_MODEL = "verbatim:title"
@@ -42,15 +42,15 @@ REQUIRED = ("id", "source", "criteria", "schedule", "model", "renderer",
 OPTIONAL = ("link", "prefilter", "window", "bullet", "actions", "kind")
 KNOWN_KEYS = set(REQUIRED) | set(OPTIONAL)
 
-# D45: a bundle delivers several tasks as one message. It has no source,
+# A bundle delivers several tasks as one message. It has no source,
 # criteria or model of its own: its members keep all of that and only give up
 # delivering on their own schedule.
 KINDS = ("task", "bundle")
 BUNDLE_REQUIRED = ("id", "kind", "members", "schedule", "renderer", "channel",
                    "urgency", "heading")
 BUNDLE_OPTIONAL = ("window", "show")
-# D51: what a bundle shows. `act` drops FYI findings for an operator who reads
-# them elsewhere; they are settled, not held (D51).
+# What a bundle shows. `act` drops FYI findings for an operator who reads
+# them elsewhere; they are settled, not held.
 SHOWS = ("all", "act")
 # A member's schedule. It is never due by itself; its bundle runs it.
 BUNDLED = "bundled"
@@ -66,13 +66,13 @@ class Source:
     type: str
     url: str
     command: str = ""           # `shell` sources only: the check to run
-    inbox: str = ""             # `inbox` sources only: the directory name (D46)
+    inbox: str = ""             # `inbox` sources only: the directory name
 
     @property
     def locator(self) -> str:
         """What the source implementation is pointed at. A url for anything
         fetched over the network, a command for a `shell` check, a directory
-        name for an `inbox` (D46).
+        name for an `inbox`.
 
         Exists so `_fetch_source` stays free of `if src.type ==` branches: R2
         says adding a source type must not require changes elsewhere, and a
@@ -83,7 +83,7 @@ class Source:
 
 @dataclass(frozen=True)
 class Action:
-    """D43: one inline button. `id` reaches the operator's handler as an argv
+    """One inline button. `id` reaches the operator's handler as an argv
     element and goes into callback data, so it is a short slug; `label` is
     only shown on the button."""
     id: str
@@ -96,10 +96,10 @@ class Task:
     sources: tuple           # tuple[Source, ...] — one digest may span several
     criteria: str
     schedule: str               # raw string, as written
-    model: str                  # "provider:model" or verbatim:title (D39)
+    model: str                  # "provider:model" or verbatim:title
     renderer: str               # "telegram"
     channel: str                # "telegram"
-    urgency: str                # digest | urgent (D41)
+    urgency: str                # digest | urgent
     heading: str
     link: str | None = None
     window: str | None = None   # "HH:MM-HH:MM" local; outside it, never runs
@@ -107,11 +107,11 @@ class Task:
     include: tuple[str, ...] = field(default_factory=tuple)
     exclude: tuple[str, ...] = field(default_factory=tuple)
     bullet: str = "line"         # see BULLETS
-    actions: tuple = ()          # tuple[Action, ...]; buttons per item (D43)
+    actions: tuple = ()          # tuple[Action, ...]; buttons per item
     path: str = ""               # file it came from
-    kind: str = "task"           # task | bundle (D45)
+    kind: str = "task"           # task | bundle
     members: tuple = ()          # bundle only: member task ids, display order
-    show: str = "all"            # bundle only: all | act (D51)
+    show: str = "all"            # bundle only: all | act
 
 
 class TaskError(Exception):
@@ -132,7 +132,7 @@ def valid_model(spec) -> bool:
     drifts loosest is the one on the command line, where nothing reviews it.
     """
     if isinstance(spec, str) and spec.startswith(VERBATIM_PREFIX):
-        return spec == VERBATIM_MODEL           # D39: one allowed value
+        return spec == VERBATIM_MODEL           # One allowed value
     return (isinstance(spec, str) and ":" in spec
             and not spec.startswith(":") and not spec.endswith(":"))
 
@@ -179,7 +179,7 @@ def load_task(path) -> Task:
         if isinstance(model, str) and model.startswith(VERBATIM_PREFIX):
             raise TaskError(
                 path, f"model {model!r}: the only verbatim model is "
-                      f"{VERBATIM_MODEL!r} (D39)")
+                      f"{VERBATIM_MODEL!r}")
         raise TaskError(
             path, f"model {model!r} must be 'provider:model' "
                   f"or {VERBATIM_MODEL!r}")
@@ -187,7 +187,7 @@ def load_task(path) -> Task:
     urgency = d["urgency"]
     if urgency in REMOVED_URGENCIES:
         raise TaskError(
-            path, f"urgency {urgency!r} was removed (D41); use 'digest' or "
+            path, f"urgency {urgency!r} was removed; use 'digest' or "
                   f"'urgent'")
     if urgency not in URGENCIES:
         raise TaskError(path, f"urgency {urgency!r} must be one of {URGENCIES}")
@@ -199,14 +199,14 @@ def load_task(path) -> Task:
     if not isinstance(schedule, str):
         raise TaskError(path, "schedule must be a string")
     if schedule == BUNDLED:
-        # D45: urgent never waits for a batch (R25, R42b), and a member's hours
+        # Urgent never waits for a batch (R25, R42b), and a member's hours
         # are its bundle's, so a window here could only disagree with them.
         if urgency == "urgent":
-            raise TaskError(path, "an urgent task is never bundled (D45); give "
+            raise TaskError(path, "an urgent task is never bundled; give "
                                   "it its own schedule")
         if d.get("window") is not None:
             raise TaskError(path, "a bundled task has no window of its own; "
-                                  "set it on the bundle (D45)")
+                                  "set it on the bundle")
     else:
         try:
             parse_schedule(schedule)
@@ -283,14 +283,14 @@ def _check_id(path, task_id) -> str:
 
 
 def _load_bundle(path, d) -> Task:
-    """D45: `kind: bundle`. Only what delivery needs: when, where, under what
+    """`kind: bundle`. Only what delivery needs: when, where, under what
     heading, and which tasks in which order. Anything a member owns (source,
     criteria, model, actions) is refused here rather than ignored, so nobody
     edits a field that does nothing."""
     unknown = set(d) - set(BUNDLE_REQUIRED) - set(BUNDLE_OPTIONAL)
     if unknown:
         raise TaskError(path, f"field(s) not allowed on a bundle: "
-                              f"{', '.join(sorted(unknown))} (D45: members own them)")
+                              f"{', '.join(sorted(unknown))} (members own them)")
     for key in BUNDLE_REQUIRED:
         _require(d, key, path)
     task_id = _check_id(path, d["id"])
@@ -307,7 +307,7 @@ def _load_bundle(path, d) -> Task:
 
     if d["urgency"] != "digest":
         raise TaskError(path, "a bundle's urgency must be 'digest': urgent is "
-                              "never bundled (D45)")
+                              "never bundled")
     schedule = d["schedule"]
     try:
         if not isinstance(schedule, str) or schedule == BUNDLED:
@@ -325,7 +325,7 @@ def _load_bundle(path, d) -> Task:
             raise TaskError(path, e.reason)
     show = d.get("show", "all")
     if show not in SHOWS:
-        raise TaskError(path, f"show {show!r} must be one of: {', '.join(SHOWS)} (D51)")
+        raise TaskError(path, f"show {show!r} must be one of: {', '.join(SHOWS)}")
 
     return Task(id=task_id, sources=(), criteria="", schedule=schedule, model="",
                 renderer=str(d["renderer"]), channel=str(d["channel"]),
@@ -341,7 +341,7 @@ def _bundles(tasks) -> list:
 
 
 def bundle_members(bundle, tasks) -> tuple[list, list]:
-    """D45: the member tasks a bundle runs, in its order, and the problems
+    """The member tasks a bundle runs, in its order, and the problems
     that kept any listed id out: (members, [(member id, reason), ...]).
 
     One bad member must not take the morning message down with it (R9, R35),
@@ -381,9 +381,9 @@ def bundle_errors(tasks) -> list:
     for b in _bundles(tasks):
         listed |= set(b.members)
         _, problems = bundle_members(b, tasks)
-        errors += [TaskError(b.path, f"member {mid} {why} (D45)") for mid, why in problems]
+        errors += [TaskError(b.path, f"member {mid} {why}") for mid, why in problems]
     errors += [TaskError(t.path, f"`schedule: {BUNDLED}` but no bundle lists "
-                                 f"{t.id}, so it never runs (D45)")
+                                 f"{t.id}, so it never runs")
                for t in tasks if t.schedule == BUNDLED and t.id not in listed]
     return errors
 
@@ -398,7 +398,7 @@ def bundle_of(tasks) -> dict:
 
 
 def _parse_actions(path, raw) -> tuple:
-    """D43. Optional; absent or empty means no buttons, exactly as before."""
+    """Optional; absent or empty means no buttons, exactly as before."""
     from .actions import ACTION_ID_RE, LABEL_MAX, MAX_ACTIONS
     if raw is None or raw == []:
         return ()
@@ -467,11 +467,11 @@ def _parse_sources(path, source, task_id) -> tuple:
         # source, and accepting both would leave `locator` silently picking a
         # winner. A shell check with a url is a copy-paste error, not a config.
         url, command, inbox = e.get("url"), "", ""
-        # `shell` and `shell-items` (D44) are addressed by a command, not a url.
+        # `shell` and `shell-items` are addressed by a command, not a url.
         is_command = getattr(SOURCE_TYPES[e["type"]], "COMMAND_SOURCE", False)
         impl = SOURCE_TYPES[e["type"]]
         if getattr(impl, "INBOX_SOURCE", False):
-            # D46: addressed by a bare directory name, and that name is the
+            # Addressed by a bare directory name, and that name is the
             # `id`. It becomes a path under the inbox, so it is checked here
             # at load, before anything can build a path from it (and again in
             # the source, which is the one that touches the disk).
@@ -585,7 +585,7 @@ def is_due(schedule: str, last_run: int | None, now: float, tz_offset_hours=None
     broken still interrupts at any hour. Only content digests keep hours.
     """
     if schedule == BUNDLED:
-        return False            # D45: its bundle runs it, never the dispatcher
+        return False            # Its bundle runs it, never the dispatcher
 
     if not in_window(window, now, tz_offset_hours):
         return False
@@ -619,7 +619,7 @@ def _daily_occurrence(parsed, now, tz_offset_hours=None) -> float:
 
 def cycle_start(schedule: str, now: float, tz_offset_hours=None) -> float:
     """When the current schedule cycle began. Dispatch uses it to decide
-    whether a stuck unit already belongs to this cycle (D38): "daily at
+    whether a stuck unit already belongs to this cycle: "daily at
     07:30" starts at the latest 07:30, "every 6h" is a sliding window of one
     interval. Shares is_due's occurrence logic so the two cannot disagree
     about where a day starts."""

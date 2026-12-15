@@ -1,4 +1,4 @@
-"""Local Claude via `claude -p`. D21: start here, accepting that curated-digest competes
+"""Local Claude via `claude -p`. Start here, accepting that curated-digest competes
 with the operator's own sessions for the same subscription usage window."""
 import json
 import subprocess

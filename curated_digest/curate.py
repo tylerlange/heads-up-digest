@@ -104,13 +104,13 @@ class Judgment:
     why: str           # short rationale, for the log and for debugging criteria
     injection: bool = False
     line: str = ""     # what the reader actually sees, written in the voice
-    tier_defaulted: bool = False   # the model gave no valid tier; `fyi` is a guess (D51)
+    tier_defaulted: bool = False   # the model gave no valid tier; `fyi` is a guess
 
 
 def prefilter(items, *, max_age_days=None, include=None, exclude=None,
               limit=200, now=None, state_sources=frozenset()) -> list:
     """R18: the cheap deterministic pass. Everything expressible as a rule
-    happens here, before anything costs money. `state_sources` (D58) are exempt
+    happens here, before anything costs money. `state_sources` are exempt
     from the age rule: a finding that is still true is not stale."""
     now = now or time.time()
     out = []
@@ -207,7 +207,7 @@ def parse_judgments(text: str, known_ids: set) -> list[Judgment]:
     return out
 
 
-# D39: `model: verbatim:title` skips the model. The item text is already the
+# `model: verbatim:title` skips the model. The item text is already the
 # finding, so there is nothing to judge and no provider to depend on (R42b).
 VERBATIM_PREFIX = "verbatim:"
 VERBATIM_SPEC = "verbatim:title"
@@ -215,7 +215,7 @@ VERBATIM_SPEC = "verbatim:title"
 def _sanitise_line(text: str) -> str:
     """No model rewrote this text, so the sanitising is the only thing between
     a hostile feed title and the reader (R29). The strip itself lives in
-    textclean so the inbox source (D46) applies the same rule."""
+    textclean so the inbox source applies the same rule."""
     # LINE_CHARS is the whole visible line, "• " included (renderer _text).
     return textclean.single_line(text, LINE_CHARS - len(BULLET))
 
@@ -233,7 +233,7 @@ def _verbatim_line(item) -> str:
 
 def _curate_verbatim(items):
     """Every item kept, line = the title, tier as the producer declared it
-    (D57; `act` for every source that cannot declare one). The injection flag
+    (`act` for every source that cannot declare one). The injection flag
     is still computed (R30): deterministic detection never needed the model."""
     judgments = [
         Judgment(it.id, True, getattr(it, "tier", "act"), "",
@@ -253,7 +253,7 @@ def curate(items, criteria: str, model_spec: str, *, timeout=180):
         return [], [], 0.0
     if model_spec.startswith(VERBATIM_PREFIX):
         # Before resolve(): there is no provider to resolve, and a quota wall
-        # must not be able to stop an urgent alert (R42b, D39).
+        # must not be able to stop an urgent alert (R42b).
         return _curate_verbatim(items)
     provider, model = resolve(model_spec)
     completion = provider.complete(

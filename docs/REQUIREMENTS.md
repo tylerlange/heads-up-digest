@@ -19,25 +19,25 @@ renderer must not touch sources.
 | Layer | Built | Anticipated |
 |---|---|---|
 | Source | RSS/Atom, Reddit, job boards, host checks (`shell`, `shell-items`), a local inbox | a local database, market data, web pages |
-| Curate | relevance + ranking; a `model` edition writer that summarizes a channel's sources (D49) | grouping, cross-source synthesis |
-| Render | Telegram digest and bundles (D45); the edition, a paged static site (D47) | email, print/PDF |
+| Curate | relevance + ranking; a `model` edition writer that summarizes a channel's sources | grouping, cross-source synthesis |
+| Render | Telegram digest and bundles; the edition, a paged static site | email, print/PDF |
 | Deliver | Telegram; the edition published to a directory a web server serves | file sync to a reading device, ntfy, email |
 | Model provider | local Claude (`claude -p`), Gemini, Anthropic API | other APIs, local models |
 
 A styled print/e-reader edition and the Telegram digest are **two renderers over the
 same curated content**, not two projects. This is the load-bearing architectural claim.
 The edition (§12) is that second renderer: the same sources, store and providers
-feed per-channel cards, and the answer service (D48) is its one inbound path.
+feed per-channel cards, and the answer service is its one inbound path.
 
 ## 2. Non-goals
 
-- **N1.** No bidirectional chat (D2). Messaging the system does nothing. The one
+- **N1.** No bidirectional chat. Messaging the system does nothing. The one
   exception is an inline-button tap from the allowlisted sender, which runs the
-  operator's deterministic handler with ids from the engine's own store (D43).
+  operator's deterministic handler with ids from the engine's own store.
 - **N2.** Single user. No accounts, no per-user state.
 - **N3.** Not a general agent. It runs the tasks it is given.
 - **N4.** No recommendations on money. Financial sources surface facts and deltas only.
-  *(Superseded in part by D49: a model-written edition channel may carry market
+  *(Superseded in part by R68: a model-written edition channel may carry market
   analysis under a fixed label. Digests and every other writer keep N4 as written.)*
 
 ## 3. Pipeline seams
@@ -52,7 +52,7 @@ feed per-channel cards, and the answer service (D48) is its one inbound path.
   know what produced the artifact.
 - **R5.** Routing is declared per task: which renderer, which channel(s). The same
   curated content may go to more than one.
-- **R5a.** **The model provider is an abstraction** (D21). A task declares a model;
+- **R5a.** **The model provider is an abstraction**. A task declares a model;
   the runtime resolves it through a provider adapter that takes a prompt and returns
   text. Adding a provider means adding one adapter — no change to tasks, curation,
   rendering, or delivery.
@@ -61,15 +61,15 @@ feed per-channel cards, and the answer service (D48) is its one inbound path.
 
 ## 4. Tasks
 
-- **R6.** A task is a declarative data file, validated against a schema (D9). Adding a
+- **R6.** A task is a declarative data file, validated against a schema. Adding a
   task means adding a file — no code change, no new unit, no restart.
 - **R7.** Every task declares: id, source, criteria, schedule, model, renderer, channel,
-  urgency. A bundle (D45) declares id, members, schedule, renderer, channel, urgency
+  urgency. A bundle declares id, members, schedule, renderer, channel, urgency
   and heading; its members keep everything else.
 - **R8.** `model` is per-task and mandatory, expressed as `provider:model`. No implicit
   default — the default is where cost silently accumulates. A cheap relevance filter and
   an expensive synthesis step may name different providers. One exception: `verbatim:title`
-  names no provider and makes no model call; the item's title is the finding (D39).
+  names no provider and makes no model call; the item's title is the finding.
 - **R9.** A malformed task fails loudly and in isolation; other tasks still run.
 - **R10.** Tasks are version-controlled alongside the code.
 
@@ -81,7 +81,7 @@ this system can be wrong.
 - **R11.** Durable per-task state survives restart and reboot.
 - **R12.** Items are deduplicated by stable identity (GUID; fallback content hash).
   An item reported once is never reported again. (Check findings are states:
-  one that clears is forgotten, so a recurrence alerts again; D37.)
+  one that clears is forgotten, so a recurrence alerts again.)
 - **R13.** Ingested items are **retained**, not discarded after one use — a later
   renderer (a print edition) may need items an earlier one already saw.
 - **R14.** State advances **only after delivery is confirmed**. A send failure leaves
@@ -98,39 +98,39 @@ this system can be wrong.
   score, keyword). **Only new candidates reach a model.**
 - **R19.** The model performs only judgment a rule cannot express.
 - **R19a.** Context a judgment needs — history, trends, comparisons — is gathered by the
-  deterministic source/enrichment step and passed to curation as text (D14). Curation
+  deterministic source/enrichment step and passed to curation as text. Curation
   never queries for its own context; that is what keeps R20 achievable.
 - **R20.** The curation step runs with **no tools, no filesystem access, no network**.
   Text in, text out. Anything with side effects is a separate deterministic step.
 - **R21.** Curation must not load unrelated context. A relevance check must not pay for
-  full user memory and instruction set per invocation. *(Live again under D21: driving
+  full user memory and instruction set per invocation. *(Live again with the Claude provider: driving
   `claude -p` loads instruction files and memory unless the invocation replaces the
   system prompt and disables memory, as the Claude provider does.)*
 - **R22.** Analysis cost scales with new candidates, not feed size.
 
 ## 7. Delivery
 
-- **R23.** Two delivery modes, declared per task (three under D13; `prompt` removed, D41):
+- **R23.** Two delivery modes, declared per task (`prompt` removed):
   - `digest` — batched into the next window. Default. Several digest tasks can be
-    delivered as one message by a bundle (D45); otherwise each task is its own message.
+    delivered as one message by a bundle; otherwise each task is its own message.
   - ~~`prompt` — delivered on its own, within one tick, silent notification. For content
     that is timely but not an emergency (a summary of a new database row).~~ *(removed,
-    D41: a task file naming it is a load error.)*
+    a task file naming it is a load error.)*
   - `urgent` — interrupts. Earned by the host being broken or an explicit flag.
-    Never bundled (D45).
+    Never bundled.
 - **R24.** *(removed — was an urgent-volume cap. Urgency is a property of the content;
   capping it by count would suppress real signal to satisfy a quota.)*
 - **R25.** Urgent is delivered within one dispatcher tick; the tick interval is **≤ 10
   minutes** and stated in config.
-- **R26.** Silence is the default and correct outcome (D7).
+- **R26.** Silence is the default and correct outcome.
 - **R27.** Telegram digest renderer: leads with items needing action, then items of
   interest. One phone screen. No tables. Self-contained lines. Each bullet links
   to the item it came from; a task-level footer link is single-source only.
   Tiers are capped, so the renderer reports which items it actually showed and
-  only those are marked reported — an item goes in whole or waits (R14). A bundle
-  (D45) is one message for several tasks: a verdict line first, then a section per
-  member with something new, needs-you sections ahead of FYI-only ones; each member
-  is marked reported on exactly what it showed, and only after the one send is
+  only those are marked reported — an item goes in whole or waits (R14). A bundle is
+  one message for several tasks: a verdict line first, then a section per member
+  with something new, needs-you sections ahead of FYI-only ones; each member is
+  marked reported on exactly what it showed, and only after the one send is
   confirmed.
 - **R28.** Formatting rules live in the renderer, never in the pipeline.
 
@@ -164,18 +164,18 @@ Fetched content is the only untrusted input, and it flows into a model.
   agent session on the same box. *(Gap found in draft 1 review — the dominant failure
   mode in this product category.)*
 - **R42a.** A task blocked by a provider rate limit must not advance state, must not
-  lose findings, and must surface the condition — never fail silently (D22).
+  lose findings, and must surface the condition — never fail silently.
 - **R42b.** **The urgent path must not depend on a model.** Machine facts are
   deterministic; the model only improves wording. With no provider available, urgent
-  alerts compose from a template and still deliver (D22).
+  alerts compose from a template and still deliver.
 - **R42c.** On a subscription provider, curated-digest shares a quota with the operator's
-  interactive sessions (D21). It must be pausable without editing code or units, so the
+  interactive sessions. It must be pausable without editing code or units, so the
   operator can reclaim the window.
 
 ## 10. Cost
 
 - **R43.** Per-task model declaration (R8) is the primary control. Runtime spend on an
-  API provider is metered against the pipeline's own scoped key (D20), separate from
+  API provider is metered against the pipeline's own scoped key, separate from
   any subscription usage.
 - **R44.** A hard spend ceiling is enforced. **On reaching it, the system degrades to
   delivery-only and reports the ceiling as urgent — it must not silently stop**, which
@@ -195,46 +195,46 @@ configuration, none tested behaviour, and three failures shipped looking correct
 - **R48.** Injection resistance is a permanent regression test.
 - **R50.** A source may be a **command on the host**, not only a fetch. Its exit code
   is the contract: 0 healthy and silent, 1 a finding, anything else a broken check
-  reported under R36 (D32). Checks run with an allowlisted environment (R32).
+  reported under R36. Checks run with an allowlisted environment (R32).
 - **R51.** A task may declare an hour `window`. Outside it the task does not run at
   all (no fetch, no model spend, no recorded run), so nothing is held and nothing
-  is lost (D33). The health alerter is exempt: R25/R42b still interrupt at any hour.
-- **R52.** Every delivered artifact is **archived as sent** (D34). Without it no
+  is lost. The health alerter is exempt: R25/R42b still interrupt at any hour.
+- **R52.** Every delivered artifact is **archived as sent**. Without it no
   change to criteria, prompt or voice can be evaluated after the fact.
-- **R53.** A task may declare `actions`: buttons on each delivered item (D43). In a
-  bundle (D45) buttons are numbered across the whole message. The
+- **R53.** A task may declare `actions`: buttons on each delivered item. In a
+  bundle buttons are numbered across the whole message. The
   only inbound input is a callback query from the configured chat (and user, when
   set). Its data is validated and resolved through an expiring token in the store;
   the handler gets ids from the store as argv, no shell, a scrubbed environment
   (R32) and a timeout. A repeat tap within 24h does not re-run it. Every tap is
   logged append-only. No model is in the path, and nothing runs between polls.
 - **R54.** A check may report several findings, one JSON object per line, each
-  with its own id (`shell-items`, D44). Malformed output is a broken check (R36).
+  with its own id (`shell-items`). Malformed output is a broken check (R36).
 - **R49.** Facts the system relies on about live systems carry a verification command and
   a last-verified date; stale facts are flagged. *(Gap found in draft 1 review — a stale
   fact caused a real wrong answer.)*
-- **R69.** A bundle may set `show: act` (D51): only `act` findings, broken lines, injection warnings,
+- **R69.** A bundle may set `show: act`: only `act` findings, broken lines, injection warnings,
   inbox items (unless declared fyi, R70) and findings with no valid tier are rendered, the verdict never counts FYI, and nothing is sent when
   nothing remains (R26). Withheld FYI items are recorded `withheld` only on a real
   run, after the send of the shown part is confirmed or when nothing was to be sent
   (R14), never on a dry run (R46), and are not sent later. Any other value of
   `show` is a task error.
-- **R70.** An inbox note may declare `tier: fyi` (D57; default `act`, anything but the exact
+- **R70.** An inbox note may declare `tier: fyi` (default `act`, anything but the exact
   string `fyi` is `act`). A `show: act` bundle withholds it by the same rules as R69 and
   records it `withheld`; the file stays for readers of the inbox. `fyi` to `act` under an
   unchanged title removes the `withheld_declared` row (on every ingest of an `act` item) so an escalation is shown.
-- **R71.** A `shell-items` line may carry an ISO 8601 `published` (D58), stored as
+- **R71.** A `shell-items` line may carry an ISO 8601 `published`, stored as
   `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept. A
   `FINDINGS_ARE_CURRENT` source is exempt from `max_age_days` and ordered by `fetched_at`.
 
 ## 12. Edition
 
-The second surface (D47): a nightly static site for a reading device. Its
+The second surface: a nightly static site for a reading device. Its
 requirements were added as it was built and keep their numbers.
 
-- **R55.** An edition is a paged static site built from per-channel cards (D47): a home
+- **R55.** An edition is a paged static site built from per-channel cards: a home
   of tiles, one to six screens per channel, an "end of edition" screen. One HTML file per
-  screen, plain links, no external request. Every page works without script; D71: one
+  screen, plain links, no external request. Every page works without script; one
   first-party `edition.js` (same origin, no inline script) enhances interaction and a
   `script-src 'self'` policy in a meta tag keeps it the only script.
 - **R56.** Write, store and render are separate stages with a file between each; the
@@ -249,19 +249,19 @@ requirements were added as it was built and keep their numbers.
 - **R59.** Publishing swaps the site in atomically and refuses a non-empty directory
   that lacks its marker file, so a misconfigured path cannot wipe unrelated files.
   Writers run with a scrubbed environment (R32).
-- **R60.** A card may carry an `ask` block: a question with 1 to 4 fixed answers (D48),
+- **R60.** A card may carry an `ask` block: a question with 1 to 4 fixed answers,
   validated as strictly as any block (R57), with its text and labels in the screen
   budget. A token (32 random hex) is minted at build only for asks in cards that
   validated in that build; a stale card, a `--no-publish` build and a re-render mint
   none. Tokens expire (36h default). With `answers_url` unset an ask renders as plain
   text and the build reports `answers: disabled`.
-- **R61.** The answer service (D48) binds loopback unless told otherwise. The URL is
+- **R61.** The answer service binds loopback unless told otherwise. The URL is
   untrusted: one anchored pattern, 404 before the database is touched; everything
   shown or run comes from the token's row. A GET never changes state; a POST must be
   same-origin, and carry an allowed `Tailscale-User-Login` when `allowed_logins` is
-  set. No query parameters, no body, no free text. D68: an open answer on the page is a
+  set. No query parameters, no body, no free text. An open answer on the page is a
   one-button POST form to the same URL, so one tap records; the GET confirm page remains
-  for any other arrival. D71: `edition.js` sends that POST with `fetch` and
+  for any other arrival. `edition.js` sends that POST with `fetch` and
   `Accept: application/json`, and a POST that passed the same-origin check gets a JSON
   result (`recorded`, `already`, `failed`, `may_have_run`, `closed`, and `cleared` for an
   end-page toggle) instead of the
@@ -272,7 +272,7 @@ requirements were added as it was built and keep their numbers.
   releases it; a timeout, crash or failed result write leaves it spent and the page
   says it may have run. An answered ask (date, channel, ask id) is never reopened by a
   rebuild; a changed unanswered ask retires its old token.
-  D71 exception: the end page's per-channel asks (`_end`, `not-worth-it:<channel id>`) are
+  Exception: the end page's per-channel asks (`_end`, `not-worth-it:<channel id>`) are
   toggles. A tap on a settled flag clears it (no handler runs; the token is open again;
   a `cleared` row is logged), and a later tap flags it again and runs the handler again,
   once. `answers list` reports the effective state. A plain (non-JSON) POST on a flag shows a
@@ -285,7 +285,7 @@ requirements were added as it was built and keep their numbers.
   with its outcome; unknown tokens and refused logins get a stderr line only. A
   request must arrive within a wall-clock bound and a connection cap applies. Every response carries `no-store`, `nosniff`, `no-referrer`, a restrictive
   CSP and `X-Frame-Options: DENY`; all values on a page are escaped (R29).
-- **R65.** The `model` edition writer (D49) builds its input solely from the channel's
+- **R65.** The `model` edition writer builds its input solely from the channel's
   `sources` (R19a), puts every item inside `<untrusted_item>` tags it cannot close
   (R29, R30), and gives the model no tools, filesystem or network (R20). `model` is
   mandatory (R8); `verbatim:` is not a model.
@@ -300,18 +300,18 @@ requirements were added as it was built and keep their numbers.
 - **R68.** A channel whose writer sets `label` gets that text as a fixed final block on
   every screen, added by the writer after validation of the model's own blocks; the
   model never writes it. Market analysis in a model channel requires the label
-  `Analysis, not advice` and public source items only (D49, N4).
-- **R72.** With `answers_url` set and `views` not `false` (D69), every rendered edition
+  `Analysis, not advice` and public source items only (N4).
+- **R72.** With `answers_url` set and `views` not `false`, every rendered edition
   page carries a decorative 1x1 beacon image, and the answer service has one more
   anchored route, `<prefix>/v/<YYYY-MM-DD>/<page slug>`: a strict page-name pattern, 404
   before the database, host and login checks as for an answer. A GET by an allowed login
   appends one row to the append-only `views` table (an identical row within 10 seconds
   is ignored and a flood is capped) and answers 204 with `no-store`. It runs no handler
   and changes no token. `views: false` removes the beacon and the route.
-- **R73.** Recorded views are read only through `edition views list --json [--days N]`
-  (D69), never from the database.
+- **R73.** Recorded views are read only through `edition views list --json [--days N]`, never
+  from the database.
 - **R74.** An operator tool outside the build can get answer tokens for asks that are in no
-  card with `edition answers mint-external` (D72), only under a channel id listed in
+  card with `edition answers mint-external`, only under a channel id listed in
   `external_asks` (none by default; it may not equal a channel id, `_end` or `all-good`).
   Its asks are validated like a card's (R60) and the call is all or nothing: any invalid ask,
   an undeclared channel, more than 128 asks or a file over 256 KiB exits 2 and mints nothing.
@@ -320,7 +320,7 @@ requirements were added as it was built and keep their numbers.
   any other (R61, R63).
 - **R75.** The renderer writes `stamp.json` (`{"date", "pages": {slug: hash}}`) beside the
   pages and puts each page's date, slug and content hash in data attributes on its
-  `<html>` tag (D73). `edition.js` fetches the stamp with `cache: "no-store"` on load, on a
+  `<html>` tag. `edition.js` fetches the stamp with `cache: "no-store"` on load, on a
   restored page and when the tab shows again: a newer date shows one line linking the
   index and never navigates; the same date with another hash reloads the page once
   (`sessionStorage` guard); a failure does nothing. It also prefetches the pager's Next and
@@ -333,8 +333,8 @@ requirements were added as it was built and keep their numbers.
   login and same-origin, all before the database; then one row in the append-only
   `dwell` table (identical rows within 10 seconds ignored, 600 an hour) and 204. It runs
   no handler and changes no token. Recorded dwell is read only through
-  `edition dwell list --json [--days N]` (D73).
-- **R77.** No rendered edition page scrolls at 412 x 714 or 360 x 740 (D74). The renderer
+  `edition dwell list --json [--days N]`.
+- **R77.** No rendered edition page scrolls at 412 x 714 or 360 x 740. The renderer
   estimates each card screen's height at both sizes and, when it does not fit, first takes
   the tight tier (a page at most 32px over: less space between blocks, under the pager and
   in a chart) and otherwise moves what does not fit onto a continuation page. A
@@ -352,9 +352,5 @@ requirements were added as it was built and keep their numbers.
 
 Market data, long-form news and arbitrary web pages as source types; the
 print/PDF renderer; file-sync delivery; email; natural-language task definition;
-any interactive surface beyond D43's buttons and the edition's fixed answers
-(D48: no free text) (D2, D24).
-
-## 14. Open
-
-See `DECISIONS.md` → Open (all resolved).
+any interactive surface beyond the inline buttons and the edition's fixed answers
+(no free text).

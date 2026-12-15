@@ -1,9 +1,9 @@
-"""D49: the `model` edition writer. The provider and the source layer are
+"""The `model` edition writer. The provider and the source layer are
 mocked; nothing here touches a network or a real model.
 
 What is pinned: items reach the model only inside untrusted tags (R29, R30),
 the reply is untrusted (R31: no model-written URL, no unknown id, no ask), a
-failure leaves yesterday's card (R36, D47), the budget is a hard ceiling, and
+failure leaves yesterday's card (R36), the budget is a hard ceiling, and
 the label line is the writer's, not the model's."""
 import json
 import sys
@@ -221,7 +221,7 @@ class TestRejections(ModelCase):
         self.assertIn("ask", self.rejected(json.dumps(d)))
 
     def test_chart_blocks_are_not_model_output(self):
-        # D53: charts come from deterministic writers only.
+        # Charts come from deterministic writers only.
         blocks = {
             "quotes": {"type": "quotes", "items": [{"name": "n", "value": "1"}]},
             "bars": {"type": "bars", "items": [{"label": "a", "value": 1}]},
@@ -239,20 +239,20 @@ class TestRejections(ModelCase):
         self.assertIn("delta", self.rejected(json.dumps(d)))
 
     def test_tile_trend_is_not_model_output(self):
-        # D66: a tile's mini sparkline is a data graphic like the chart blocks (D53).
+        # A tile's mini sparkline is a data graphic like the chart blocks.
         d = json.loads(reply())
         d["tile"]["trend"] = [1, 2, 3]
         self.assertIn("tile trend is not allowed", self.rejected(json.dumps(d)))
 
     def test_tile_fyi_is_not_model_output(self):
-        # D67: whether a channel needs the reader is the instance's call, not a model's.
+        # Whether a channel needs the reader is the instance's call, not a model's.
         for value in (True, False, "yes"):
             d = json.loads(reply())
             d["tile"]["fyi"] = value
             self.assertIn("tile fyi is not allowed", self.rejected(json.dumps(d)), value)
 
     def test_screen_react_is_not_model_output(self):
-        # D77: which stories take a reaction row is the instance's call, not a model's.
+        # Which stories take a reaction row is the instance's call, not a model's.
         d = json.loads(reply())
         d["screens"][0]["react"] = {"id": "story-1"}
         self.assertIn("screen react is not allowed", self.rejected(json.dumps(d)))
@@ -455,7 +455,7 @@ class TestConfig(ModelCase):
         self.bad(tools=["fetch"])         # no tools key exists (R20)
 
     def test_a_model_cannot_sit_out(self):
-        """D63: only a deterministic writer prints a sit-out; a model reply that
+        """Only a deterministic writer prints a sit-out; a model reply that
         carries one (alone or beside tile and screens) is rejected (R31)."""
         sit = {"sit_out": "nothing today"}
         for text in (json.dumps(sit),

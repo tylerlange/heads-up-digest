@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS units (
   rate_limited_since INTEGER,
   baseline           TEXT,          -- side-effect witness captured at claim
   cost_usd           REAL NOT NULL DEFAULT 0.0,
-  priority           INTEGER NOT NULL DEFAULT 0,   -- D40: urgent claims first
+  priority           INTEGER NOT NULL DEFAULT 0,   -- Urgent claims first
   PRIMARY KEY (job_id, run_id)
 );
 
@@ -62,7 +62,7 @@ def _migrate(conn):
     Idempotent: guarded by table_info, and a concurrent connect that wins the
     race is not an error."""
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(units)")}
-    if "priority" not in cols:                                   # D40
+    if "priority" not in cols:
         try:
             conn.execute("ALTER TABLE units ADD COLUMN priority "
                          "INTEGER NOT NULL DEFAULT 0")
@@ -126,7 +126,7 @@ def define_job(conn, job_id, cmd, verify_cmd=None, cwd=None, kind="generic",
 
 
 def submit(conn, job_id, run_id=None, priority=0) -> str:
-    """H2: the row exists before anything runs. `priority` (D40) orders claims:
+    """H2: the row exists before anything runs. `priority` orders claims:
     higher first, so a drain delivers urgent units before older digests."""
     if not conn.execute("SELECT 1 FROM jobs WHERE job_id=?", (job_id,)).fetchone():
         raise KeyError(f"no such job: {job_id}")
@@ -144,7 +144,7 @@ def claim(conn, at=None, skip=()) -> sqlite3.Row | None:
     """H12: highest priority, then oldest eligible — pending, or rate_limited
     whose window has reopened. Exactly one unit per call.
 
-    `skip` is a collection of (job_id, run_id) a drain has already run (D40). A
+    `skip` is a collection of (job_id, run_id) a drain has already run. A
     failed attempt goes back to pending with next_at=now (H7), so without it a
     drain would spend all of a unit's retries back to back instead of one per
     tick."""

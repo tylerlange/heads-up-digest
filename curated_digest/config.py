@@ -67,7 +67,7 @@ def state_dir() -> Path:
 
 
 def inbox_dir() -> Path:
-    """D46: where other programs on the host leave notifications for the
+    """Where other programs on the host leave notifications for the
     engine. Not created here: a missing directory is a producer that has not
     written yet, and only `notify` makes it (0700)."""
     v = os.environ.get("CURATED_DIGEST_INBOX_DIR")
@@ -75,7 +75,7 @@ def inbox_dir() -> Path:
 
 
 def edition_dir() -> Path:
-    """D47: the edition's configuration (edition.yaml, channels/). Its output
+    """The edition's configuration (edition.yaml, channels/). Its output
     lives under the state dir, so this directory holds only what the operator
     wrote."""
     v = os.environ.get("CURATED_DIGEST_EDITION_DIR")

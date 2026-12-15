@@ -110,7 +110,7 @@ def _prepare(conn, task, out, now):
     and settle rejections. Returns (judged, kept, items by id, rows by id), or
     None when there is nothing to judge (every source failed, or nothing new);
     `out["outcome"]` and `out["sources"]` say which. Shared by a single task
-    and a bundle's members (D45), so a member is curated exactly as it would
+    and a bundle's members, so a member is curated exactly as it would
     be on its own."""
     # --- sources ----------------------------------------------------------
     # One failing source must not cost the digest the others (R35). Each is
@@ -131,7 +131,7 @@ def _prepare(conn, task, out, now):
 
     # --- candidates + prefilter ------------------------------------------
     from .curate import prefilter
-    # D58: a state source's published date is an onset, not a recency: it must
+    # A state source's published date is an onset, not a recency: it must
     # neither age a standing fault out nor order it behind newer ones.
     states = tuple(s.id for s in task.sources
                    if getattr(SOURCE_TYPES[s.type], "FINDINGS_ARE_CURRENT", False))
@@ -177,7 +177,7 @@ def _prepare(conn, task, out, now):
 
 def run_bundle(conn, bundle, members, *, problems=(), dry_run=False,
                now=None) -> dict:
-    """D45: run each member up to rendering, deliver them as one message.
+    """Run each member up to rendering, deliver them as one message.
 
     Members keep their own sources, curation, model, dedup and buttons; the
     bundle only owns when and how they are delivered. R14 is unchanged and
@@ -187,7 +187,7 @@ def run_bundle(conn, bundle, members, *, problems=(), dry_run=False,
     A member that fails is isolated (R35) and shown as a broken line, never
     dropped (R36). A member that hits a provider wall is held, not shown: the
     rest still goes out, and then RateLimited is raised so the harness retries
-    the bundle once the wall lifts (D38); the retry finds the members already
+    the bundle once the wall lifts; the retry finds the members already
     delivered with nothing new and only the held one left to say.
     """
     now = now or time.time()
@@ -213,7 +213,7 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
            "members": {}, "reported": 0, "delivered": False, "outcome": "ok"}
     sections, walls, shown = [], {}, set()
     act_only = getattr(bundle, "show", "all") == "act"
-    withheld = {}                # member id -> rows of FYI-only items (D51)
+    withheld = {}                # member id -> rows of FYI-only items
     rmod = RENDERERS[bundle.renderer]
     for m in members:
         mout = _new_out(m, dry_run)
@@ -240,7 +240,7 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
         broken = tuple(_failed_line(conn, m, sid) for sid in failed)
         judged, by_id = (prepared[0], prepared[2]) if prepared else ((), {})
         if act_only and prepared:
-            # D51: an FYI finding is not shown. Its item is withheld only if no
+            # An FYI finding is not shown. Its item is withheld only if no
             # kept finding of it is `act`; an item with an act finding is shown
             # (and settled) whole, as R14 has it. Injection flags still count.
             judged, rows = _act_only(
@@ -304,11 +304,11 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
 
 
 def _act_only(judged, by_id, rows_by_id, inbox_ids=frozenset()):
-    """D51: the judgments a `show: act` bundle hands its renderer, and the rows
+    """The judgments a `show: act` bundle hands its renderer, and the rows
     of items it withholds. FYI findings become `keep=False` (so the renderer and
     its verdict never see them); an item is withheld when it has kept findings,
-    all FYI, and is present. Fail open: an item from an `inbox` source (D46) is
-    shown unless its producer declared it `fyi` (D57), and a tier the model
+    all FYI, and is present. Fail open: an item from an `inbox` source is
+    shown unless its producer declared it `fyi`, and a tier the model
     failed to give is treated as `act`, so a notification is never withheld on
     a guess."""
     def fyi_only(j):
@@ -316,7 +316,7 @@ def _act_only(judged, by_id, rows_by_id, inbox_ids=frozenset()):
             return False
         it = by_id.get(j.item_id)
         if it and it.source_id in inbox_ids:
-            # D57: an inbox item is withheld only when its producer declared
+            # An inbox item is withheld only when its producer declared
             # it `fyi`, whatever a model said; otherwise it is always shown.
             return getattr(it, "tier", "act") == "fyi"
         return j.tier != "act" and not j.tier_defaulted
@@ -330,7 +330,7 @@ def _act_only(judged, by_id, rows_by_id, inbox_ids=frozenset()):
 
 
 def _settle_withheld(conn, withheld, out):
-    """D51/R14: record withheld items only once the run is complete: after the
+    """R14: record withheld items only once the run is complete: after the
     send of the shown part was confirmed, or when there was nothing to send."""
     for mid, rows in withheld.items():
         store.mark_withheld(conn, mid, rows)
@@ -348,7 +348,7 @@ def _failed_line(conn, task, source_id) -> str:
 
 
 def _button_maker(conn, task, by_id):
-    """D43: callback data for an item's button, minting one token per item.
+    """Callback data for an item's button, minting one token per item.
 
     Only item ids the renderer presents reach this, and the token row records
     the ids from our own store, so what a tap can later hand the action
@@ -411,7 +411,7 @@ def _fetch_source(conn, src, out) -> str:
     store.record_success(conn, src.id, etag=resp.get("etag"),
                          last_modified=resp.get("last-modified"))
     if getattr(impl, "FINDINGS_ARE_CURRENT", False):
-        # D37: a check's findings are states, not events. One it stopped
+        # A check's findings are states, not events. One it stopped
         # reporting is resolved, so a recurrence must alert again.
         store.forget_resolved(conn, src.id, [it.id for it in items])
     out["new"] += store.ingest(conn, items)

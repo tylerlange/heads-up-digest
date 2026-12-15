@@ -41,7 +41,7 @@ trap 'rm -f "$PROMPT"' EXIT
 
 cat > "$PROMPT" <<PROMPTEOF
 You are continuing an unattended build of curated-digest, in $REPO. No human is watching.
-Read AGENTS.md, README.md, then docs/DECISIONS.md, before changing anything.
+Read AGENTS.md, README.md, then docs/REQUIREMENTS.md, before changing anything.
 
 Do EXACTLY ONE thing: the first unchecked item in $QUEUE, reproduced here.
 
@@ -63,8 +63,8 @@ Rules, in order of importance:
 5. Commit with a real message, and change '- [ ]' to '- [x]' for the item in
    the same commit. Sign off with:
    Co-Authored-By: Claude <noreply@anthropic.com>
-6. Do not relitigate anything in docs/DECISIONS.md. If an item conflicts with a
-   decision, leave it unchecked and note the conflict.
+6. Do not relitigate anything in docs/REQUIREMENTS.md. If an item conflicts with a
+   requirement, leave it unchecked and note the conflict.
 7. Never touch anything outside $REPO.
 PROMPTEOF
 

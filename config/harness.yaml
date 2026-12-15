@@ -34,4 +34,4 @@ retry:
   stuck_after_rate_limited_seconds: 86400   # H14: 24h
 
 spend:
-  ceiling_usd_per_run: 10.0  # H19 / D26
+  ceiling_usd_per_run: 10.0  # H19

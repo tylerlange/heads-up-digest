@@ -1,4 +1,4 @@
-"""D73: pages that turn quickly, notice a newer build, and report reading time.
+"""Pages that turn quickly, notice a newer build, and report reading time.
 
 Three enhancements in edition.js, each optional (every page works with script
 off) and each with a server or file side:
@@ -117,7 +117,7 @@ class TestStamp(StampCase):
             self.assertNotRegex(html_tag, r"(?i)\son[a-z]+\s*=")
 
     def test_pages_still_have_no_inline_script_or_handlers(self):
-        """The D71 test checks the same on its fixture; this one runs it over the
+        """The answer-script test checks the same on its fixture; this one runs it over the
         pages of a full build (home, screens, brief, end) with the stamp on."""
         b = good("b")
         b["tile"] = {"fact": "Quiet", "fyi": True}
@@ -139,7 +139,7 @@ class TestStamp(StampCase):
 
 
 class TestScriptSource(unittest.TestCase):
-    """What the script file must and must not contain (D71 rules, kept for D73)."""
+    """What the script file must and must not contain (answer-script rules, kept for reading time)."""
 
     def code(self):
         js = (channels.DEFAULT_THEME / "edition.js").read_text()
@@ -175,7 +175,7 @@ class TestScriptSource(unittest.TestCase):
 
     def test_navigation_only_happens_from_a_swipe_or_the_one_reload(self):
         code = self.code()
-        self.assertEqual(code.count("location.assign("), 2)   # the swipe, and D71's toPage
+        self.assertEqual(code.count("location.assign("), 2)   # the swipe, and the answer script's toPage
         self.assertEqual(code.count("location.reload("), 1)
         self.assertNotIn("location.href =", code)
         self.assertNotIn("location.replace", code)
@@ -455,7 +455,7 @@ class BrowserCase(StampCase):
             self.skipTest("no Chrome")
         self.make_edition()
         self.svc = self.serve(argv=None)
-        # A short max-age on the pages, as D73 asks of the static host: without any
+        # A short max-age on the pages, as reading time asks of the static host: without any
         # freshness header a browser revalidates a prefetched page (see
         # test_a_host_without_a_freshness_header_costs_one_revalidation).
         self.front = browser.SiteServer(self.site_dir(), self.svc.server_address[1],
@@ -788,7 +788,7 @@ def paragraph(n):
 
 
 class TestLineFit(BrowserCase):
-    """D73: the freshness line is out of the flow, so a page built to fit the
+    """The freshness line is out of the flow, so a page built to fit the
     screen still fits with it, at both phone sizes, with its pager in view. The
     pages are a sweep of text lengths in steps of about half a line, so some sit
     within a line of the limit at each size (the in-flow version of the line failed
@@ -852,8 +852,8 @@ class TestLineFit(BrowserCase):
                 plain = self.sweep(names)
                 self.assertFalse([n for n, m in plain.items() if m["line"]])
                 fitting = {n for n, m in plain.items() if m["fits"]}
-                self.assertGreater(len(fitting), 25)                 # pages up to the limit, which D74 now enforces
-                self.assertEqual(len(fitting), len(names))           # D74: what would not fit is split
+                self.assertGreater(len(fitting), 25)                 # pages up to the limit, which the page-fit rule now enforces
+                self.assertEqual(len(fitting), len(names))           # What would not fit is split
                 tight = [m["slack"] for n, m in plain.items()
                          if n in fitting and m["slack"] is not None]
                 self.assertLessEqual(min(tight), 14)                 # some page is within a line of it

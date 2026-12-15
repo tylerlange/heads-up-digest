@@ -1,6 +1,6 @@
 """H3/H4/H5/H15/H16: one tick of work.
 
-A tick claims at most one unit, runs it, and records the outcome. A drain (D40)
+A tick claims at most one unit, runs it, and records the outcome. A drain
 is the same step repeated under a time budget. Waiting is
 never a loop inside a process (H10) — a rate-limited unit records when its
 window reopens and the tick exits. The next scheduled tick picks it up with no
@@ -203,7 +203,7 @@ def reconcile(conn, cfg) -> int:
 
 
 def drain(conn=None, cfg=None, budget_seconds=420, now_fn=time.monotonic) -> dict:
-    """D40: a bounded sequence of units, not one. Six tasks due together used to
+    """A bounded sequence of units, not one. Six tasks due together used to
     deliver ten minutes apart over an hour.
 
     Stops at the first of: nothing left to claim; paused (H16, checked before

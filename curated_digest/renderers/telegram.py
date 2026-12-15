@@ -87,7 +87,7 @@ def _bullet(item, judgment, label_sources=False, bullet="line", number=None) -> 
     # Outside the anchor: the label describes where the finding came from, and
     # making it part of the tappable text would imply it is part of the tip.
     label = _source_label(item) if label_sources else ""
-    # D43: with buttons, the bullet glyph becomes the item's number so a row
+    # With buttons, the bullet glyph becomes the item's number so a row
     # of buttons can say which bullet it acts on.
     lead = f"{number}. " if number is not None else BULLET
     if label:
@@ -96,7 +96,7 @@ def _bullet(item, judgment, label_sources=False, bullet="line", number=None) -> 
 
 
 def keyboard(rendered_ids, actions, button) -> tuple:
-    """D43: one row per presented item, one button per action.
+    """One row per presented item, one button per action.
 
     The digest is one message and Telegram attaches a keyboard to a message,
     not to a line, so each row is labelled with the bullet number it belongs
@@ -226,7 +226,7 @@ def render(judgments, items_by_id, *, heading, link=None,
                     buttons=keyboard(rendered, actions, button) if button else ())
 
 
-# --- D45: one message for several tasks -----------------------------------
+# --- One message for several tasks -----------------------------------
 
 @dataclass(frozen=True)
 class Section:
@@ -268,7 +268,7 @@ def _verdict(need: int, fyi: int, broken: int) -> str:
 
 
 def render_bundle(sections, *, heading, broken_sources=(), problems=()) -> Artifact | None:
-    """D45: every member's findings as one message, or None.
+    """Every member's findings as one message, or None.
 
     The first line is the verdict, so the notification preview alone says
     whether anything needs the reader. Sections with something to act on (or
@@ -276,7 +276,7 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=()) -> Artif
     member order. A member with nothing new contributes nothing at all (R26);
     if every member is empty there is no message.
 
-    Buttons (D43) are numbered across the whole message, so a keyboard row
+    Buttons are numbered across the whole message, so a keyboard row
     can only mean one bullet however many members carry buttons. Each row
     records the body line of its bullet, so a split message can put the row
     under it.

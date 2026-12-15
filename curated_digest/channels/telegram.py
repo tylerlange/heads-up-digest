@@ -59,7 +59,7 @@ def _chunks(text: str):
 
 
 def _spans(text: str):
-    """`_chunks`, with the index of each chunk's last line (D45)."""
+    """`_chunks`, with the index of each chunk's last line."""
     out, cur = [], ""
     lines = text.split("\n")
     for i, line in enumerate(lines):
@@ -73,9 +73,9 @@ def _spans(text: str):
 
 
 def _rows_per_chunk(spans, buttons, anchors) -> list:
-    """D45: each keyboard row rides on the chunk holding its bullet's line, so
+    """Each keyboard row rides on the chunk holding its bullet's line, so
     a row is never a message away from the item it acts on. Without anchors
-    (one task's digest) every row goes on the last chunk, as D43 had it."""
+    (one task's digest) every row goes on the last chunk, as buttons always did."""
     per = [[] for _ in spans]
     for k, row in enumerate(buttons):
         at = anchors[k] if k < len(anchors) else None
@@ -104,7 +104,7 @@ def _post(token, chat_id, text, timeout, parse_mode=None, reply_markup=None) -> 
 
 
 def call(token, method, fields, timeout) -> dict:
-    """Any other Bot API method (D43: getUpdates, answerCallbackQuery). Returns
+    """Any other Bot API method (getUpdates, answerCallbackQuery). Returns
     the `result`; raises DeliveryError on a refusal or an HTTP error. The token
     is in the url, so an error message never includes the url."""
     data = urllib.parse.urlencode(fields).encode()
@@ -124,7 +124,7 @@ def call(token, method, fields, timeout) -> dict:
 
 
 def _markup(buttons) -> dict | None:
-    """D43: Artifact.buttons as Telegram's inline_keyboard."""
+    """Artifact.buttons as Telegram's inline_keyboard."""
     if not buttons:
         return None
     return {"inline_keyboard": [[{"text": label, "callback_data": data}
@@ -144,8 +144,8 @@ def send(artifact, destination=None, *, timeout=20, sleep=time.sleep) -> bool:
     # not retried — and R14 then leaves the findings undelivered rather than
     # marking them reported.
     parse_mode = "HTML" if artifact.kind == "html" else None
-    # D43: the keyboard goes under the bullets it numbers: on the last chunk,
-    # or with anchors (D45) on the chunk that holds each row's bullet.
+    # The keyboard goes under the bullets it numbers: on the last chunk,
+    # or with anchors on the chunk that holds each row's bullet.
     spans = _spans(artifact.body)
     rows = _rows_per_chunk(spans, getattr(artifact, "buttons", ()),
                            getattr(artifact, "button_lines", ()))

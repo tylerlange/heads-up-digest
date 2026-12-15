@@ -1,4 +1,4 @@
-"""D74: no page scrolls, and every tap target is at least 56px.
+"""No page scrolls, and every tap target is at least 56px.
 
 The card validator counts characters, which knows nothing about height, so a real
 figures screen (charts) and a real prose screen at 360px both scrolled. The renderer
@@ -284,7 +284,7 @@ class TestPaginate(unittest.TestCase):
         self.assertEqual(len(page.blocks), 2)
 
     def test_the_real_shapes_that_are_a_little_over_take_the_tight_tier(self):
-        """The two reproduced shapes that scrolled by under 30px (D74) are one page in
+        """The two reproduced shapes that scrolled by under 30px are one page in
         the tight tier; the two that were far over are split; a short card is untouched."""
         for c in (figures_a(), practice()):
             page, = self.pages(c)
@@ -582,7 +582,7 @@ READ_JS = """JSON.stringify((() => {
 
 @unittest.skipUnless(_chrome(), "no Chrome to render with")
 class TestEveryPageFits(unittest.TestCase):
-    """The acceptance test for D74: the fictional sweep, at both phone sizes."""
+    """The acceptance test for the page-fit rule: the fictional sweep, at both phone sizes."""
 
     @classmethod
     def setUpClass(cls):

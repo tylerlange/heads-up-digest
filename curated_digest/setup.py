@@ -173,7 +173,7 @@ def check() -> Report:
         _check_env(r, "gemini.env", "CURATED_DIGEST_GEMINI_KEY_FILE",
                    ("GEMINI_API_KEY",), "Gemini provider")
     if any(t.model.startswith("anthropic:") for t in tasks):
-        # File only: the provider ignores a process ANTHROPIC_API_KEY (D42), so
+        # File only: the provider ignores a process ANTHROPIC_API_KEY, so
         # the env shortcut _check_env honours for other keys must not apply.
         _check_env(r, "anthropic.env", "CURATED_DIGEST_ANTHROPIC_KEY_FILE",
                    ("ANTHROPIC_API_KEY",), "Anthropic provider", file_only=True)

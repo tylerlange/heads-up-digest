@@ -118,14 +118,13 @@ class LoadTaskTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             load_task(p)
 
-    # -- D41: the prompt tier is gone, and the error says so
+    # -- The prompt tier is gone, and the error says so
     def test_removed_prompt_urgency_is_rejected_with_a_reason(self):
         body = GOOD.format(id="x").replace("urgency: digest", "urgency: prompt")
         p = write(self.dir, "x.yaml", body)
         with self.assertRaises(TaskError) as cm:
             load_task(p)
         self.assertIn("removed", cm.exception.reason)
-        self.assertIn("D41", cm.exception.reason)
         self.assertIn("digest", cm.exception.reason)
         self.assertIn("urgent", cm.exception.reason)
 
@@ -134,7 +133,7 @@ class LoadTaskTests(unittest.TestCase):
         self.assertEqual(load_task(write(self.dir, "x.yaml", body)).urgency,
                          "urgent")
 
-    # -- D39: verbatim:title is the one non-provider model
+    # -- verbatim:title is the one non-provider model
     def test_verbatim_title_model_loads(self):
         body = GOOD.format(id="x").replace(
             "model: gemini:gemini-3.6-flash", "model: verbatim:title")

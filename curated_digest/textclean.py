@@ -1,5 +1,5 @@
 """Text that reached us from outside the engine and is about to be shown to a
-reader. Shared by curate (D39 verbatim lines) and the inbox source (D46), and
+reader. Shared by curate (verbatim lines) and the inbox source, and
 kept free of every other engine import so a source can use it without pulling
 in providers or renderers (and without an import cycle through curate)."""
 import re

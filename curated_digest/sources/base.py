@@ -13,7 +13,7 @@ class Item:
     body: str                  # plain text: tags stripped, entities decoded, whitespace collapsed
     published_at: int | None   # unix epoch UTC, None if the feed gives nothing usable
     fetched_at: int
-    # D57: what the producer says the item is worth. `act` unless a source that
+    # What the producer says the item is worth. `act` unless a source that
     # lets its producer declare it (inbox) says `fyi`; never anything else.
     tier: str = "act"
 
@@ -32,7 +32,7 @@ def item_id(guid: str | None, link: str, title: str) -> str:
     """Identity is the feed's own GUID when it bothers to provide one — stable
     across re-fetches even if title/link get edited. Falls back to a hash of
     link+title, which is not update-stable but is the best available signal
-    when the feed gives us nothing else (D5: dedup depends on this)."""
+    when the feed gives us nothing else (dedup depends on this)."""
     if guid:
         return guid
     return hashlib.sha256((link + title).encode()).hexdigest()

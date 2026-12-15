@@ -102,7 +102,7 @@ class CliFixture(unittest.TestCase):
 
 class ModelOverride(CliFixture):
     def test_verbatim_override_runs_without_any_provider(self):
-        """D39: `--model verbatim:title` is accepted and never reaches one."""
+        """`--model verbatim:title` is accepted and never reaches one."""
         code, _ = self._run("--dry-run", "--model", "verbatim:title")
         self.assertEqual(code, 0)
         self.assertEqual(RecordingProvider.models, [])
@@ -162,7 +162,7 @@ class ModelOverride(CliFixture):
 
 
 class RateLimitReachesHarness(CliFixture):
-    """D38: RateLimited used to leave `task run` as a traceback, which the
+    """RateLimited used to leave `task run` as a traceback, which the
     harness counts as an ordinary failure."""
 
     def setUp(self):
@@ -258,7 +258,7 @@ class DispatchFixture(unittest.TestCase):
 
 
 class DispatchStuckGuard(DispatchFixture):
-    """D38: last_run is only recorded on success, so a stuck unit left its
+    """last_run is only recorded on success, so a stuck unit left its
     task due on every tick and dispatch resubmitted it forever."""
 
     def _stuck(self, created_at):
@@ -306,7 +306,7 @@ class DispatchStuckGuard(DispatchFixture):
 
 
 class DispatchPriorityAndDrain(DispatchFixture):
-    """D40: urgency sets the claim priority, and `run --drain` drains."""
+    """Urgency sets the claim priority, and `run --drain` drains."""
 
     def _units(self):
         from curated_digest import ledger

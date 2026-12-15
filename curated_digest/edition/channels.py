@@ -1,8 +1,8 @@
-"""D47: edition configuration, and the writers that turn a channel into a card.
+"""Edition configuration, and the writers that turn a channel into a card.
 
   <config home>/edition/edition.yaml       title, channels (tile order), and
                                            optional theme, site_dir, limits,
-                                           and the answers keys (D48)
+                                           and the answers keys
   <config home>/edition/channels/<id>.yaml id, title, writer, optional
                                            max_screens (1..6), accent, lead
 
@@ -27,14 +27,14 @@ from .model_writer import ModelWriter
 DEFAULT_THEME = Path(__file__).resolve().parent / "theme" / "default"
 DEFAULT_MAX_SCREENS = 3
 MAX_SCREENS_CEILING = 6
-# D52: channel identity colours, a fixed named palette (hex values live in the
+# Channel identity colours, a fixed named palette (hex values live in the
 # theme). The first eight are assigned by channel order when a channel declares
 # none; `grey` is only ever declared.
 ACCENTS = ("blue", "teal", "green", "olive", "orange", "brown", "purple",
            "magenta", "grey")
 ACCENT_CYCLE = 8
 LEGACY_ACCENT_RE = re.compile(r"accent-([1-8])")
-# D48 answers keys. A base is a path on the site's own host or an absolute
+# The answers keys. A base is a path on the site's own host or an absolute
 # http(s) url; neither may carry a query, fragment, quote or space.
 ANSWERS_PATH_RE = re.compile(r"/[A-Za-z0-9._~/-]+")
 ANSWERS_URL_RE = re.compile(r"https?://[^\s?#\"'<>]+")
@@ -120,10 +120,10 @@ class FileWriter:
             raise WriterError(f"card file unreadable: {e}") from e
 
 
-# EXTENSION POINT (D47): a writer type is an object with `required`/`optional`
+# EXTENSION POINT: a writer type is an object with `required`/`optional`
 # key sets, `check(spec, path)` raising EditionConfigError, and
 # `run(spec, edition_dir, *, channel, limits) -> str` returning card JSON text
-# or raising WriterError. The `model` writer (D49) keeps R20 (no tools) and
+# or raising WriterError. The `model` writer keeps R20 (no tools) and
 # its output goes through card.validate like any other (R31).
 WRITERS = {"shell": ShellWriter, "file": FileWriter}
 
@@ -137,12 +137,12 @@ class Channel:
     writer: dict
     max_screens: int = DEFAULT_MAX_SCREENS
     accent: str = "blue"
-    lead: bool = False  # D53: the tile carries the day's headline (two lines)
-    # D56: the card this writer stores is a stand-in that a later step replaces
+    lead: bool = False  # The tile carries the day's headline (two lines)
+    # The card this writer stores is a stand-in that a later step replaces
     # (and clears in edition.json). Until then the freshness line counts it as
     # not OK.
     placeholder: bool = False
-    # D70: False keeps the channel out of the end-page "not worth reading" ask
+    # False keeps the channel out of the end-page "not worth reading" ask
     # (a channel that is itself a question, or one that is never skippable).
     end_feedback: bool = True
 
@@ -155,21 +155,21 @@ class EditionConfig:
     theme: Path = DEFAULT_THEME
     site_dir: Path = field(default=None)
     limits: dict = field(default_factory=lambda: dict(DEFAULT_LIMITS))
-    # D48: answers_url None means asks render as plain text and nothing is
-    # minted. allowed_logins None means no identity check (loopback and the
+    # With answers_url None, asks render as plain text and nothing is
+    # minted; allowed_logins None means no identity check (loopback and the
     # operator's proxy are then the only wall).
     answers_url: str | None = None
     back_url: str = "../../"
     allowed_logins: tuple | None = None
     answer_ttl_hours: int = DEFAULT_TTL_HOURS
     allowed_hosts: tuple | None = None
-    # D56: `end: {feedback: true}` puts the "anything not worth reading" ask on
+    # `end: {feedback: true}` puts the "anything not worth reading" ask on
     # the end page.
     end_feedback: bool = False
-    # D69: the view beacon and its route. On by default, and only ever active
+    # The view beacon and its route. On by default, and only ever active
     # when answers_url is set; `views: false` removes both.
     views: bool = True
-    # D72: channel-like ids an operator tool outside the build may mint asks under
+    # Channel-like ids an operator tool outside the build may mint asks under
     # (`edition answers mint-external`). Empty: the command refuses.
     external_asks: tuple = ()
 
@@ -206,7 +206,7 @@ def _text(data, key, path):
 
 
 def _answers_keys(d, path) -> dict:
-    """D48: validate the answers keys of edition.yaml."""
+    """Validate the answers keys of edition.yaml."""
     out = {}
     if "answers_url" in d:
         u = d["answers_url"]
@@ -248,7 +248,7 @@ def _answers_keys(d, path) -> dict:
 
 
 def _views_key(d, path) -> dict:
-    """D69: validate `views` of edition.yaml."""
+    """Validate `views` of edition.yaml."""
     if "views" not in d:
         return {}
     if not isinstance(d["views"], bool):
@@ -257,12 +257,12 @@ def _views_key(d, path) -> dict:
 
 
 EXTERNAL_ID_MAX = 64
-RESERVED_PAGE_IDS = ("brief",)   # D74: brief-<n>.html is the In brief page
+RESERVED_PAGE_IDS = ("brief",)   # brief-<n>.html is the In brief page
 RESERVED_CHANNEL_IDS = ("_end", "all-good")   # answers.FEEDBACK_CHANNEL, FEEDBACK_ALL_GOOD
 
 
 def _external_asks_key(d, path, channel_ids) -> dict:
-    """D72: validate `external_asks` of edition.yaml: channel-like ids, none of
+    """Validate `external_asks` of edition.yaml: channel-like ids, none of
     them a channel of this edition, `_end` or `all-good`."""
     if "external_asks" not in d:
         return {}
@@ -287,7 +287,7 @@ FEEDBACK_ALL_GOOD = "all-good"
 
 
 def _end_keys(d, path, has_answers_url) -> dict:
-    """D56: validate `end:` of edition.yaml."""
+    """Validate `end:` of edition.yaml."""
     if "end" not in d:
         return {}
     e = d["end"]
@@ -327,7 +327,7 @@ def load_channel(path, position=0) -> Channel:
         raise EditionConfigError(path, "writer.max_screens exceeds the channel's max_screens")
     accent = d.get("accent", ACCENTS[position % ACCENT_CYCLE])
     legacy = LEGACY_ACCENT_RE.fullmatch(accent) if isinstance(accent, str) else None
-    if legacy:  # pre-D52 `accent-N` still loads: the Nth palette colour
+    if legacy:  # legacy `accent-N` still loads: the Nth palette colour
         accent = ACCENTS[int(legacy.group(1)) - 1]
     if accent not in ACCENTS:
         raise EditionConfigError(
@@ -395,9 +395,9 @@ def load(edition_dir=None):
         except EditionConfigError as e:
             errors.append(e)
     if answers_cfg.get("end_feedback"):
-        # D56: a channel id is also an answer id, so it must fit that grammar.
+        # A channel id is also an answer id, so it must fit that grammar.
         for ch in channels:
-            if not ch.end_feedback:      # D70: it has no answer slot, so its id is free
+            if not ch.end_feedback:      # It has no answer slot, so its id is free
                 continue
             if not FEEDBACK_ANSWER_ID_RE.fullmatch(ch.id) or ch.id == FEEDBACK_ALL_GOOD:
                 errors.append(EditionConfigError(

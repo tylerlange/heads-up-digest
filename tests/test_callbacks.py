@@ -1,6 +1,6 @@
-"""D43: the poller, the only inbound path. Every Telegram call is a fake.
+"""The poller, the only inbound path. Every Telegram call is a fake.
 
-The properties that keep D2's threat model: only callback queries are asked
+The properties that keep the no-bidirectional-chat threat model: only callback queries are asked
 for; only the configured chat (and user, when set) is heard; callback data is
 validated and resolved through the engine's own table; the handler gets ids
 from that table as argv, with a scrubbed environment and a timeout; a repeat

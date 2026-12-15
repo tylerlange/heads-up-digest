@@ -1,5 +1,5 @@
 [Unit]
-Description=curated-digest inline-button poller, every minute (D43)
+Description=curated-digest inline-button poller, every minute
 
 [Timer]
 OnCalendar=minutely

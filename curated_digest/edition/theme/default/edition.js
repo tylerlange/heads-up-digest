@@ -1,7 +1,7 @@
-/* Edition enhancement (D71, D73). Plain ES2017, no dependencies, no animation.
+/* Edition enhancement. Plain ES2017, no dependencies, no animation.
 
    The pages work without this file: an answer is a one-button form that posts
-   to the answer service and lands on its result page (D68). This file records a
+   to the answer service and lands on its result page. This file records a
    tap without leaving the page. It only ever reads text from the page's own
    forms and from the service's JSON reply, and it writes text with textContent,
    never markup. If anything is unexpected (no fetch, a network error, a reply
@@ -14,12 +14,12 @@
    button per channel: a tap marks the button ("cross, label"), a second tap
    clears it, and nothing else on the page changes, so there is no line.
 
-   D77: a story screen's reaction row ("More like this", "Not for me") is two
+   A story screen's reaction row ("More like this", "Not for me") is two
    one-use forms like a card's ask, but with no status slot: the chosen button
    reads "check, label", the other closes, and a failed record shows "Not recorded"
    in the tapped button and leaves it open; the next tap retries.
 
-   D73 adds three things, each optional and each silent when it cannot work:
+   The script adds three more things, each optional and each silent when it cannot work:
    the next and previous page are prefetched and a horizontal swipe turns the
    page (the Next and Back links stay the way without script); the page asks
    `stamp.json` whether a newer build exists and says so in one line, or
@@ -65,7 +65,7 @@
   }
 
   function labelOf(el) {
-    var kept = el.getAttribute("data-label");   // D77: a flashed button's own label
+    var kept = el.getAttribute("data-label");   // A flashed button's own label
     return kept || el.textContent.replace(GLYPH, "");
   }
 
@@ -85,7 +85,7 @@
   }
 
   function say(form, parts) {
-    if (form.closest(".b-react")) return;   // D77: the reaction row has no slot; its buttons say it
+    if (form.closest(".b-react")) return;   // The reaction row has no slot; its buttons say it
     var section = form.closest(".b-ask") || form.parentNode;
     var n = slotFor(section);
     while (n.firstChild) n.removeChild(n.firstChild);
@@ -141,7 +141,7 @@
     window.location.assign(form.action);
   }
 
-  // D77: a failed record shows "Not recorded" in the tapped button (textContent, the same
+  // A failed record shows "Not recorded" in the tapped button (textContent, the same
   // box) and leaves it open. The next tap on either button of the ask puts the label back (unflash) and retries.
   function flash(form) {
     var button = form.querySelector("button");
@@ -207,9 +207,9 @@
   }
 
   function fallback(form) {
-    if (form.closest(".b-react")) return flash(form);   // D77: say so in the button, stay put
+    if (form.closest(".b-react")) return flash(form);   // Say so in the button, stay put
     if (isToggle(form)) return toPage(form);   // a second POST could undo the first
-    form.submit();                              // the ordinary D68 navigation
+    form.submit();                              // the ordinary form navigation
   }
 
   function onSubmit(ev) {
@@ -218,7 +218,7 @@
     ev.preventDefault();
     if (!info) return fallback(form);
     if (busy[info.token]) return;     // a second tap while the first is in flight
-    formsOf(info.token).forEach(unflash);   // D77: any button of this ask that says "Not recorded"
+    formsOf(info.token).forEach(unflash);   // Any button of this ask that says "Not recorded"
     busy[info.token] = touched[info.token] = true;
     fetch(form.action, {
       method: "POST",
@@ -294,7 +294,7 @@
     restore(forms);
   }
 
-  // ---- D73: turning pages -------------------------------------------------
+  // ---- Turning pages -------------------------------------------------
 
   var SWIPE_EDGE = 40;      // px: a swipe that starts this close to a side is the reader's own gesture
   var SWIPE_MIN = 60;       // px: the least horizontal travel that turns a page
@@ -366,7 +366,7 @@
     }, { passive: true });
   }
 
-  // ---- D73: is this page current? ----------------------------------------
+  // ---- Is this page current? ----------------------------------------
 
   var DATE_RE = /^\d{4}-\d\d-\d\d$/, HASH_RE = /^[0-9a-f]{8,64}$/;
   var READY = "Today's edition is ready";
@@ -435,7 +435,7 @@
     });
   }
 
-  // ---- D73: reading time -------------------------------------------------
+  // ---- Reading time -------------------------------------------------
 
   var SEEN_PATH = /^(.*)\/v\/(\d{4}-\d\d-\d\d)\/([^\/]+)$/;
   var DWELL_MAX = 600;                // seconds; what the service accepts

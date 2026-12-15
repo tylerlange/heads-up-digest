@@ -1,4 +1,4 @@
-"""D37. A check finding is a state, not an event: once the check stops reporting
+"""A check finding is a state, not an event: once the check stops reporting
 it, the next occurrence of the same headline must alert again.
 
 The failure this guards against was silent in production: a poller stopped for

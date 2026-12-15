@@ -1,4 +1,4 @@
-"""D48: answers. An ask block on a card, a token minted at build, and a small
+"""Answers. An ask block on a card, a token minted at build, and a small
 loopback service that records a tap and hands it to the operator's handler.
 
 The things worth pinning: the URL is untrusted and a GET never changes state;
@@ -313,7 +313,7 @@ class TestMintAndRender(AnswersCase):
 
 
 class TestEndFeedback(AnswersCase):
-    """D56, D71: the end page's "not useful today" buttons. One ask per channel,
+    """The end page's "not useful today" buttons. One ask per channel,
     each keyed (date, "_end", "not-worth-it:<channel id>") with its own token
     and the channel id as its one answer, so any number can be tapped."""
 
@@ -348,17 +348,17 @@ class TestEndFeedback(AnswersCase):
         self.assertNotIn("<script", _no_script(page))
         css = (self.state / "edition/site/theme.css").read_text()
         rule = re.search(r"\.ask-grid \.ask-answer \{([^}]*)\}", css).group(1)
-        self.assertIn("min-height: var(--target)", rule)          # D56: 56px targets
-        self.assertIn("white-space: nowrap", rule)                 # D62: never a letter per line
+        self.assertIn("min-height: var(--target)", rule)          # 56px targets
+        self.assertIn("white-space: nowrap", rule)                 # Never a letter per line
         self.assertIn("overflow-wrap: normal", rule)
         self.assertNotIn("anywhere", rule)
         self.assertNotIn("last-child", css[css.index(".ask-grid {"):css.index(".ask-closed")])
-        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")        # D71: a fixed-height slot
+        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")        # A fixed-height slot
         self.assertRegex(css, r"\.ask-hint \{[^}]*font-size: var\(--size-row\)")   # "Tap again to undo." at 18px
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
 
     def test_closed_end_page_is_one_line_and_home(self):
-        """D62: a closed end-page ask is the single line "Answers closed for this
+        """A closed end-page ask is the single line "Answers closed for this
         edition." with no question and no dead buttons; Home stays."""
         self.setup_feedback()
         self.assertEqual(self.build()[0], 0)
@@ -418,7 +418,7 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.run_cli("check")[0], 0)
 
     def test_a_channel_can_opt_out_of_the_feedback_ask(self):
-        """D70: `end_feedback: false` on a channel leaves it out of the asks, in
+        """`end_feedback: false` on a channel leaves it out of the asks, in
         the manifest, in the minted tokens and on the page, which agree."""
         self.setup_feedback()
         self.file_channel("b", end_feedback=False)
@@ -508,7 +508,7 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 3)
 
     def test_each_tap_records_one_channel_and_the_rest_stay_open(self):
-        """D71: tapping several channels records each, once; a channel's page
+        """Tapping several channels records each, once; a channel's page
         shows its own button answered and the others still live."""
         self.setup_feedback()
         self.build()
@@ -531,7 +531,7 @@ class TestEndFeedback(AnswersCase):
             [(DAY, "_end", "not-worth-it:b", "b", "done"), (DAY, "_end", "not-worth-it:c", "c", "done")])
         self.run_cli("render", "--date", DAY)
         end = self.page("end.html")
-        # D71: flagged channels are toggles, so they stay forms (a tap clears them).
+        # Flagged channels are toggles, so they stay forms (a tap clears them).
         self.assertEqual(end.count("ask-answer-chosen"), 2)
         self.assertRegex(end, r'<button class="ask-answer ask-answer-chosen" type="submit" '
                               r'aria-pressed="true">\u2717\u00a0B</button>')
@@ -564,7 +564,7 @@ class TestEndFeedback(AnswersCase):
                          [("not-worth-it:a", "a")])
 
     def test_old_rows_stay_readable(self):
-        """Before D71 the end page had one ask, ask id "not-worth-it", with an
+        """Before per-channel asks the end page had one ask, ask id "not-worth-it", with an
         "all-good" answer. Such rows still come out of `answers list`."""
         self.setup_feedback()
         self.build()
@@ -578,7 +578,7 @@ class TestEndFeedback(AnswersCase):
                          [("not-worth-it", "b"), ("not-worth-it", "all-good")])
 
     def test_a_channel_that_sat_out_has_no_answer_slot(self):
-        """D63: nothing of it is on the edition, so nothing to call not worth it;
+        """Nothing of it is on the edition, so nothing to call not worth it;
         a build mints no token for it and the end page has no button for it."""
         self.setup_feedback()
         self.file_channel("b", fresh_sit("b"))
@@ -615,7 +615,7 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 6)
 
     def test_more_than_twelve_channels_warns_and_still_builds(self):
-        """D70: twelve channel buttons is what the page holds at 412 x 714."""
+        """Twelve channel buttons is what the page holds at 412 x 714."""
         self.setup_feedback([f"c{i}" for i in range(13)])
         rc, _, err = self.build()
         self.assertEqual(rc, 0)
@@ -640,7 +640,7 @@ class TestEndFeedback(AnswersCase):
 
 
 class TestEndToggle(AnswersCase):
-    """D71: the end page's asks are toggles. A tap on a flagged channel clears
+    """The end page's asks are toggles. A tap on a flagged channel clears
     it (no handler runs), a later tap flags it again (the handler runs again),
     and `answers list --json` reports the effective state."""
 
@@ -955,7 +955,7 @@ def _front(site_dir, upstream_port):
 
 
 class TestScriptInBrowser(AnswersCase):
-    """D71: edition.js in a real headless Chrome, against the real answer
+    """edition.js in a real headless Chrome, against the real answer
     service. Coming back to a page marks what was answered, for every ask on
     the page, not only the first sixteen the state route takes in one request."""
 
@@ -1000,7 +1000,7 @@ class TestScriptInBrowser(AnswersCase):
         self.assertEqual(dom.count('aria-pressed="false"'), 17)
 
     def test_restore_marks_card_asks_on_every_page_of_a_long_screen(self):
-        """D74: twenty asks no longer sit on one page (they do not fit one), so the
+        """Twenty asks no longer sit on one page (they do not fit one), so the
         sixteen-token batch is exercised by the end page above; here each page the
         screen is cut into restores the asks that are on it."""
         n = 20
@@ -1036,7 +1036,7 @@ class TestScriptInBrowser(AnswersCase):
 
 
 class TestOneTap(AnswersCase):
-    """D68: an open answer is a one-button form, so one tap records."""
+    """An open answer is a one-button form, so one tap records."""
 
     def three_asks(self):
         self.setup_edition(one(ask("q1"), ask("q2"), ask("q3"), cid="a"))
@@ -1155,7 +1155,7 @@ class TestOneTap(AnswersCase):
 
 
 class TestScriptMarkup(AnswersCase):
-    """D71: every page names the one first-party script and a policy that allows
+    """Every page names the one first-party script and a policy that allows
     nothing else; no page has inline script or an event handler attribute."""
     CSP = '<meta http-equiv="Content-Security-Policy" content="script-src \'self\'; object-src \'none\'; base-uri \'none\'">'
 
@@ -1180,9 +1180,9 @@ class TestScriptMarkup(AnswersCase):
                 self.assertNotIn("javascript:", page.lower())
                 self.assertNotRegex(page, r"<script(?![^>]*\ssrc=)")      # none without src
                 self.assertRegex(page, r'<html data-edition-date="\d{4}-\d\d-\d\d" data-page="[a-z0-9._-]+" '
-                                       r'data-page-hash="[0-9a-f]{16}" lang="en">')   # D73: data, not script
+                                       r'data-page-hash="[0-9a-f]{16}" lang="en">')   # Data, not script
                 self.assertNotRegex(page, r"(?i)[\s\"']on[a-z]+\s*=")
-                self.assertIn('class="seen"', page)           # the D69 beacon is still there
+                self.assertIn('class="seen"', page)           # the view beacon is still there
                 self.assertIn('<link rel="stylesheet" href="theme.css?v=', page)
         self.assertIn('method="post" action="/m/a/', pages["a-1.html"])
         site_dir = self.state / "edition/site"
@@ -1265,7 +1265,7 @@ class TestScriptMarkup(AnswersCase):
 
 
 class TestJsonReply(AnswersCase):
-    """D71: a POST that passes the same-origin check and asks for JSON gets the
+    """A POST that passes the same-origin check and asks for JSON gets the
     result as JSON, same status codes; nothing else about the POST changes."""
 
     def fetch(self, srv, **over):
@@ -1411,7 +1411,7 @@ class TestJsonReply(AnswersCase):
         self.assertTrue(hdrs["Content-Type"].startswith("text/html"))
         self.assertIn("Recorded: Yes", body)
         self.assertNotIn("You chose", body)
-        self.assertIn("p{margin:0 0 12px;font-size:18px}", body)     # D71 r3: result text is 18px
+        self.assertIn("p{margin:0 0 12px;font-size:18px}", body)     # Result text is 18px
         self.assertIn('href="../../"', body)
 
     def test_json_never_for_a_get_and_every_response_keeps_deny(self):
@@ -1437,7 +1437,7 @@ class TestJsonReply(AnswersCase):
 
 
 class TestStateRoute(AnswersCase):
-    """D71: `<prefix>/s/<token>[/<token>...]` tells a page which of its tokens
+    """`<prefix>/s/<token>[/<token>...]` tells a page which of its tokens
     are already answered. Read-only, same checks as an answer."""
 
     def tokens_of(self, n=3):
@@ -2061,7 +2061,7 @@ class TestBindAndCli(AnswersCase):
 
 
 class TestMintExternal(AnswersCase):
-    """D72: `edition answers mint-external`, tokens for asks no card declares."""
+    """`edition answers mint-external`, tokens for asks no card declares."""
 
     CH = "rate-deck"
 

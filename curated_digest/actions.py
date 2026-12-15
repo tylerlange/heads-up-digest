@@ -1,4 +1,4 @@
-"""D43: inline buttons, the one inbound path, and the protocol it speaks.
+"""Inline buttons, the one inbound path, and the protocol it speaks.
 
 A task may declare `actions`. Each delivered item then carries one button per
 action, and a tap comes back to `curated-digest callbacks`, which runs the

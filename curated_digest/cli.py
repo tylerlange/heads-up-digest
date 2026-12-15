@@ -1,6 +1,6 @@
 """H16/H18: the CLI. Verbs are run, status, pause, resume, requeue, plus job
-definition and submission, task commands, `notify` (D46), instance setup (init, check), the
-inline-button poller (callbacks, D43) and the edition site (D47)."""
+definition and submission, task commands, `notify`, instance setup (init, check), the
+inline-button poller (callbacks) and the edition site."""
 import argparse
 import json
 import os
@@ -35,7 +35,7 @@ def cmd_submit(a):
 
 
 def cmd_run(a):
-    if a.drain:                                     # D40
+    if a.drain:
         res = runner.drain(budget_seconds=a.budget)
     else:
         res = runner.tick()
@@ -81,7 +81,7 @@ def cmd_task_list(a):
         for t in tasks:
             lr = store.last_run(c, t.id)
             due = task.is_due(t.schedule, lr, time.time(), window=t.window)
-            # D45: a member is never due itself; say which bundle runs it.
+            # A member is never due itself; say which bundle runs it.
             state = (f"in {owner[t.id].id}" if t.schedule == task.BUNDLED and t.id in owner
                      else "DUE" if due else "waiting")
             model = f"bundle of {len(t.members)}" if t.kind == "bundle" else t.model
@@ -116,14 +116,14 @@ def cmd_task_run(a):
 
     if t.kind == "bundle" and a.model:
         print(json.dumps({"error": "--model does not apply to a bundle; each "
-                                   "member names its own (D45)"}))
+                                   "member names its own"}))
         return 2
 
     from .providers import ProviderError, RateLimited
     try:
         with ledger.connect() as c:
             if t.kind == "bundle":
-                # D45. Problems are reported in the message and by `check`;
+                # Problems are reported in the message and by `check`;
                 # they never stop the members that did load.
                 members, problems = task.bundle_members(t, tasks)
                 res = dispatch.run_bundle(c, t, members, problems=problems,
@@ -140,7 +140,7 @@ def cmd_task_run(a):
                 store.record_run(c, t.id)
     except RateLimited as e:
         # A traceback is an exit 1, which the harness counts as an ordinary
-        # failure: three attempts, then stuck (D38). Report it through the
+        # failure: three attempts, then stuck. Report it through the
         # sidecar (H8) and exit EX_TEMPFAIL so the unit yields instead. Run by
         # hand there is no sidecar, so the JSON on stdout is the whole report.
         report = {"task": t.id, "outcome": "rate_limited",
@@ -160,7 +160,7 @@ def cmd_task_run(a):
         return 1
     if a.dry_run and res.get("artifact"):
         print(res["artifact"])
-        # D43: the keyboard, as rows of labels. Callback data is never printed.
+        # The keyboard, as rows of labels. Callback data is never printed.
         for row in res.get("buttons") or ():
             print("  ".join(f"[{label}]" for label, _ in row))
         print("---")
@@ -219,7 +219,7 @@ def cmd_dispatch(a):
                 continue
             # last_run is only recorded on success, so a unit that went stuck
             # leaves the task looking due on every tick and would be resubmitted
-            # forever (D38). A stuck unit from this cycle holds the task until
+            # forever. A stuck unit from this cycle holds the task until
             # the next occurrence; `requeue` (H14) is the human override.
             newest = c.execute(
                 "SELECT status, created_at FROM units WHERE job_id=? "
@@ -234,7 +234,7 @@ def cmd_dispatch(a):
                 "('pending','running','rate_limited')", (job_id,)).fetchone()
             if busy:
                 continue
-            # D40: urgent units claim before older digests in a drain.
+            # Urgent units claim before older digests in a drain.
             submitted.append({"task": t.id, "run_id": ledger.submit(
                 c, job_id, priority=task.PRIORITY[t.urgency])})
     print(json.dumps({"submitted": submitted, "swept": swept,
@@ -328,7 +328,7 @@ def cmd_health(a):
 
 
 def cmd_callbacks(a):
-    """D43: answer inline-button taps for up to --budget seconds, then exit.
+    """Answer inline-button taps for up to --budget seconds, then exit.
     Run by its own one-minute timer; a run that finds another holding the lock
     exits 0 at once."""
     from . import callbacks
@@ -338,7 +338,7 @@ def cmd_callbacks(a):
 
 
 def cmd_notify(a):
-    """D46: leave a notification in the inbox for a task to deliver. Writes a
+    """Leave a notification in the inbox for a task to deliver. Writes a
     file and nothing else: no credential, no provider, no channel, which is the
     point of routing a script's alerts through here."""
     from .sources import inbox
@@ -377,9 +377,9 @@ def _edition_config():
 
 
 def cmd_edition_build(a):
-    """D47: write, store, render, publish. Exit 0 only if no channel is stale
+    """Write, store, render, publish. Exit 0 only if no channel is stale
     or unavailable; those still publish (R36: shown on the page, and here). A
-    channel that sat out (D63) is an explicit decision, not a failure: it is
+    channel that sat out is an explicit decision, not a failure: it is
     listed with its reason in the summary and does not change the exit code."""
     from .edition import answers, build, publish, site
     cfg, errors = _edition_config()
@@ -388,7 +388,7 @@ def cmd_edition_build(a):
     try:
         day = build.parse_date(a.date or time.strftime("%Y-%m-%d"))
         summary = build.build(day, cfg=cfg)
-        # D48: tokens only for cards that validated in this build, and only
+        # Tokens only for cards that validated in this build, and only
         # when the site is actually published; --no-publish mints nothing.
         if not cfg.answers_url:
             summary["answers"] = "disabled"
@@ -414,7 +414,7 @@ def cmd_edition_build(a):
 
 
 def _warn_feedback_cap(cfg, day):
-    """D70/D71: the end page holds twelve channel buttons. More overflow the
+    """The end page holds twelve channel buttons. More overflow the
     screen, so say so (and carry on: the pages still work)."""
     from .edition import answers, build
     if not (cfg.end_feedback and cfg.answers_url):
@@ -424,13 +424,13 @@ def _warn_feedback_cap(cfg, day):
     if over:
         n = over + answers.FEEDBACK_MAX_CHANNELS
         print(f"WARN  the end page has {n} channel buttons, {over} more than the "
-              f"{answers.FEEDBACK_MAX_CHANNELS} that fit the screen (D70). Set "
+              f"{answers.FEEDBACK_MAX_CHANNELS} that fit the screen. Set "
               "`end_feedback: false` in the channel file of any channel that should "
               "not be an answer.", file=sys.stderr)
 
 
 def cmd_edition_render(a):
-    """D47: re-render a stored edition. No writer runs, so a design change is
+    """Re-render a stored edition. No writer runs, so a design change is
     tried without rebuilding content."""
     from .edition import answers, build, publish, site
     cfg, _errors = _edition_config()
@@ -443,7 +443,7 @@ def cmd_edition_render(a):
             return 2
         theme = Path(a.theme).expanduser() if a.theme else cfg.theme
         out = Path(a.out).expanduser() if a.out else cfg.site_dir
-        lookup = answers.token_lookup(cfg)        # D48: finds tokens, never mints
+        lookup = answers.token_lookup(cfg)        # Finds tokens, never mints
         try:
             files = site.render(build.editions_root(cfg) / day, theme,
                                 answers_base=cfg.answers_url, token_for=lookup,
@@ -475,7 +475,7 @@ def cmd_edition_check(a):
 
 
 def cmd_edition_answers_serve(a):
-    """D48: the answer service. Loopback only unless told otherwise."""
+    """The answer service. Loopback only unless told otherwise."""
     from .edition import serve
     cfg, _errors = _edition_config()
     if cfg is None:
@@ -501,7 +501,7 @@ def cmd_edition_answers_serve(a):
 
 
 def cmd_edition_answers_list(a):
-    """D48: recorded answers, so other programs never open the database."""
+    """Recorded answers, so other programs never open the database."""
     from .edition import answers, build
     cfg, _errors = _edition_config()
     if cfg is None:
@@ -522,7 +522,7 @@ def cmd_edition_answers_list(a):
 
 
 def cmd_edition_answers_mint_external(a):
-    """D72: one-tap tokens for asks that no card declares. Reads a JSON list of
+    """One-tap tokens for asks that no card declares. Reads a JSON list of
     asks, validates them all as a card's asks are, and mints in one transaction.
     Prints {"<ask id>": "<token>" | null} (null: already answered). Exit 2 and
     nothing minted on any problem."""
@@ -569,7 +569,7 @@ def cmd_edition_answers_mint_external(a):
 
 
 def cmd_edition_dwell_list(a):
-    """D73: recorded reading time, so other programs never open the database."""
+    """Recorded reading time, so other programs never open the database."""
     from .edition import answers
     cfg, _errors = _edition_config()
     if cfg is None:
@@ -588,7 +588,7 @@ def cmd_edition_dwell_list(a):
 
 
 def cmd_edition_views_list(a):
-    """D69: recorded page views, so other programs never open the database."""
+    """Recorded page views, so other programs never open the database."""
     from .edition import answers
     cfg, _errors = _edition_config()
     if cfg is None:
@@ -672,7 +672,7 @@ def main(argv=None):
     rn = s.add_parser("run", help="one tick: reconcile, sweep, claim, execute")
     rn.add_argument("--drain", action="store_true",
                     help="keep claiming units until idle, paused, rate "
-                         "limited or out of budget (D40)")
+                         "limited or out of budget")
     rn.add_argument("--budget", type=int, default=420, metavar="SECONDS",
                     help="with --drain: claim no new unit after this long "
                          "(default 420, inside the 10 minute tick)")
@@ -728,7 +728,7 @@ def main(argv=None):
                     help="send an alert to the channel when unhealthy")
     hl.set_defaults(fn=cmd_health)
 
-    cb = s.add_parser("callbacks", help="answer inline-button taps (D43): "
+    cb = s.add_parser("callbacks", help="answer inline-button taps: "
                       "long-poll Telegram for callback queries, run the action "
                       "handler, exit")
     cb.add_argument("--budget", type=int, default=50, metavar="SECONDS",
@@ -737,14 +737,14 @@ def main(argv=None):
     cb.set_defaults(fn=cmd_callbacks)
 
     nt = s.add_parser("notify", help="leave a notification in the inbox for a "
-                      "task to deliver (D46); needs no credentials")
+                      "task to deliver; needs no credentials")
     nt.add_argument("source", metavar="SOURCE", help="inbox name a task reads")
     nt.add_argument("key", metavar="KEY", help="one condition; same key updates it")
     nt.add_argument("--title")
     nt.add_argument("--body")
     nt.add_argument("--link", help="http(s) URL")
     nt.add_argument("--tier", choices=("act", "fyi"), default="act",
-                    help="fyi: a bundle with show: act withholds it (D57)")
+                    help="fyi: a bundle with show: act withholds it")
     ex = nt.add_mutually_exclusive_group()
     ex.add_argument("--expires", type=int, metavar="EPOCH")
     ex.add_argument("--ttl", type=int, metavar="SECONDS")
@@ -752,7 +752,7 @@ def main(argv=None):
                     help="delete the entry (the condition cleared)")
     nt.set_defaults(fn=cmd_notify)
 
-    ed = s.add_parser("edition", help="paged static site of per-channel cards (D47)")
+    ed = s.add_parser("edition", help="paged static site of per-channel cards")
     es = ed.add_subparsers(dest="editioncmd", required=True)
     eb = es.add_parser("build", help="run writers, store cards, render and publish; "
                        "exit 1 if any channel is stale or unavailable, 2 on config errors")
@@ -765,7 +765,7 @@ def main(argv=None):
     er.add_argument("--theme", metavar="DIR", help="theme directory to try")
     er.add_argument("--out", metavar="DIR", help="publish here instead of site_dir")
     er.set_defaults(fn=cmd_edition_render)
-    ea = es.add_parser("answers", help="the answer service and recorded answers (D48)")
+    ea = es.add_parser("answers", help="the answer service and recorded answers")
     eas = ea.add_subparsers(dest="answerscmd", required=True)
     sv = eas.add_parser("serve", help="listen for taps on ask answers; loopback only "
                         "by default, meant to sit behind a reverse proxy")
@@ -781,9 +781,9 @@ def main(argv=None):
     ls.add_argument("--date", metavar="YYYY-MM-DD")
     ls.add_argument("--json", action="store_true")
     ls.add_argument("--include-cleared", action="store_true",
-                    help="D71: also list flags that were cleared, and the clears")
+                    help="Also list flags that were cleared, and the clears")
     ls.set_defaults(fn=cmd_edition_answers_list)
-    me = eas.add_parser("mint-external", help="D72: mint one-tap tokens for asks outside "
+    me = eas.add_parser("mint-external", help="Mint one-tap tokens for asks outside "
                         "any card, under a channel id listed in external_asks; prints "
                         '{"<ask id>": "<token>" | null}')
     me.add_argument("--date", required=True, metavar="YYYY-MM-DD")
@@ -791,13 +791,13 @@ def main(argv=None):
     me.add_argument("--file", required=True, metavar="PATH",
                     help='JSON list of {"ask_id", "question", "answers": [{"id", "label"}]}')
     me.set_defaults(fn=cmd_edition_answers_mint_external)
-    vw = es.add_parser("views", help="recorded page views (D69)")
+    vw = es.add_parser("views", help="recorded page views")
     evs = vw.add_subparsers(dest="viewscmd", required=True)
     vl = evs.add_parser("list", help="print recorded page views, oldest first")
     vl.add_argument("--days", type=int, metavar="N", help="only the last N days")
     vl.add_argument("--json", action="store_true")
     vl.set_defaults(fn=cmd_edition_views_list)
-    dw = es.add_parser("dwell", help="recorded reading time per page view (D73)")
+    dw = es.add_parser("dwell", help="recorded reading time per page view")
     eds = dw.add_subparsers(dest="dwellcmd", required=True)
     dl = eds.add_parser("list", help="print recorded reading time, oldest first")
     dl.add_argument("--days", type=int, metavar="N", help="only the last N days")

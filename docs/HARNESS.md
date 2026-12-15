@@ -1,6 +1,6 @@
 # Harness requirements
 
-Built first (D23). Small by design: a state machine
+Built first. Small by design: a state machine
 over one table plus a CLI. If this grows past a few hundred lines, something has
 gone wrong.
 
@@ -54,7 +54,7 @@ waiting.
   does **not** consume a retry. A job can also report this itself by writing
   `{"outcome": "rate_limited", "limit_kind", "resume_after"}` to
   `$CURATED_DIGEST_RESULT`; `task run` does so for a provider's capacity or
-  billing wall (D38).
+  billing wall.
 - **H10.** Waiting is not a loop inside one process. Record when the window
   reopens and exit; the next scheduled tick re-checks the ledger. Reset time comes
   from the statusline sidecar (`rate_limits.five_hour.resets_at`, Unix epoch
@@ -78,9 +78,9 @@ waiting.
 - **H14.** A unit at its retry ceiling, or `rate_limited` for more than **24h**,
   becomes `stuck` and is excluded from auto-resume until a human requeues it.
   A task whose newest unit is `stuck` is not resubmitted by dispatch until its
-  next schedule cycle (D38), and health reports it.
+  next schedule cycle, and health reports it.
 - **H15.** The runner never busy-loops. Each check-then-skip is one bounded action.
-  A drain (`run --drain`, D40) is a bounded *sequence* of those actions: it stops when
+  A drain (`run --drain`) is a bounded *sequence* of those actions: it stops when
   idle, paused, past its time budget (checked before each claim, so a started unit
   finishes) or at the first `rate_limited` outcome. It never waits; plain `run` is still
   exactly one action.

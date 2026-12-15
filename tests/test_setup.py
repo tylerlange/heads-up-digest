@@ -156,7 +156,7 @@ class Check(Base):
         self.assertTrue(setup.check().ok, setup.check().errors)
 
     def test_anthropic_key_in_process_env_does_not_satisfy_check(self):
-        """The provider ignores the variable (D42), so check must not pass on it."""
+        """The provider ignores the variable, so check must not pass on it."""
         self._anthropic_instance()
         (self.home / "anthropic.env").unlink()
         os.environ["ANTHROPIC_API_KEY"] = "from-env"

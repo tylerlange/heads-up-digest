@@ -1,4 +1,4 @@
-"""D47: cards, themes, the write/store/render stages and delivery.
+"""Cards, themes, the write/store/render stages and delivery.
 
 The things worth pinning: a card is untrusted (R31) and nothing from one can
 reach a page as markup (R29); a broken channel is visible, never quiet (R36);
@@ -120,7 +120,7 @@ class TestCard(unittest.TestCase):
 
 
 def sit(cid="a", reason="No events today", **over):
-    """D63: a sit-out card."""
+    """A sit-out card."""
     d = {"channel": cid, "generated_at": "2026-01-01T06:00:00Z", "sit_out": reason}
     d.update(over)
     return d
@@ -130,7 +130,7 @@ BUILD_AT = datetime(2026, 1, 2, 5, 30)    # the fixed `now` several build tests 
 
 
 def fresh_sit(cid="a", reason="No events today", now=None):
-    """D63: a sit-out stamped as written for the build running at `now`
+    """A sit-out stamped as written for the build running at `now`
     (default: the real clock, which is what build.build uses without `now`)."""
     at = now or datetime.now(timezone.utc)
     return sit(cid, reason, generated_at=at.isoformat(timespec="seconds"))
@@ -183,7 +183,7 @@ def site_css() -> str:
 
 
 class TestCharts(unittest.TestCase):
-    """D53: quotes, bars and spark."""
+    """Quotes, bars and spark."""
 
     Q = {"type": "quotes", "items": [
         {"name": "Northwind Index", "value": "705.29",
@@ -269,7 +269,7 @@ class TestCharts(unittest.TestCase):
         self.assertIn("q-nospark", h)
 
     def test_sparkline_dir_class_follows_its_own_series(self):
-        # D53: a falling series is dir-down even when the day change is up.
+        # A falling series is dir-down even when the day change is up.
         def svg_cls(values, d="up"):
             h = self.html({"type": "quotes", "items": [{"name": "n", "value": "1",
                 "changes": [{"label": "d", "text": "+1%", "dir": d}], "spark": values}]})
@@ -294,18 +294,18 @@ class TestCharts(unittest.TestCase):
 
     def test_bars_render(self):
         h = self.html(self.B)
-        self.assertEqual(h.count("<svg"), 3)       # two bars and the closing axis row (D62)
+        self.assertEqual(h.count("<svg"), 3)       # two bars and the closing axis row
         self.assertEqual(h.count('preserveAspectRatio="none"'), 2)   # fixed row height, sideways stretch only
         self.assertIn("bar-neg", h)
         self.assertIn("bar-zero", h)
         self.assertIn("bar-base", h)
         self.assertIn("tone-good", h)
         pos = self.html({"type": "bars", "items": [{"label": "a", "value": 1}]})
-        self.assertIn("bar-zero", pos)             # D62: the zero line is always drawn
+        self.assertIn("bar-zero", pos)             # The zero line is always drawn
         self.assertNotIn("bar-neg", pos)
 
     def test_bar_values_are_text_cells_beside_the_chart(self):
-        """D62: a value is a cell of its own, never SVG text at the bar end, so it
+        """A value is a cell of its own, never SVG text at the bar end, so it
         cannot collide with a bar; every bar rect has the same height."""
         h = self.html(self.B)
         self.assertEqual(re.findall(r'<span class="bar-value"[^>]*>([^<]*)</span>', h),
@@ -326,16 +326,16 @@ class TestCharts(unittest.TestCase):
         self.assertIn("points=", flat)
 
     def test_spark_has_axis_labels_last_point_and_usual_line(self):
-        """D62: low and high are labelled at the axis ends (no separate row), the
+        """Low and high are labelled at the axis ends (no separate row), the
         last point is labelled, `usual` is a dashed line labelled "usual"."""
         h = self.html(dict(self.S, usual=2.5))
         self.assertNotIn("spark-range", h)
         self.assertNotIn("Low ", h)
         ticks = re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h)
-        self.assertEqual(ticks, ["1"])                           # the last point is the high: its own label says 5; high at the top, low at the bottom; no D66 midpoint beside `usual`
+        self.assertEqual(ticks, ["1"])                           # the last point is the high: its own label says 5; high at the top, low at the bottom; no midpoint beside `usual`
         self.assertRegex(h, r'<text class="spark-last"[^>]*>5</text>')
         self.assertRegex(h, r'<line class="spark-usual"')
-        # D76: this series crosses `usual` at both ends, so the label goes to the right strip, in two lines
+        # This series crosses `usual` at both ends, so the label goes to the right strip, in two lines
         self.assertRegex(h, r'<svg class="spark-strip spark-right".*>usual</text><text[^>]*>2.5</text></svg>')
         clean = self.html({"type": "spark", "label": "l", "values": [9, 9, 9, 3, 2, 1], "usual": 5})
         self.assertRegex(clean, r'<text class="spark-note"[^>]*>usual 5</text>')   # the value is printed on the line
@@ -349,7 +349,7 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', wide), ["10", "1"])   # no midpoint beside usual
         flat = self.html({"type": "spark", "label": "l", "values": [2, 2, 2]})
         self.assertEqual(flat.count("spark-tick"), 1)
-        # D62: the height belongs to the theme (it grows into spare screen height),
+        # The height belongs to the theme (it grows into spare screen height),
         # so no svg carries a fixed height attribute; the plot stretches, text is outside it.
         self.assertNotRegex(plain, r'<svg class="spark-(strip|plot|over)[^>]* height=')
         self.assertIn('preserveAspectRatio="none"', plain)
@@ -363,7 +363,7 @@ class TestCharts(unittest.TestCase):
         self.assertNotIn("spark-x", plain)                      # no x labels unless given
 
     def test_usual_label_sits_on_the_side_the_series_is_farther_from(self):
-        """D62: at the right end of the dashed line, below it when the series runs
+        """At the right end of the dashed line, below it when the series runs
         above the line there, above it when the series runs below."""
         def dy(values, usual):
             h = self.html({"type": "spark", "label": "l", "values": values, "usual": usual})
@@ -372,7 +372,7 @@ class TestCharts(unittest.TestCase):
         self.assertEqual(dy([9, 9, 9, 3, 2, 1], 5), -6)     # ends below the line: label above it
 
     def usual_box(self, values, usual, **extra):
-        """D76: the usual label's box (x0, x1 in % of the width; y0, y1 in plot units,
+        """The usual label's box (x0, x1 in % of the width; y0, y1 in plot units,
         about px), the data points and the polyline, read back from the markup."""
         h = self.html(dict({"type": "spark", "label": "l", "values": values, "usual": usual}, **extra))
         tag = re.search(r'<text class="spark-note"[^>]*>usual [^<]*</text>', h).group(0)
@@ -399,14 +399,14 @@ class TestCharts(unittest.TestCase):
                     self.assertFalse(y0 <= py <= y1, f"line at y={py:.1f} runs through the label {y0:.1f}-{y1:.1f}")
 
     def test_usual_label_clears_the_line_whether_it_ends_above_below_or_crossing(self):
-        """D76: the label never sits on the data line, wherever the line ends."""
+        """The label never sits on the data line, wherever the line ends."""
         self.assert_usual_clear([1, 2, 3, 9, 9, 9], 5)                    # ends above usual
         self.assert_usual_clear([9, 9, 9, 3, 2, 1], 5)                    # ends below usual
         kind, _, _ = self.usual_place([9, 8, 2, 1, 3, 7, 5, 5.2, 4.9, 5.1], 5)   # crosses usual at the right edge
         self.assertEqual(kind, "gutter")                                  # nothing in the plot clears by 6 units
 
     def test_usual_label_crossing_at_the_right_edge_moves_left_with_room(self):
-        """D76: neither right-end side clears by SPARK_USUAL_CLEAR; the left end does."""
+        """Neither right-end side clears by SPARK_USUAL_CLEAR; the left end does."""
         values = [24, 24, 24, 24, 24, 10, 16.6, 16.5, 16.6, 16.6]
         (x0, x1, y0, y1), poly = self.usual_box(values, 17)
         self.assertEqual(x0, 0)
@@ -417,14 +417,14 @@ class TestCharts(unittest.TestCase):
                 self.assertTrue(py <= y0 - site.SPARK_USUAL_CLEAR or py >= y1 + site.SPARK_USUAL_CLEAR)
 
     def test_usual_label_goes_to_the_left_end_when_neither_side_clears_on_the_right(self):
-        """D76: a line filling the right end both above and below the label moves it left."""
+        """A line filling the right end both above and below the label moves it left."""
         values = [5, 5, 5, 5, 5, 5, 1, 9, 1, 9, 1, 9]
         (x0, x1, y0, y1), poly = self.usual_box(values, 5)
         self.assertLess(x0, 5)
         self.assert_usual_clear(values, 5)
 
     def usual_place(self, values, usual, **extra):
-        """D76: ("plot", box) when the usual label is in the overlay, ("gutter", box) when it
+        """("plot", box) when the usual label is in the overlay, ("gutter", box) when it
         is in the right strip; box is (x0, x1 in %, y0, y1 in plot units; None x for the strip)."""
         h = self.html(dict({"type": "spark", "label": "l", "values": values, "usual": usual}, **extra))
         if "spark-usual-gutter" in h:
@@ -440,7 +440,7 @@ class TestCharts(unittest.TestCase):
         return a[0] < b[1] and b[0] < a[1] and a[2] < b[3] and b[2] < a[3]
 
     def test_usual_label_never_goes_out_of_bounds_when_the_line_fills_the_plot(self):
-        """D76: a zigzag over the whole plot with usual near the top (uy about 10) or the
+        """A zigzag over the whole plot with usual near the top (uy about 10) or the
         bottom (about 90) leaves no valid box in the plot; the label goes to the right strip
         (never a clipped or off-plot box)."""
         zig = [0, 100] * 6
@@ -455,7 +455,7 @@ class TestCharts(unittest.TestCase):
                          r'spark-right" width="(6\d|[7-9]\d)"')
 
     def test_usual_label_keeps_clear_of_the_mark_label(self):
-        """D76: the mark label is an obstacle. Mark at 5 of 10 puts its label (to the rule's
+        """The mark label is an obstacle. Mark at 5 of 10 puts its label (to the rule's
         right) across the usual label's right-end span, and the line there is far enough below
         that the label would otherwise go above the usual line and onto the mark label."""
         values = [10, 1] + [5.7] * 8
@@ -479,7 +479,7 @@ class TestCharts(unittest.TestCase):
         return float(re.search(r'<line class="spark-mark" x1="([\d.]+)"', h).group(1)) / site.SPARK_VW * 100
 
     def test_usual_label_keeps_clear_of_the_mark_rule(self):
-        """D76 (design gate): a mark's vertical rule cut the label between its words. The line
+        """A mark's vertical rule cut the label between its words. The line
         is high on the left and low on the right, so the label can go to the plot's left end
         and, without the obstacles, would sit across the rule at the right."""
         values = [10, 10, 10, 10, 0] + [7.4] * 5
@@ -501,7 +501,7 @@ class TestCharts(unittest.TestCase):
         self.assertFalse(box1[0] <= self.rule_pct(h) <= box1[1])
 
     def test_sample_usual_label_is_not_in_the_plot_where_the_mark_rule_is(self):
-        """D76: the sample's training chart (usual 17, band and mark) has no valid place in
+        """The sample's training chart (usual 17, band and mark) has no valid place in
         the plot, so the label goes to the right strip; with no obstacles it would sit on the rule."""
         blocks = sample.CARDS["numbers"]["screens"][-1]["blocks"]
         spark = next(b for b in blocks if b["type"] == "spark")
@@ -516,7 +516,7 @@ class TestCharts(unittest.TestCase):
         self.assertTrue(box0[0] <= self.rule_pct(h) <= box0[1])
 
     def test_usual_label_in_the_strip_stays_inside_the_chart(self):
-        """D76: with the last value mid-plot and usual near the top or the bottom, the whole
+        """With the last value mid-plot and usual near the top or the bottom, the whole
         two-line label box is inside the chart."""
         for usual in (97, 3):
             kind, box, h = self.usual_place([0, 100] * 6 + [50], usual)
@@ -525,7 +525,7 @@ class TestCharts(unittest.TestCase):
             self.assertLessEqual(box[3], 100)
 
     def test_usual_label_keeps_clear_of_the_band(self):
-        """D76: the band's rect and hatch are an obstacle too."""
+        """The band's rect and hatch are an obstacle too."""
         values = [10, 1] + [5.7] * 8
         band = {"from": 5, "to": 9, "label": "deload"}
         kind, box, h = self.usual_place(values, 7.5, band=band)
@@ -539,7 +539,7 @@ class TestCharts(unittest.TestCase):
         self.assertTrue(kind0 == "plot" and box0[0] < bx1 and bx0 < box0[1])   # it would sit on the band
 
     def test_sample_usual_label_clears_the_mark_line(self):
-        """D76: the sample's training chart (usual 17, mark at 9) keeps the label off the rule."""
+        """The sample's training chart (usual 17, mark at 9) keeps the label off the rule."""
         blocks = sample.CARDS["numbers"]["screens"][-1]["blocks"]
         spark = next(b for b in blocks if b["type"] == "spark")
         kind, box, h = self.usual_place(spark["values"], spark["usual"], mark=spark["mark"], band=spark["band"])
@@ -548,7 +548,7 @@ class TestCharts(unittest.TestCase):
             self.assertFalse(box[0] <= rule <= box[1])
 
     def test_toned_figure_values_and_labels_are_black(self):
-        """D76: a toned figure shows its tone on the left bar only; the value and
+        """A toned figure shows its tone on the left bar only; the value and
         label are black (amber text reads muddy on a paper display and in greyscale),
         and a chip's text is black with the tone on its arrow."""
         items = [{"label": f"L{t}", "value": "42", "tone": t,
@@ -566,7 +566,7 @@ class TestCharts(unittest.TestCase):
         for t in ("good", "warn", "bad", "info"):
             self.assertIn(f'class="fig tone-{t}"', h)
             self.assertEqual(decl(rf"\.fig\.tone-{t} \.fig-value"), ["#000"], t)
-        # D76: each tone's bar has its own pattern, so greyscale keeps them apart
+        # Each tone's bar has its own pattern, so greyscale keeps them apart
         self.assertRegex(css, r"\.fig\.tone-warn, \.fig\.tone-bad \{ border-left: 10px solid transparent;[^}]*background-size: 10px 100%")
         self.assertRegex(css, r"\.fig\.tone-good \{ border-left: 10px solid var\(--bar-good\)")
         self.assertRegex(css, r"\.fig\.tone-warn \{ background-image: repeating-linear-gradient\([^)]*var\(--num-warn\)[^)]*#fff")
@@ -596,7 +596,7 @@ class TestCharts(unittest.TestCase):
                 check(one(dict(self.S, **bad)))
 
     def test_chart_tone_is_separate_from_direction(self):
-        """D62: colour is `tone` (good, bad, neutral), default neutral; the arrow
+        """Colour is `tone` (good, bad, neutral), default neutral; the arrow
         stays on `dir`. A card that sets only dir renders neutral, never red."""
         h = self.html(
             {"type": "figures", "items": [{"label": "l", "value": "v",
@@ -688,7 +688,7 @@ class TestCharts(unittest.TestCase):
 
 
 class TestRicherCharts(unittest.TestCase):
-    """D66: area fills, a midpoint gridline, spark x_ticks / band / mark, the quotes
+    """Area fills, a midpoint gridline, spark x_ticks / band / mark, the quotes
     reference line and the tile trend."""
 
     S = {"type": "spark", "label": "Volume", "values": [1, 3, 2, 5, 4, 6, 5, 7, 6, 8]}   # 10 points
@@ -783,7 +783,7 @@ class TestRicherCharts(unittest.TestCase):
                 check(tile(trend))
 
     def test_tile_fyi_validation(self):
-        """D67: `fyi` is a real JSON bool, default false, stored only when true."""
+        """`fyi` is a real JSON bool, default false, stored only when true."""
         def tile(fyi):
             d = good()
             d["tile"] = {"fact": "f", "fyi": fyi}
@@ -822,7 +822,7 @@ class TestRicherCharts(unittest.TestCase):
         self.assertEqual(h.count('class="spark-axis"'), 5)
         self.assertNotIn("<text", plot)
 
-    def test_axis_end_label_is_not_repeated_by_the_last_point(self):   # D66, design gate 2026-12-13
+    def test_axis_end_label_is_not_repeated_by_the_last_point(self):
         h = self.html(dict(self.S, values=[460, 300, 75]))
         self.assertEqual(re.findall(r'<text class="spark-tick"[^>]*>([^<]*)</text>', h), ["460", "268"])
         self.assertEqual(h.count('class="spark-axis"'), 5)      # axis, baseline and all three ticks stay
@@ -916,7 +916,7 @@ class TestRicherCharts(unittest.TestCase):
         self.assertNotIn("spark-band", self.spark())
 
     def test_band_has_a_hatch_layer_in_pixels_under_the_plot(self):
-        """D66: a light accent's tint washes out in greyscale, so the band also carries a
+        """A light accent's tint washes out in greyscale, so the band also carries a
         45-degree hatch, in its own non-stretched svg under the plot (a pattern inside the
         stretched plot would skew)."""
         h = self.spark(band={"from": 2, "to": 5})
@@ -948,7 +948,7 @@ class TestRicherCharts(unittest.TestCase):
         self.assertNotIn("spark-mark", self.spark())
 
     def test_labels_move_to_the_bottom_when_the_line_runs_high_under_them(self):
-        """D66: top by default; at the bottom (above the axis) when the line reaches the
+        """Top by default; at the bottom (above the axis) when the line reaches the
         top 45% of the plot anywhere under the label, so a label is never on the line."""
         top = r'y="4%" dy="12"'
         bottom = r'y="86%" dy="-4"'
@@ -983,7 +983,7 @@ class TestRicherCharts(unittest.TestCase):
         self.assertIn("deload", self.over(far))
         self.assertIn("plan", self.over(far))
         usual = self.spark(usual=4, mark={"at": 8, "label": "plan"})
-        self.assertEqual(self.over(usual).count("<text") + usual.count("spark-usual-gutter") // 2, 2)  # usual (overlay or D76 strip) and mark
+        self.assertEqual(self.over(usual).count("<text") + usual.count("spark-usual-gutter") // 2, 2)  # usual (overlay or strip) and mark
 
     def test_new_labels_are_escaped(self):
         evil = "<b>&\"'<i>"
@@ -1026,7 +1026,7 @@ class TestRicherCharts(unittest.TestCase):
 
 
 class TestSourceChips(unittest.TestCase):
-    """D54: source links collect into one Sources strip."""
+    """Source links collect into one Sources strip."""
 
     def screen(self, *blocks):
         c = check(one(*blocks))
@@ -1217,7 +1217,7 @@ class TestConfig(EditionCase):
         self.assertIn('class="src"', site.render_block(short, last=False))
 
     def test_lead_flag_and_tile_count_class(self):
-        # D53: `lead` is a validated boolean; the home list carries tiles-n-<count>.
+        # `lead` is a validated boolean; the home list carries tiles-n-<count>.
         self.edition(["a", "b"])
         self.file_channel("a", lead=True)
         self.file_channel("b")
@@ -1226,7 +1226,7 @@ class TestConfig(EditionCase):
         self.assertEqual([c.lead for c in cfg.channels], [True, False])
         build.build("2026-01-02")
         idx = self.site_files("2026-01-02")["index.html"]
-        self.assertIn('<a class="lead tile-blue" href="a-1.html">', idx)   # D64
+        self.assertIn('<a class="lead tile-blue" href="a-1.html">', idx)
         self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
         self.assertIn('<main class="tiles tiles-n-2">', idx)
         self.file_channel("a", lead="yes")
@@ -1331,7 +1331,7 @@ class TestBuild(EditionCase):
         return paths
 
     def test_sit_out_is_its_own_status_with_a_reason(self):
-        """D63: explicit and validated, not a failure."""
+        """Explicit and validated, not a failure."""
         self.sit_out_edition()
         s = build.build("2026-01-02")
         self.assertEqual((s["ok"], s["sat_out"], s["stale"], s["unavailable"], s["errors"]),
@@ -1581,19 +1581,19 @@ class TestSite(EditionCase):
         for name, body in files.items():
             # The SVG namespace uri is an identifier, not a request.
             body = body.replace('xmlns="http://www.w3.org/2000/svg"', "")
-            if name == "edition.js":     # D71: its own checks, in TestScript
+            if name == "edition.js":     # Its own checks, in TestScript
                 continue
             self.assertNotRegex(body, r"(?i)https?://|@import|url\(")
             self.assertNotIn("<script", _no_script(body).lower())
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         for banned in ("transition", "animation", "shadow", ":hover"):
             self.assertNotIn(banned, css)
-        # D76: no smooth gradient; the figure bars' warn and bad stripes are hard-edged
+        # No smooth gradient; the figure bars' warn and bad stripes are hard-edged
         # repeating ones (each stop pair meets at the same length)
         self.assertEqual(sorted(re.findall(r"[\w-]*gradient", css)), ["repeating-linear-gradient"] * 2)
 
 
-    # D50 and the device rules of the default theme (a 412px portrait colour
+    # The device rules of the default theme (a 412px portrait colour
     # paper-like display).
     def test_manifest_and_head_on_every_page(self):
         files = self.make()
@@ -1635,7 +1635,7 @@ class TestSite(EditionCase):
                 self.assertEqual(out.count('<button class="ask-answer" type="submit">'), n)
 
     def test_long_labels_wrap_whole_buttons_onto_a_second_row(self):
-        """D71: labels that cannot sit side by side at 360 without breaking
+        """Labels that cannot sit side by side at 360 without breaking
         mid-phrase wrap as whole buttons: two to a row when each is short
         (`ask-rows`), one to a row otherwise (`ask-stack`); short ones stay in
         one row."""
@@ -1662,7 +1662,7 @@ class TestSite(EditionCase):
         self.assertRegex(css, r"not\(\.ask-rows\):not\(\.ask-stack\):not\(\.ask-grid\) \.ask-answer \{ white-space: nowrap")
 
     def test_a_check_means_chosen_and_nothing_else(self):
-        """D71: an open ask has no check anywhere; the recommended answer is said
+        """An open ask has no check anywhere; the recommended answer is said
         in a line under the question. Once answered, only the chosen answer has
         a check, joined to its label by a no-break space."""
         c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
@@ -1694,7 +1694,7 @@ class TestSite(EditionCase):
     ]
 
     def test_layout_rule_never_lets_a_label_break_in_chrome(self):
-        """D71 r3: the width rule that picks single row, two per row or stacked
+        """The width rule that picks single row, two per row or stacked
         is measured, not a character count. In headless Chrome at 360px (316px of
         content) no label, open or as the chosen answer with its check, wraps
         inside its button; a label that fits half width is never stacked."""
@@ -1751,7 +1751,7 @@ class TestSite(EditionCase):
         self.assertEqual(site._ask_layout(["WWWWWWWWWWWWWWWW", "No"]), " ask-stack")
 
     def test_every_ask_reserves_one_status_slot_above_the_buttons(self):
-        """D71 r3: the slot is in the markup in every state, so the page is the
+        """The slot is in the markup in every state, so the page is the
         same height before and after a tap."""
         c = card.loads(json.dumps(one({"type": "ask", "id": "q", "text": "Q?", "answers": [
             {"id": "a", "label": "Yes"}, {"id": "b", "label": "No"}]})),
@@ -1769,7 +1769,7 @@ class TestSite(EditionCase):
         self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")
         self.assertNotRegex(css, r"\.ask-(status|rec|note)\b")
 
-    # D52: theme v3.
+    # Theme v3.
     def test_linked_list_row_is_one_anchor_around_the_whole_row(self):
         c = card.validate(one({"type": "list", "items": [
             {"text": "A long headline that wraps <b>twice</b>", "url": "https://h.example/x"},
@@ -1833,7 +1833,7 @@ class TestSite(EditionCase):
         self.assertNotIn("tone-", self._page(same))
 
     def test_a_failure_next_to_an_ask_keeps_its_tone(self):
-        """D75: D52 quiets a list beside an ask, but a `bad` row is a failure the
+        """The palette rework quiets a list beside an ask, but a `bad` row is a failure the
         reader must see, so it keeps its colour; warn and good beside it do not."""
         ask = {"type": "ask", "id": "q", "text": "Q?",
                "answers": [{"id": "y", "label": "Yes"}]}
@@ -1862,7 +1862,7 @@ class TestSite(EditionCase):
         files = self.site_files("2026-01-02")
         idx = files["index.html"]
         self.assertNotIn("tone-info", idx)
-        # D64: the index shows name and fact only; the detail line is the lead's.
+        # The index shows name and fact only; the detail line is the lead's.
         self.assertNotIn("tile-detail", idx)
         self.assertNotIn("more", idx)
         self.assertEqual(idx.count("tone-warn"), 1)
@@ -1873,7 +1873,7 @@ class TestSite(EditionCase):
         self.assertIn('.tone-warn .row-name::before, .lead.tone-warn .lead-tag::before { content: "!"; }', css)
 
     def test_stylesheet_url_carries_content_hash(self):
-        """D62: every page links theme.css?v=<hash of the css>, so a cached older
+        """Every page links theme.css?v=<hash of the css>, so a cached older
         stylesheet is never paired with new pages."""
         import hashlib
         files = self.make()
@@ -1884,7 +1884,7 @@ class TestSite(EditionCase):
                 self.assertNotIn('href="theme.css"', page, name)
 
     def test_attention_is_a_stamp_not_a_fill_or_a_border(self):
-        """D64: attention is a white stamp with black ink beside the name, and
+        """Attention is a white stamp with black ink beside the name, and
         nothing else: no block or row fill, no thick black border."""
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         for tone in ("good", "warn", "bad"):
@@ -1905,7 +1905,7 @@ class TestSite(EditionCase):
         return m.group(1), m.group(2)
 
     def test_sat_out_channel_leaves_no_trace_on_the_edition(self):
-        """D63: no tile, no pages, no end-page chip, no prev/next link, and it
+        """No tile, no pages, no end-page chip, no prev/next link, and it
         is not counted as broken or in the denominator."""
         self.edition(["a", "s", "b"], answers_url="/m/a", end={"feedback": True})
         self.file_channel("a", good("a", screens=1))
@@ -1965,7 +1965,7 @@ class TestSite(EditionCase):
         self.file_channel("b")
         build.build("2026-01-02")
         idx = self.site_files("2026-01-02")["index.html"]
-        self.assertNotIn('class="lead', idx)   # D64: no lead block, the index lists the rest
+        self.assertNotIn('class="lead', idx)   # No lead block, the index lists the rest
         self.assertIn('<a class="row tile-teal" href="b-1.html">', idx)
         self.assertIn("tiles-n-1", idx)
 
@@ -2041,7 +2041,7 @@ class TestSite(EditionCase):
         self.assertEqual(self.fresh(), ("freshness freshness-warn", "B failed \u00b7 built Fri 05:30"))
 
     def test_freshness_counts_a_placeholder_until_it_is_cleared(self):
-        """D56: a channel flagged `placeholder` is not OK until a later step
+        """A channel flagged `placeholder` is not OK until a later step
         clears the flag in edition.json."""
         self.edition(["a", "b"])
         self.file_channel("a")
@@ -2105,7 +2105,7 @@ class TestSite(EditionCase):
         self.assertNotIn("not up to date", idx)
 
     def test_tab_title_drops_a_repeated_segment(self):
-        """D62: a screen titled like its channel gives "Desk - Morning edition",
+        """A screen titled like its channel gives "Desk - Morning edition",
         not "Desk - Desk - Morning edition"."""
         self.assertEqual(site._doc_title("Desk", "Desk", "Morning edition"), "Desk - Morning edition")
         self.assertEqual(site._doc_title(" desk", "Desk ", "Desk"), " desk")
@@ -2120,7 +2120,7 @@ class TestSite(EditionCase):
         self.assertNotIn("Desk - Desk", page)
 
     def test_masthead_is_two_rows_date_then_freshness(self):
-        """D62: the date and the freshness line are separate rows of one grid, so
+        """The date and the freshness line are separate rows of one grid, so
         they cannot share a line or overlap on a 360px phone."""
         idx = self.make()["index.html"]
         self.assertRegex(idx, r'<header class="masthead">\s*<h1><time class="date"[^>]*>[^<]*</time></h1>'
@@ -2161,7 +2161,7 @@ class TestSite(EditionCase):
 
     def test_theme_css_device_rules(self):
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
-        # D55: nothing under 16px, in any rule or variable.
+        # Nothing under 16px, in any rule or variable.
         for px in re.findall(r"font-size:\s*(\d+)px", css):
             self.assertGreaterEqual(int(px), 16)
         for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
@@ -2176,7 +2176,7 @@ class TestSite(EditionCase):
 
     def test_a_long_source_label_wraps_inside_its_chip(self):
         # A "Read: Author, Outlet, about 16 min" label overflowed the screen by 49px when
-        # chips were nowrap (D55): the chip must wrap and never exceed its row.
+        # chips were nowrap: the chip must wrap and never exceed its row.
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         chip = re.search(r"^\.src-chip \{(.*?)\}", css, flags=re.S | re.M).group(1)
         self.assertNotIn("nowrap", chip)
@@ -2194,7 +2194,7 @@ class TestSite(EditionCase):
         self.assertRegex(css, r"\.b-sources \{[^}]*gap:\s*8px 8px")
 
     def test_theme_css_dense_type_scale(self):
-        # D55: dense reading text driven by custom properties an instance can tune.
+        # Dense reading text driven by custom properties an instance can tune.
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         var = lambda n: re.search(rf"{re.escape(n)}:\s*([\d.]+)(px)?;", css).group(1)
         self.assertTrue(17 <= float(var("--size-prose")) <= 18)
@@ -2204,9 +2204,9 @@ class TestSite(EditionCase):
         self.assertTrue(18 <= float(var("--size-heading")) <= 20)
         self.assertTrue(10 <= float(var("--gap-block")) <= 12)
         self.assertLessEqual(float(var("--band-height")), 36)
-        self.assertGreaterEqual(float(var("--target")), 56)           # D74: the pager is a tap target too
+        self.assertGreaterEqual(float(var("--target")), 56)           # The pager is a tap target too
         self.assertEqual(re.search(r"--pager-height:\s*([^;]+);", css).group(1), "var(--target)")
-        self.assertGreaterEqual(float(var("--chip-height")), 44)   # D54's value; a secondary target
+        self.assertGreaterEqual(float(var("--chip-height")), 44)   # secondary target
         self.assertEqual(float(var("--size-chip")), float(var("--size-small")))
         self.assertGreaterEqual(float(var("--side")), 18)
         for name in ("--size-prose", "--leading-prose", "--size-title", "--size-heading", "--gap-block",
@@ -2221,14 +2221,14 @@ def cid_token(ask_id):
 
 
 def _no_script(page):
-    """A rendered page with its one first-party script tag (D71) removed, for
+    """A rendered page with its one first-party script tag removed, for
     tests that assert nothing else puts script in a page."""
     return re.sub(r'<script src="edition\.js\?v=[0-9a-f]{10}" defer></script>\n?', "", page)
 
 
 def _probe_copy(page, script):
-    """A copy of a rendered page for a measuring probe: the page's own CSP (D71:
-    scripts from this origin only) is dropped so the test's inline script runs."""
+    """A copy of a rendered page for a measuring probe: the page's own CSP (scripts
+    from this origin only) is dropped so the test's inline script runs."""
     page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>\n?', "", page)
     return page.replace("</body>", script + "</body>")
 
@@ -2281,7 +2281,7 @@ def _content_bottom(png: bytes) -> int:
 
 
 class TestHomeFit(EditionCase):
-    """D56: 11 tiles (three attention tiles, a two-line lead) fit 412 x 714
+    """11 tiles (three attention tiles, a two-line lead) fit 412 x 714
     without scrolling, and the end page with ten answers does too."""
     NAMES = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
              "House and gear", "Radar", "Night", "Long reads"]
@@ -2313,7 +2313,7 @@ class TestHomeFit(EditionCase):
     def test_freshness_style_rules(self):
         css = self.build_eleven()["theme.css"]
         rule = re.search(r"\.freshness \{([^}]*)\}", css).group(1)
-        self.assertIn("font-size: var(--size-small)", rule)    # D62: 16px, its own row
+        self.assertIn("font-size: var(--size-small)", rule)    # 16px, its own row
         self.assertIn("grid-row: 2", rule)
         self.assertIn("font-weight: 400", rule)
         warn = re.search(r"\.freshness-warn \{([^}]*)\}", css).group(1)
@@ -2354,7 +2354,7 @@ class TestHomeFit(EditionCase):
             self.file_channel(cid, good(cid), title=self.NAMES[i % len(self.NAMES)])
         build.build("2026-01-02", now=datetime(2026, 1, 2, 5, 16))
         cfg, _ = channels.load()
-        # D71: one ask (and token) per channel; "answered" is every channel flagged.
+        # One ask (and token) per channel; "answered" is every channel flagged.
         state = (lambda day, cid, ask: ("answered", ask.answers[0].label)) if answered \
             else (lambda day, cid, ask: ("open", cid_token(ask.id)))
         d = Path(self.tmp.name) / f"end{n}{answered}{size[0]}"
@@ -2370,7 +2370,7 @@ class TestHomeFit(EditionCase):
         return _content_bottom(png.read_bytes())
 
     def test_end_page_with_twelve_channels_fits_open_and_answered(self):
-        """D70, D71: twelve channel buttons (no "All good" row now) fit 412 x 714
+        """Twelve channel buttons (no "All good" row now) fit 412 x 714
         and 360 x 740, open and with every channel flagged."""
         for size in ((412, 714), (360, 740)):
             for answered in (False, True):
@@ -2379,7 +2379,7 @@ class TestHomeFit(EditionCase):
 
 
 class TestPhoneFit(EditionCase):
-    """D62: charts have a fixed rendered height, so a chart-heavy screen keeps its
+    """Charts have a fixed rendered height, so a chart-heavy screen keeps its
     footer on the screen at both phone sizes; ten tiles show attention details.
     Skipped when no Chrome is installed."""
     SIZES = ((412, 714), (360, 740))
@@ -2428,7 +2428,7 @@ class TestPhoneFit(EditionCase):
                 self.assertLessEqual(self.bottom(d, "fit-1.html", size), size[1] - 24)
 
     def test_quotes_panel_screen_fits(self):
-        """D62: a screen that is only a five-row quotes panel fits 360 x 740 and
+        """A screen that is only a five-row quotes panel fits 360 x 740 and
         412 x 714."""
         rows = [{"name": n, "value": v,
                  "changes": [{"label": "day", "text": "+0.4%", "dir": "up"},
@@ -2452,7 +2452,7 @@ class TestPhoneFit(EditionCase):
 
 
 class TestFrontPage(EditionCase):
-    """D64: the home page is a lead block plus an index of the other channels."""
+    """The home page is a lead block plus an index of the other channels."""
 
     def words(self, n, cid="a", per_screen=200):
         """A card of about n words over several screens (a screen is capped at 1400 characters)."""
@@ -2537,7 +2537,7 @@ class TestFrontPage(EditionCase):
         self.assertIn('<span class="lead-tag">A \u00b7 3 min</span>', idx)
 
     def test_compact_class_applies_above_the_threshold_only(self):
-        """D65: eight index rows keep the roomy index; nine switch to compact."""
+        """Eight index rows keep the roomy index; nine switch to compact."""
         self.assertEqual(site.COMPACT_INDEX_ABOVE, 8)
         for n, compact in ((1, False), (8, False), (9, True), (12, True)):
             chans = [("lead", good("lead"), {"lead": True})] + [(f"c{i}", good(f"c{i}"), {}) for i in range(n)]
@@ -2551,7 +2551,7 @@ class TestFrontPage(EditionCase):
         self.assertIn('class="index index--compact"', idx)
 
     def test_tile_trend_draws_a_mini_spark_only_on_rows_that_have_one(self):
-        """D66: a row whose tile has `trend` gets an aria-hidden svg before the minutes
+        """A row whose tile has `trend` gets an aria-hidden svg before the minutes
         cell; rows without one, and unavailable rows, have none."""
         withtrend = good("b", screens=1)
         withtrend["tile"] = {"fact": "Up on the week", "trend": [3, 1, 4, 1, 5]}
@@ -2729,7 +2729,7 @@ class TestFrontPage(EditionCase):
                 d["tile"]["tone"] = tone
             cards.append((cid, d, {}))
         idx = self.front(cards)["index.html"]
-        self.assertNotIn("tone-good", idx)            # D65: good is not attention, no stamp
+        self.assertNotIn("tone-good", idx)            # Good is not attention, no stamp
         self.assertIn("row tile-teal tone-bad", idx)
         self.assertEqual(idx.count("tone-"), 1)
         css = self.site_files("2026-01-02")["theme.css"]
@@ -2868,9 +2868,9 @@ parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, sh:de.scrol
 
 
 class TestFrontFit(EditionCase):
-    """D64: the front page fits 360, 412 and 480 px wide: nothing wider than the
+    """The front page fits 360, 412 and 480 px wide: nothing wider than the
     screen, no label wrapped letter by letter, rows 56px or more up to eight index
-    rows, and (D65) one-line compact rows past eight so up to twelve need no scrolling
+    rows, and one-line compact rows past eight so up to twelve need no scrolling
     at 412 x 714. Skipped when no Chrome is installed."""
     NAMES = ["Briefing", "Today", "Desk", "AI", "News", "Markets", "Fitness",
              "House and gear", "Long reads", "Night", "Radar", "Garden", "Mail"]
@@ -2893,7 +2893,7 @@ class TestFrontFit(EditionCase):
                 tile["tone"] = "warn"
             elif name == "Night":
                 tile["tone"] = "good"
-            if trend:   # D66: every channel, lead included, carries a mini trend
+            if trend:   # Every channel, lead included, carries a mini trend
                 tile["trend"] = [3, 1, 4, 1, 5, 9, 2, 6]
             card_ = good(cid, tile=tile, screens=1)
             if name == "Long reads":
@@ -2942,7 +2942,7 @@ class TestFrontFit(EditionCase):
                 self.assertGreaterEqual(row["minw"], 24)
             self.assertLessEqual(row["name"], 24, "channel name wrapped")
             self.assertLessEqual(row["fact"], 21 if compact else 45, "fact over its line limit")
-            if row["sk"]:   # D66: a fixed cell that never makes the row taller or leaves it
+            if row["sk"]:   # A fixed cell that never makes the row taller or leaves it
                 self.assertTrue(row["sk"]["in"], "spark outside its row")
                 self.assertLessEqual(row["sk"]["h"], 22 if compact else 26)
                 self.assertGreaterEqual(row["factw"], 90, "the spark squeezed the fact text")
@@ -2970,7 +2970,7 @@ class TestFrontFit(EditionCase):
                 self.check_layout(files, size, 10, compact=True)
 
     def test_compact_index_fits_up_to_twelve_rows_without_scrolling(self):
-        """D65: 9 to 12 index rows (a lead plus 10 to 13 channels) fit 412 x 714;
+        """9 to 12 index rows (a lead plus 10 to 13 channels) fit 412 x 714;
         the page does not scroll and no row wraps."""
         for count in (10, 11, 12, 13):
             files = self.build(count)
@@ -3004,7 +3004,7 @@ class TestFrontFit(EditionCase):
                 self.assertTrue(any(row["fact"] > 30 for row in r["rows"]), "a long fact should take two lines")
 
     def test_mini_trends_keep_rows_and_the_lead_inside_the_screen(self):
-        """D66: a spark cell on every row and on the lead, roomy and compact, at every
+        """A spark cell on every row and on the lead, roomy and compact, at every
         width: no overflow, rows no taller than before, text still readable."""
         for count, compact in ((6, False), (9, False), (10, True), (13, True)):
             plain, rich = self.build(count), self.build(count, trend=True)
@@ -3052,7 +3052,7 @@ class TestFrontFit(EditionCase):
         return site.render(build.editions_root(cfg) / "2026-01-02", channels.DEFAULT_THEME)
 
     def test_a_spark_never_ellipsizes_the_text_beside_it_at_412(self):
-        """D66: a row keeps its mini sparkline only when the name and the fact are estimated
+        """A row keeps its mini sparkline only when the name and the fact are estimated
         to fit beside it; nothing a kept spark sits beside is cut, in compact or roomy rows."""
         for count, compact in ((12, True), (6, False)):
             pairs = [("Briefing", "Headline of the day")] + self.PAIRS[:count]
@@ -3157,7 +3157,7 @@ parent.postMessage(JSON.stringify({iw:innerWidth, sw:de.scrollWidth, sh:de.scrol
 
 
 class TestInBrief(EditionCase):
-    """D67: channels with nothing for the reader leave the front page, which gets one
+    """Channels with nothing for the reader leave the front page, which gets one
     "In brief" row; brief.html holds a block per such channel, and the page chain runs
     listed channels, In brief, End."""
 
@@ -3379,7 +3379,7 @@ class TestInBrief(EditionCase):
 
 
 class TestBriefFit(EditionCase):
-    """D67, D74: a page holds eight items with a one-line detail (ten with none) with 10px
+    """A page holds eight items with a one-line detail (ten with none) with 10px
     above the pager and does not scroll; the rest go to a second page. At 360 and 480
     wide nothing runs past the edge. Skipped when no Chrome is installed."""
     WIDTHS = ((360, 740), (412, 714), (480, 800))
@@ -3458,7 +3458,7 @@ class TestBriefFit(EditionCase):
                     self.assertLessEqual(it["detail"], 40)   # 16px x 1.2 x 2 lines
 
     def test_a_detail_is_one_line_on_a_narrow_phone(self):
-        """D74: up to 380px wide a long detail is cut to one line, so a row is not taller
+        """Up to 380px wide a long detail is cut to one line, so a row is not taller
         at 360 than at 412 (the page is cut for the taller of the two)."""
         files = self.build(8, detail=self.LONG_DETAIL)
         r = self.measure(files, (360, 740))
@@ -3468,7 +3468,7 @@ class TestBriefFit(EditionCase):
             self.assertLessEqual(it["detail"], 20, "detail over one line")
 
     def test_two_line_details_cap_the_capacity_at_412(self):
-        """With every detail two lines (412 wide), six fit on a page; D74: the next is not
+        """With every detail two lines (412 wide), six fit on a page; the next is not
         squeezed on, it goes to a second page, so no page scrolls."""
         for count in (self.CAP_TWO, self.CAP_TWO + 1):
             files = self.build(count, detail=self.LONG_DETAIL)

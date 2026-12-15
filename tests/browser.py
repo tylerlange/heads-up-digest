@@ -1,4 +1,4 @@
-"""A small headless Chrome driver for the edition's browser tests (D73), stdlib only.
+"""A small headless Chrome driver for the edition's browser tests, stdlib only.
 
 `--dump-dom` can load one page and report its DOM, but turning a page, swiping
 and counting requests need a live session. Chrome's DevTools protocol over a
