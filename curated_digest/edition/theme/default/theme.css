@@ -561,11 +561,19 @@ button.ask-answer { width: 100%; margin: 0; border-radius: 0; font-family: inher
 button.ask-answer.tone-good, button.ask-answer.tone-warn, button.ask-answer.tone-bad { border-width: 4px; font-weight: 800; }
 button.ask-answer.tone-warn::before { content: "!\00a0"; }
 button.ask-answer.tone-bad::before { content: "\00d7\00a0"; }
+/* A switch ask keeps its buttons live after a tap. The chosen one must read as the
+   chosen span does (white on black, the check standing alone): the tone's heavier
+   border and its prefix are dropped, the colours come from .ask-answer-chosen. */
+button.ask-answer.ask-answer-chosen.tone-good, button.ask-answer.ask-answer-chosen.tone-warn,
+button.ask-answer.ask-answer-chosen.tone-bad { border-width: 2px; }
+/* Once answered, the recommendation line is gone, so its heavy border goes too. */
+.b-switch button.ask-answer.tone-good[aria-pressed="false"] { border-width: 2px; font-weight: 700; }
+button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-answer-chosen.tone-bad::before { content: none; }
 /* One status slot between a question and its buttons, the same height in
    every state (so a tap moves nothing): the recommendation before a tap, then
    "Recorded", "Already answered", "Answered" or "No longer open", one line, cut
    with an ellipsis rather than wrapped. The slot is a live region. */
-.ask-slot { margin: -6px 0 4px; height: 18px; line-height: 18px; font-size: var(--size-small); font-weight: 400; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-slot { margin: -6px 0 0; height: 22px; line-height: 22px; font-size: var(--size-small); font-weight: 400; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ask-slot b { font-weight: 800; }
 .b-feedback .ask-text { margin-bottom: 2px; }
 .ask-hint { margin: 0 0 10px; font-size: var(--size-row); line-height: 1.25; text-align: left; }

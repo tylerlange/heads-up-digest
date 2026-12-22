@@ -257,7 +257,8 @@ requirements were added as it was built and keep their numbers.
   budget. A token (32 random hex) is minted at build only for asks in cards that
   validated in that build; a stale card, a `--no-publish` build and a re-render mint
   none. Tokens expire (36h default). With `answers_url` unset an ask renders as plain
-  text and the build reports `answers: disabled`.
+  text and the build reports `answers: disabled`. An ask may add `switch: true` (a JSON
+  boolean, default false, never from a model): the reader may change the answer (R62).
 - **R61.** The answer service binds loopback unless told otherwise. The URL is
   untrusted: one anchored pattern, 404 before the database is touched; everything
   shown or run comes from the token's row. A GET never changes state; a POST must be
@@ -281,6 +282,16 @@ requirements were added as it was built and keep their numbers.
   once. `answers list` reports the effective state. A plain (non-JSON) POST on a flag shows a
   confirm page first; only the confirm's `/unmark` POST clears, and two racing clears never
   re-flag it.
+  Exception: an ask with `switch: true` lets a settled answer be changed while the token is
+  unexpired and unretired. A POST of a different offered answer moves the token's state to
+  `started` with the new answer only if it is still settled with the old one (a racing loser
+  runs no handler), runs the handler once with the new answer, and settles: the new answer
+  stands (a `cleared` row for the old one is logged first, so `answers list` reports the
+  effective answer), or after a clean non-zero exit the old answer and its time are restored
+  and the reply is `failed` naming the old answer. A timeout or crash leaves it `started`:
+  spent, not switchable. The same answer again is `already`, with no handler. After expiry or retirement a different answer gets `closed` and nothing changes. A changed
+  `switch` retires an unanswered token like any changed ask. Asks minted for other programs
+  stay one-use.
 - **R63.** The handler is the operator's action handler run as in R53 (argv, no
   shell, scrubbed environment R32, timeout), given `edition:<channel>`, the answer id
   and the ask id. No model is in the path. With no handler the answer is recorded only.

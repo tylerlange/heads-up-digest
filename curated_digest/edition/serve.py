@@ -41,6 +41,17 @@ DENY framing headers. One more read-only route, `<prefix>/s/<token>[/<token>...]
 page opened later can show them; it reveals only the answer id and label of
 tokens the caller names, under the same host and login checks.
 
+Switch asks: a card's ask may opt in (`switch: true`, see answers.py) to being
+changed after the first tap. On such a token that is settled, unexpired and
+unretired, a POST of a different offered answer reserves the change (only if
+the token is still settled with the old answer), runs the handler once with the
+new answer and settles: `recorded` as for a first answer, or, after a clean
+non-zero exit, the old answer is restored and the reply is `failed` naming the
+old answer that stands. A plain form POST (no script) of a different answer
+switches directly; a GET of one shows the confirm page. The same answer again is
+`already`, with no handler. Once the token has expired or
+been retired, a different answer gets `closed` and nothing changes. Every other ask stays one-use.
+
 Toggles: the end page's per-channel asks (see answers.is_toggle) are the one
 exception to "one answer per token". A JSON POST on a flagged one clears
 it (200, result "cleared"; no handler runs; the token is open again), and a later tap
@@ -482,6 +493,21 @@ class Handler(BaseHTTPRequestHandler):
             elif unmark and method == "POST" and not spent:
                 return self._reply(200, "cleared", ans, offered[ans]["label"],   # nothing to clear
                                    f"Unmarked: {offered[ans]['label']}")
+            if (spent and row["switch"] and not toggle and ans in offered
+                    and spent["state"] in ("done", "recorded") and ans != spent["answer_id"]
+                    and row["retired_at"] is None and now <= row["expires_at"]):
+                label = offered[ans]["label"]          # A different answer on a switch ask
+                if method != "POST":
+                    return self._confirm(row, label)
+                return self._record(conn, row, token, ans, label, offered, login, log, now,
+                                    prior=spent)
+            if (spent and row["switch"] and not toggle and ans in offered
+                    and spent["state"] in ("done", "recorded") and ans != spent["answer_id"]):
+                # A change on a switch ask that has closed: say so, so the page closes
+                # its buttons rather than offering a change that cannot happen.
+                log("expired", "retired" if row["retired_at"] is not None else "expired")
+                return self._reply(410, "closed", ans, offered[ans]["label"], "Expired",
+                                   "This question is no longer open.")
             if spent:
                 log("duplicate")
                 return self._already(row, offered, spent)
@@ -613,11 +639,17 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(410, "already", spent["answer_id"], first, "Already answered",
                     row["ask_text"], f"already answered: {first}", f"at {_stamp(spent['at'])}")
 
-    def _record(self, conn, row, token, ans, label, offered, login, log, now):
+    def _record(self, conn, row, token, ans, label, offered, login, log, now, prior=None):
         """Reserve, run, settle. The reservation is the lock: whoever inserts the
-        token_state row runs the handler, everyone else sees it spent."""
+        token_state row runs the handler, everyone else sees it spent. `prior` is
+        the settled token_state row of a switch ask whose answer is being changed:
+        the reservation then moves that row, and a loser sees the current state."""
         srv = self.server
-        if not answers.reserve(conn, token, ans, row, login, now=now):
+        if prior is None:
+            reserved = answers.reserve(conn, token, ans, row, login, now=now)
+        else:
+            reserved = answers.switch_reserve(conn, token, prior, ans, row, login, now=now)
+        if not reserved:
             log("duplicate")
             return self._already(row, offered, answers.state(conn, token))
         seen = {}
@@ -641,12 +673,21 @@ class Handler(BaseHTTPRequestHandler):
                 # a missing program or a signal leaves us not knowing.
                 outcome = "failed" if seen.get("rc", 0) > 0 else "uncertain"
         try:
-            answers.settle(conn, outcome, token, ans, row, login, detail, now=now)
+            if prior is None:
+                answers.settle(conn, outcome, token, ans, row, login, detail, now=now)
+            else:
+                answers.settle_switch(conn, outcome, token, ans, prior, row, login, detail,
+                                      now=now)
         except sqlite3.Error as e:
             self.log_message("could not write the result: %s", e)
             return self._reply(500, "may_have_run", ans, label, "May have run",
                                row["ask_text"], f"You chose: {label}", MAYBE_RAN)
         if outcome == "failed":
+            if prior is not None:          # The old answer still stands
+                kept = offered.get(prior["answer_id"], {}).get("label", prior["answer_id"])
+                return self._reply(500, "failed", prior["answer_id"], kept, "Failed",
+                                   row["ask_text"], f"You chose: {label}", text,
+                                   f"It did not happen. Still answered: {kept}.")
             return self._reply(500, "failed", ans, label, "Failed", row["ask_text"],
                                f"You chose: {label}", text,
                                "It did not happen. You can try again.")
