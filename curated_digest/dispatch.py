@@ -262,6 +262,7 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
     out["held"] = sorted(walls)
     artifact = rmod.render_bundle(
         sections, heading=_heading(bundle, now), problems=tuple(problems),
+        link=getattr(bundle, "bundle_link", None),
         broken_sources=[b for b in store.broken_sources(conn)
                         if b["source_id"] not in shown])
     if artifact is None:
