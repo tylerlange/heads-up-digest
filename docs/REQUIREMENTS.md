@@ -249,6 +249,8 @@ requirements were added as it was built and keep their numbers.
   like a quiet channel (R36). A broken channel file does not stop the others (R9).
 - **R59.** Publishing swaps the site in atomically and refuses a non-empty directory
   that lacks its marker file, so a misconfigured path cannot wipe unrelated files.
+  A page name the new site no longer has opens the front page instead of failing, so a
+  bookmark or a page left open on a device keeps working.
   Writers run with a scrubbed environment (R32).
 - **R60.** A card may carry an `ask` block: a question with 1 to 4 fixed answers,
   validated as strictly as any block (R57), with its text and labels in the screen

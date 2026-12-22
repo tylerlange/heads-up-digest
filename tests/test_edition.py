@@ -3509,12 +3509,27 @@ class TestPublish(unittest.TestCase):
         self.site = Path(self.tmp.name) / "site"
 
     def test_publish_replaces_and_removes_old_files(self):
-        publish.publish({"index.html": "1", "old.html": "x"}, self.site)
+        publish.publish({"index.html": "1", "old.css": "x"}, self.site)
         publish.publish({"index.html": "2"}, self.site)
         self.assertEqual((self.site / "index.html").read_text(), "2")
-        self.assertFalse((self.site / "old.html").exists())
+        self.assertFalse((self.site / "old.css").exists())
         self.assertTrue((self.site / publish.MARKER).is_file())
         self.assertEqual([p.name for p in self.site.parent.iterdir()], ["site"])
+
+    def test_a_page_that_left_the_edition_opens_the_front_page(self):
+        publish.publish({"index.html": "1", "night-1.html": "x", "a.css": "x"}, self.site)
+        for n in ("2", "3"):            # the name keeps working for as long as no edition uses it
+            publish.publish({"index.html": n}, self.site)
+            self.assertEqual((self.site / "night-1.html").read_text(), publish.MOVED)
+            self.assertEqual((self.site / "index.html").read_text(), n)
+        self.assertIn('content="0; url=./"', publish.MOVED)
+        publish.publish({"index.html": "4", "night-1.html": "back"}, self.site)
+        self.assertEqual((self.site / "night-1.html").read_text(), "back")
+
+    def test_no_moved_page_without_a_front_page(self):
+        publish.publish({"index.html": "1", "night-1.html": "x"}, self.site)
+        publish.publish({"other.html": "2"}, self.site)
+        self.assertFalse((self.site / "night-1.html").exists())
 
     def test_refuses_unmarked_non_empty_dir(self):
         self.site.mkdir()
