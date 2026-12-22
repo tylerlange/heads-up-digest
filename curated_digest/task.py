@@ -48,7 +48,7 @@ KNOWN_KEYS = set(REQUIRED) | set(OPTIONAL)
 KINDS = ("task", "bundle")
 BUNDLE_REQUIRED = ("id", "kind", "members", "schedule", "renderer", "channel",
                    "urgency", "heading")
-BUNDLE_OPTIONAL = ("window", "show")
+BUNDLE_OPTIONAL = ("window", "show", "link")
 # What a bundle shows. `act` drops FYI findings for an operator who reads
 # them elsewhere; they are settled, not held.
 SHOWS = ("all", "act")
@@ -112,6 +112,7 @@ class Task:
     kind: str = "task"           # task | bundle
     members: tuple = ()          # bundle only: member task ids, display order
     show: str = "all"            # bundle only: all | act
+    bundle_link: tuple | None = None   # bundle only: (text, url) standing link; not `link`
 
 
 class TaskError(Exception):
@@ -327,11 +328,29 @@ def _load_bundle(path, d) -> Task:
     if show not in SHOWS:
         raise TaskError(path, f"show {show!r} must be one of: {', '.join(SHOWS)}")
 
+    bundle_link = _bundle_link(path, d["link"]) if "link" in d else None
+
     return Task(id=task_id, sources=(), criteria="", schedule=schedule, model="",
                 renderer=str(d["renderer"]), channel=str(d["channel"]),
                 urgency="digest", heading=str(d["heading"]), window=window,
                 path=str(path), kind="bundle", members=tuple(members),
-                show=show)
+                show=show, bundle_link=bundle_link)
+
+
+def _bundle_link(path, v) -> tuple:
+    """A bundle's one standing link: `{text, url}`, nothing else. It rides
+    along whenever the message is sent and is never a reason to send one."""
+    if not isinstance(v, dict) or set(v) != {"text", "url"}:
+        raise TaskError(path, "link must have exactly text and url")
+    text, url = v["text"], v["url"]
+    if (not isinstance(text, str) or not text.strip() or len(text) > 60
+            or re.search(r"[\r\n]", text)):
+        raise TaskError(path, "link text must be a non-empty single line of "
+                              "at most 60 characters")
+    if (not isinstance(url, str) or not url.startswith("https://")
+            or len(url) == len("https://") or re.search(r"\s", url)):
+        raise TaskError(path, f"link url {url!r} must be an https:// url")
+    return (text, url)
 
 
 def _bundles(tasks) -> list:

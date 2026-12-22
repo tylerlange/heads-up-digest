@@ -267,7 +267,8 @@ def _verdict(need: int, fyi: int, broken: int) -> str:
     return " · ".join(parts)
 
 
-def render_bundle(sections, *, heading, broken_sources=(), problems=()) -> Artifact | None:
+def render_bundle(sections, *, heading, broken_sources=(), problems=(),
+                  link=None) -> Artifact | None:
     """Every member's findings as one message, or None.
 
     The first line is the verdict, so the notification preview alone says
@@ -284,6 +285,9 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=()) -> Artif
     `broken_sources` are failing sources (R36) that no member line already
     shows; `problems` are (member id, reason) pairs for listed tasks the
     bundle could not run. Both go in a closing "Not working" block.
+
+    `link` is the bundle's standing (text, url): one line under the verdict
+    whenever a message goes out, never a reason to send one (R26).
     """
     blocks, injected = [], 0
     need = fyi_n = broken_n = 0
@@ -307,6 +311,9 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=()) -> Artif
 
     lines = [f"<b>{html.escape(_verdict(need, fyi_n, broken_n) or 'Heads up')}"
              f"</b> · {html.escape(heading)}"]
+    if link and SAFE_URL.match(link[1]):
+        lines.append(f'<a href="{html.escape(link[1], quote=True)}">'
+                     f'{html.escape(link[0])}</a> →')
     buttons, anchors, sections_out, number = [], [], [], 0
     for _, s, act, fyi, rendered in blocks:
         title = html.escape(s.title)

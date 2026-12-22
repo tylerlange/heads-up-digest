@@ -65,7 +65,8 @@ feed per-channel cards, and the answer service is its one inbound path.
   task means adding a file — no code change, no new unit, no restart.
 - **R7.** Every task declares: id, source, criteria, schedule, model, renderer, channel,
   urgency. A bundle declares id, members, schedule, renderer, channel, urgency
-  and heading; its members keep everything else.
+  and heading, and may carry one standing link shown under the verdict line
+  (never a reason to send a message); its members keep everything else.
 - **R8.** `model` is per-task and mandatory, expressed as `provider:model`. No implicit
   default — the default is where cost silently accumulates. A cheap relevance filter and
   an expensive synthesis step may name different providers. One exception: `verbatim:title`

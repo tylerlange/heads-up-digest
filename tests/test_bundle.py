@@ -853,5 +853,51 @@ class PublishedIsOnsetForStates(Fixture):
                                    state_sources=frozenset({"feed"})), [it])
 
 
+class StandingLink(Fixture):
+    LINK = 'link: {text: "Daily page", url: "https://example.com/daily/"}'
+
+    def test_link_renders_under_the_verdict_and_anchors_hold(self):
+        self.member("health", source=items_cmd(("h1", "Disk at 91%")),
+                    extra='actions: [{id: up, label: "U"}]')
+        self.bundle(["health"], extra=self.LINK)
+        self.run_bundle()
+        (art,) = self.sent
+        lines = art.body.split("\n")
+        self.assertTrue(lines[0].startswith("<b>"), lines[0])
+        self.assertEqual(lines[1], '<a href="https://example.com/daily/">Daily page</a> →')
+        for row, at in zip(art.buttons, art.button_lines):
+            self.assertTrue(lines[at][:1].isdigit(), lines[at])
+
+    def test_link_never_makes_a_message(self):
+        self.member("a")
+        self.member("b")
+        self.bundle(["a", "b"], extra=self.LINK)
+        res = self.run_bundle()
+        self.assertEqual(res["outcome"], "silent")
+        self.assertEqual(self.sent, [])
+
+    def test_link_is_validated(self):
+        bad = ['link: https://example.com/', 'link: {text: x}',
+               'link: {text: x, url: "https://e.com/", more: 1}',
+               'link: {text: "", url: "https://e.com/"}',
+               'link: {text: "' + "a" * 61 + '", url: "https://e.com/"}',
+               'link: {text: "a\\nb", url: "https://e.com/"}',
+               'link: {text: x, url: "http://e.com/"}',
+               'link: {text: x, url: "https://"}',
+               'link: {text: x, url: "https://e.com/a b"}']
+        for extra in bad:
+            self.bundle(["a"], extra=extra)
+            with self.assertRaises(TaskError, msg=extra):
+                load_task(self.root / "tasks" / "morning.yaml")
+
+    def test_a_good_link_loads_and_a_bundle_without_one_has_none(self):
+        self.bundle(["a"], extra=self.LINK)
+        t = load_task(self.root / "tasks" / "morning.yaml")
+        self.assertEqual(t.bundle_link, ("Daily page", "https://example.com/daily/"))
+        self.assertIsNone(t.link)
+        self.bundle(["a"])
+        self.assertIsNone(load_task(self.root / "tasks" / "morning.yaml").bundle_link)
+
+
 if __name__ == "__main__":
     unittest.main()
