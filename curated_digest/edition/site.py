@@ -1429,7 +1429,7 @@ def _dots_block(b) -> str:
             + f'<div class="dots-plot" role="img" aria-label="{_e(_dots_aria(b))}">{head}'
             + (f'<div class="dots-rows"><svg class="dots-over" aria-hidden="true" focusable="false">'
                f'{"".join(over)}</svg>{"".join(rows)}</div>' if rows else "")
-            + f'{"".join(srows)}{axis}</div>{below}</section>')
+            + f'{"".join(srows)}{axis}{below}</div></section>')
 
 
 # Sets: a label, count small outlined blocks and a text, a row each. When the widest label, the

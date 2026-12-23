@@ -186,7 +186,7 @@ class TestDotsLayout(unittest.TestCase):
         self.assertEqual(site._dots_layout(block(free)).note[0], "in")
         packed = dots(rows=[row("a", *range(0, 120, 10))] * 3, note="A longer note that cannot sit anywhere")
         self.assertEqual(site._dots_layout(block(packed)).note, ("below",))
-        self.assertIn('class="dots-note"', html(packed))
+        self.assertRegex(html(packed), r'<p class="dots-note">[^<]*</p></div></section>')  # under the axis
 
     def test_a_note_never_covers_a_mark(self):
         rows = [row("a", 10, 12), row("b", 11), row("c", 10), row("d", 90)]

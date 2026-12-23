@@ -952,9 +952,9 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .fit-tight .dots-note { margin-top: 2px; }
 .fit-tight .b-sets { line-height: 19px; }
 .dots-rows { flex: 1 1 auto; position: relative; display: flex; flex-direction: column; }
-.dots-n1 .dots-rows { max-height: 34px; } .dots-n2 .dots-rows { max-height: 68px; }
-.dots-n3 .dots-rows { max-height: 102px; } .dots-n4 .dots-rows { max-height: 136px; }
-.dots-n5 .dots-rows { max-height: 170px; } .dots-n6 .dots-rows { max-height: 204px; }
+.dots-n1 .dots-rows { max-height: 44px; } .dots-n2 .dots-rows { max-height: 88px; }
+.dots-n3 .dots-rows { max-height: 132px; } .dots-n4 .dots-rows { max-height: 176px; }
+.dots-n5 .dots-rows { max-height: 220px; } .dots-n6 .dots-rows { max-height: 264px; }
 .dots-row { flex: 1 1 var(--rh); min-height: 0; display: flex; align-items: stretch; position: relative; z-index: 1; }
 .dots-srow { flex: 0 0 auto; align-items: flex-start; }
 .dots-rl { flex: 0 0 var(--lab); align-self: center; font-size: 14px; line-height: 1.25; font-weight: 700; overflow: visible; white-space: nowrap; }
