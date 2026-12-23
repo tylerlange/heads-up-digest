@@ -22,8 +22,9 @@ is from this build (within 26 hours before it, 10 minutes after), so an old
 sit-out replayed by a stuck writer is a failure, not a quiet day (R36).
 
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
-spark, layers, rows, counts, columns, dots, sets, days (BLOCK_KEYS below is the whole
-schema). `quotes`, `bars`, `spark`, `counts`, `columns`, `dots`, `sets` and `days` are data
+spark, layers, rows, counts, columns, dots, sets, days, panels, hills (BLOCK_KEYS below is
+the whole schema). `quotes`, `bars`, `spark`, `counts`, `columns`, `dots`, `sets`, `days`, `panels`
+and `hills` are data
 graphics (an instrument panel, bars, one trend line, rows of counts against a target, a
 column chart, marks along a shared axis, small outlined blocks, a bar a day). Like `ask` they
 are never accepted from a model (NOT_MODEL_BLOCKS): a deterministic writer
@@ -90,6 +91,21 @@ DAYS_MIN to DAYS_MAX items `{"label", "high", "low"?, "chance"?, "sky"}` (intege
 and an optional `mark` (`{"value": <int>, "text"}`): the bar is white below it and the accent
 above it, and the line is drawn only when the mark lies inside the range the days span.
 
+A `panels` is a comic strip: 1 to PANELS_MAX stacked items `{"picture", "alt", "ground": "sky" |
+"sand", "figure"?: <=PANEL_FIGURE_MAX, "caption"?: <=PANEL_CAPTION_MAX, "lines"?: 0 to PANEL_LINES_MAX
+of <=PANEL_LINE_MAX}`: a picture standing on the floor at the left, the figure, caption and lines
+right-aligned at the right. A `hills` is 1 to HILLS_MAX rows `{"label": <=HILL_LABEL_MAX, "points":
+HILL_POINTS_MIN to HILL_POINTS_MAX of {"date": "YYYY-MM-DD", "value": <number>} (dates not
+descending, the last after the first), "goal": <number>, "figure"?: <=HILL_FIGURE_MAX,
+"figure_text"?: <=HILL_FIGURE_TEXT_MAX (needs a figure), "picture"?, "alt"?}`: a hill drawn from the
+points under a goal flag, the picture standing on the line at the last point. A `picture` is the
+base64 of a PNG inside the card (no path, no url): it must decode, carry the PNG signature, an
+IHDR with a width and height of PICTURE_PX_MIN to PICTURE_PX_MAX and the closing IEND, and be at
+most PICTURE_BYTES_MAX decoded; a card's pictures total at most PICTURES_TOTAL_MAX. Every picture
+needs a plain-text `alt` (at most ALT_MAX; a hills row takes `alt` only with a picture). Any
+violation rejects the whole card (R31); the renderer embeds the bytes as a data: URI it builds
+itself and never writes card text as markup.
+
 A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
 `mark` (`{"at": <number 0..len-1>, "label": <str>}`); labels are at most
@@ -114,9 +130,13 @@ card or a control character rejects the whole card rather than being trimmed
 to fit. The renderer (site.py) only ever sees a validated Card, and still
 escapes every field and re-checks every url (R29).
 """
+import base64
+import binascii
 import json
 import math
 import re
+import struct
+import zlib
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 
@@ -158,12 +178,14 @@ BLOCK_KEYS = {
     "dots": ({"title", "unit", "points"}, {"sub", "shape", "now", "sets", "note", "end"}),
     "sets": ({"items"}, set()),
     "days": ({"items"}, {"mark"}),
+    "panels": ({"items"}, set()),
+    "hills": ({"items"}, set()),
 }
 # Keys a model reply may not carry anywhere (model_writer.check_reply).
 MODEL_REFUSED_KEYS = ("recap", "then")
 # Blocks a model writer may not emit (model_writer.check_reply).
 NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark", "rows", "counts", "columns", "dots", "sets",
-                    "days")
+                    "days", "panels", "hills")
 
 # The `rows` block: short status lines, each a small-caps label over a sentence,
 # with an optional tag at the right. Capped at six so a stack of them still fits
@@ -212,6 +234,22 @@ DOTS_SETS_MAX, DOTS_SET_LABEL_MAX, DOTS_SET_TEXT_MAX, DOTS_SET_COUNT_MAX = 4, 6,
 DOTS_SHAPES = ("round", "square")
 SETS_MAX, SETS_LABEL_MAX, SETS_TEXT_MAX = 5, 24, 12
 DAYS_MIN, DAYS_MAX, DAY_LABEL_MAX, DAY_MARK_TEXT_MAX = 3, 7, 6, 14
+# Pictures (panels and hills). A picture is a PNG inside the card, base64, validated byte by byte
+# (R31); the caps keep a page light enough for a slow reader and the card inside the writer's size
+# limit (channels.MAX_CARD_BYTES leaves room for PICTURES_B64_MAX).
+PICTURE_PX_MIN, PICTURE_PX_MAX = 16, 1400
+PICTURE_BYTES_MAX = 200 * 1024
+PICTURES_TOTAL_MAX = 1024 * 1024        # decoded bytes of every picture in one card
+PICTURE_B64_MAX = 4 * -(-PICTURE_BYTES_MAX // 3)   # the longest string worth decoding
+PICTURES_B64_MAX = 4 * -(-PICTURES_TOTAL_MAX // 3)
+ALT_MAX = 140
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+PANELS_MAX, PANEL_FIGURE_MAX, PANEL_CAPTION_MAX = 2, 5, 20
+PANEL_LINES_MAX, PANEL_LINE_MAX = 3, 24
+PANEL_GROUNDS = ("sky", "sand")
+HILLS_MAX, HILL_LABEL_MAX, HILL_FIGURE_MAX, HILL_FIGURE_TEXT_MAX = 3, 12, 5, 8
+HILL_POINTS_MIN, HILL_POINTS_MAX = 2, 40
 DAY_TEMP_MIN, DAY_TEMP_MAX = -99, 150
 DAYS_SKY = ("sunny", "mostly-sunny", "partly-sunny", "cloudy", "rain", "snow", "storms", "fog",
             "ice")
@@ -530,6 +568,48 @@ class Days:
     items: tuple
     mark: DayMark | None = None
     type: str = "days"
+
+
+@dataclass(frozen=True)
+class Picture:
+    """A validated PNG: the base64 text as given (it is canonical), its size in px and its decoded
+    byte count, with the plain-text alt."""
+    b64: str
+    alt: str
+    width: int
+    height: int
+    size: int
+
+
+@dataclass(frozen=True)
+class Panel:
+    picture: Picture
+    ground: str
+    figure: str | None = None
+    caption: str | None = None
+    lines: tuple = ()
+
+
+@dataclass(frozen=True)
+class Panels:
+    items: tuple
+    type: str = "panels"
+
+
+@dataclass(frozen=True)
+class Hill:
+    label: str
+    points: tuple          # DotsPoint, dates not descending
+    goal: float
+    figure: str | None = None
+    figure_text: str | None = None
+    picture: Picture | None = None
+
+
+@dataclass(frozen=True)
+class Hills:
+    items: tuple
+    type: str = "hills"
 
 
 @dataclass(frozen=True)
@@ -937,6 +1017,87 @@ def _days(raw, where):
     return Days(tuple(out), mark)
 
 
+def _picture(raw_b64, raw_alt, where) -> Picture:
+    """A PNG given as base64 text and its alt. Strict: canonical base64, the PNG signature, a first
+    chunk that is a whole IHDR with a good CRC, a width and height inside the limits, the closing
+    IEND, and a size within the cap. Nothing is trimmed, fetched or re-encoded."""
+    if not isinstance(raw_b64, str):
+        _fail(f"{where}.picture", "must be a base64 string")
+    if len(raw_b64) > PICTURE_B64_MAX:
+        _fail(f"{where}.picture", f"over {PICTURE_BYTES_MAX // 1024} KB")
+    try:
+        data = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError):
+        _fail(f"{where}.picture", "is not base64")
+    if base64.b64encode(data).decode("ascii") != raw_b64:
+        _fail(f"{where}.picture", "is not canonical base64")
+    if len(data) > PICTURE_BYTES_MAX:
+        _fail(f"{where}.picture", f"over {PICTURE_BYTES_MAX // 1024} KB")
+    if len(data) < 33 + len(PNG_IEND) or not data.startswith(PNG_SIGNATURE):
+        _fail(f"{where}.picture", "is not a PNG")
+    length, kind = struct.unpack(">I4s", data[8:16])
+    if length != 13 or kind != b"IHDR" or zlib.crc32(data[12:29]) != struct.unpack(">I", data[29:33])[0]:
+        _fail(f"{where}.picture", "has no valid PNG header")
+    if not data.endswith(PNG_IEND):
+        _fail(f"{where}.picture", "is a truncated PNG")
+    width, height = struct.unpack(">II", data[16:24])
+    if not (PICTURE_PX_MIN <= width <= PICTURE_PX_MAX and PICTURE_PX_MIN <= height <= PICTURE_PX_MAX):
+        _fail(f"{where}.picture",
+              f"must be {PICTURE_PX_MIN} to {PICTURE_PX_MAX} px each way, is {width} x {height}")
+    return Picture(raw_b64, _str(raw_alt, f"{where}.alt", limit=ALT_MAX), width, height, len(data))
+
+
+def _panels(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, PANELS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"picture", "alt", "ground"}, {"figure", "caption", "lines"})
+        if it["ground"] not in PANEL_GROUNDS:
+            _fail(f"{w}.ground", f"must be one of {', '.join(PANEL_GROUNDS)}")
+        figure, caption = it.get("figure"), it.get("caption")
+        lines = _count(it.get("lines", []), f"{w}.lines", 0, PANEL_LINES_MAX)
+        out.append(Panel(
+            _picture(it["picture"], it["alt"], w), it["ground"],
+            _str(figure, f"{w}.figure", limit=PANEL_FIGURE_MAX) if figure is not None else None,
+            _str(caption, f"{w}.caption", limit=PANEL_CAPTION_MAX) if caption is not None else None,
+            tuple(_str(x, f"{w}.lines[{k}]", limit=PANEL_LINE_MAX) for k, x in enumerate(lines))))
+    return Panels(tuple(out))
+
+
+def _hills(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, HILLS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "points", "goal"}, {"figure", "figure_text", "picture", "alt"})
+        points, first, prev = [], None, None
+        for k, pt in enumerate(_count(it["points"], f"{w}.points", HILL_POINTS_MIN, HILL_POINTS_MAX)):
+            pw = f"{w}.points[{k}]"
+            _obj(pt, pw, {"date", "value"})
+            d = _date(pt["date"], f"{pw}.date")
+            if prev is not None and d < prev:
+                _fail(f"{pw}.date", "must not be before the point above it")
+            first, prev = first or d, d
+            points.append(DotsPoint(pt["date"], _num(pt["value"], f"{pw}.value")))
+        if prev <= first:
+            _fail(f"{w}.points", "the last date must be after the first")
+        figure, text = it.get("figure"), it.get("figure_text")
+        if text is not None and figure is None:
+            _fail(f"{w}.figure_text", "needs a figure")
+        pic = None
+        if "picture" in it:
+            if "alt" not in it:
+                _fail(f"{w}.alt", "is required with a picture")
+            pic = _picture(it["picture"], it["alt"], w)
+        elif "alt" in it:
+            _fail(f"{w}.alt", "needs a picture")
+        out.append(Hill(_str(it["label"], f"{w}.label", limit=HILL_LABEL_MAX), tuple(points),
+                        _num(it["goal"], f"{w}.goal"),
+                        _str(figure, f"{w}.figure", limit=HILL_FIGURE_MAX) if figure is not None else None,
+                        _str(text, f"{w}.figure_text", limit=HILL_FIGURE_TEXT_MAX)
+                        if text is not None else None, pic))
+    return Hills(tuple(out))
+
+
 def _text(raw, where):
     """A paragraph and its optional marks: a role opens a part; a figure, a caption or a
     mark needs one; a caption needs a figure; a figure is for a part, not a mark."""
@@ -1019,6 +1180,10 @@ def _block(raw, where):
         return _sets(raw, where)
     if kind == "days":
         return _days(raw, where)
+    if kind == "panels":
+        return _panels(raw, where)
+    if kind == "hills":
+        return _hills(raw, where)
     if kind == "list":
         items = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
@@ -1178,8 +1343,23 @@ def _size(block) -> int:
         return sum(len(i.label) + len(i.text) for i in block.items)
     if isinstance(block, Days):
         return sum(len(i.label) for i in block.items) + (len(block.mark.text) if block.mark else 0)
+    if isinstance(block, Panels):
+        return sum(len(i.picture.alt) + len(i.figure or "") + len(i.caption or "")
+                   + sum(len(x) for x in i.lines) for i in block.items)
+    if isinstance(block, Hills):
+        return sum(len(i.label) + len(i.figure or "") + len(i.figure_text or "")
+                   + (len(i.picture.alt) if i.picture else 0) for i in block.items)
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
+
+
+def pictures(block) -> tuple:
+    """The pictures a block carries."""
+    if isinstance(block, Panels):
+        return tuple(i.picture for i in block.items)
+    if isinstance(block, Hills):
+        return tuple(i.picture for i in block.items if i.picture)
+    return ()
 
 
 def stamp_time(stamp: str) -> datetime:
@@ -1245,6 +1425,8 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
         if react and any(isinstance(b, Ask) for b in blocks):
             _fail(w, "react and an ask on one screen (one question per screen)")
         screens.append(Screen(title, blocks, react, react_then))
+    if sum(p.size for sc in screens for b in sc.blocks for p in pictures(b)) > PICTURES_TOTAL_MAX:
+        _fail("card", f"pictures total over {PICTURES_TOTAL_MAX // 1024} KB")
     seen, reacts = set(), set()
     for sc in screens:
         for b in sc.blocks:
@@ -1316,4 +1498,11 @@ def to_json(card: "Card | SitOut") -> str:
                     for k in ("heading", "lines"):
                         if not b.get(k):
                             b.pop(k, None)
+                if b.get("type") in ("panels", "hills"):
+                    for it in b["items"]:    # a picture is {"picture": <base64>, "alt": <text>}
+                        pic = it.pop("picture", None)
+                        if pic:
+                            it["picture"], it["alt"] = pic["b64"], pic["alt"]
+                        if not it.get("lines"):
+                            it.pop("lines", None)
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
