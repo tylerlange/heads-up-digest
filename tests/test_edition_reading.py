@@ -568,14 +568,14 @@ class TestTurning(BrowserCase):
         c = self.chrome
         c.goto(self.front.url("a-1.html"))
         c.eval("""(function () {
-            window.__cancelled = 0;
+            sessionStorage.cancelled = 0;      // Outlives the page: the second swipe turns it
             ['touchstart', 'touchmove', 'touchend'].forEach(function (n) {
-              document.addEventListener(n, function (e) { if (e.defaultPrevented) window.__cancelled++; });
+              document.addEventListener(n, function (e) { if (e.defaultPrevented) sessionStorage.cancelled++; });
             });
         })()""")
         c.swipe(200, 600, 200, 200)
         c.swipe(300, 300, 120, 300)
-        self.assertEqual(c.eval("window.__cancelled"), 0)
+        self.assertEqual(c.eval("sessionStorage.cancelled"), "0")
 
     def test_script_off_the_links_still_turn_and_nothing_is_prefetched(self):
         c, f = self.chrome, self.front
@@ -757,8 +757,11 @@ class TestFreshness(BrowserCase):
         self.assertEqual(f.count("stamp.json"), 1)                   # a plain pageshow is not a return
         c.eval("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
         self.assertTrue(c.wait_for(lambda: f.count("stamp.json") >= 2))
-        c.eval("document.dispatchEvent(new Event('visibilitychange'))")
-        self.assertTrue(c.wait_for(lambda: f.count("stamp.json") >= 3))
+
+        def returned():                # again until asked: one that lands while a reply is in flight is dropped
+            c.eval("document.dispatchEvent(new Event('visibilitychange'))")
+            return f.count("stamp.json") >= 3
+        self.assertTrue(c.wait_for(returned, step=0.2))
 
     def test_the_stamp_is_fetched_without_the_cache(self):
         c, f = self.chrome, self.front
