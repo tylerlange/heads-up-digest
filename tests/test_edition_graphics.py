@@ -304,10 +304,25 @@ class TestDotsLayout(unittest.TestCase):
     def test_month_labels_name_the_months_in_view_and_ticks_stand_on_the_boundaries(self):
         lay = site._dots_layout(block(RIDE))
         self.assertEqual([t for t, _, _ in lay.months], ["Aug", "Sep", "Oct", "Nov"])
-        self.assertEqual(len(lay.month_ticks), 3)                          # Sep 1, Oct 1, Nov 1
+        hin = lay.hw - 2 * site.DOTS_INSET
         t0, t1 = site._dots_ord("2026-08-06"), site._dots_ord("2026-11-19")
         want = [(site._dots_ord(d) - t0) / (t1 - t0) * 100 for d in ("2026-09-01", "2026-10-01", "2026-11-01")]
-        self.assertEqual([round(x, 6) for x in lay.month_ticks], [round(x, 6) for x in want])
+        self.assertTrue(set(round(x, 6) for x in lay.month_ticks) <= set(round(x, 6) for x in want))
+        for p in lay.month_ticks:                                           # none runs through a label
+            x = site.DOTS_INSET + p * hin / 100
+            for text, pct, dx in lay.months:
+                c = site.DOTS_INSET + pct * hin / 100 + dx
+                self.assertFalse(abs(x - c) < site._tw(text, 14, True) / 2 + 3, (text, x, c))
+
+    def test_month_labels_use_an_even_step_back_from_the_newest(self):
+        every = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        for start, end, step in (("2026-01-01", "2026-12-31", None), ("2025-01-05", "2026-12-20", None)):
+            lay = site._dots_layout(block(dots(points=pts((start, 1), (end, 2)), sets=[SET] * 4)))
+            names = [t for t, _, _ in lay.months]
+            idx = [every.index(n) for n in names]
+            gaps = {(b - a) % 12 for a, b in zip(idx, idx[1:])}
+            self.assertEqual(len(gaps), 1, names)                       # an even step
+            self.assertEqual(names[-1], every[(site._date.fromisoformat(end).month - 1)])   # from the newest
 
     def test_with_under_two_months_the_two_ends_are_dated(self):
         lay = site._dots_layout(block(dots(points=pts(("2026-12-03", 1), ("2026-12-20", 2)))))
@@ -341,7 +356,7 @@ class TestDotsLayout(unittest.TestCase):
         for b in (many, LIFT_NEXT, LIFT_DONE):
             blk = block(b)
             lay = site._dots_layout(blk)
-            centres = [(ln.ypct * lay.hc / 100 + ln.dy, ln.h) for ln in lay.lines]
+            centres = [(ln.ypct * lay.hc / 100 + ln.ty, ln.h) for ln in lay.lines]
             with self.subTest(blk.title):
                 for c, h in centres:
                     self.assertGreaterEqual(c - h / 2, -1e-6)
@@ -585,12 +600,21 @@ TIES = dots("Ties", "W", pts(*[("2026-10-01", 100)] * 3, *[("2026-10-05", 100)] 
 FULL72 = series(*[100 + (7 * k) % 40 for k in range(72)], every=2, note="Seventy-two marks")
 GAP = dict(BIKE, points=pts(("2026-12-03", 100), ("2026-12-03", 100), ("2026-12-20", 94)),
            note="3 earlier rides", end="2026-12-24")
+# Faults seen with a real-shaped page: a tick near the top reaching the subtitle, a now text and
+# set lines off their value, boundary ticks through narrow month labels.
+FIT_NOW = dots("Steady ride", "W", pts(("2026-08-29", 72), ("2026-09-02", 66), ("2026-12-20", 96)),
+               sub="Highest of 3 since Aug 29", now={"text": "96 W"})
+FIT_SETS = dots("Overhead press", "lb", pts(
+    ("2026-06-10", 120), ("2026-06-24", 115), ("2026-07-08", 120), ("2026-07-22", 120),
+    ("2026-08-12", 115), ("2026-09-02", 120), ("2026-09-16", 120), ("2026-12-06", 115)),
+    sub="Grey: past heaviest sets, white: planned", shape="square", sets=[
+        {"label": "", "value": 95, "count": 1, "text": "95 lb, 3-4 reps"},
+        {"label": "", "value": 85, "count": 3, "text": "85 lb, 5-6 reps"}])
 # the dots blocks of each page of pages_fixture, in order (the browser tests read them back)
 DOTS_PAGES = {"ride": [RIDE, BIKE, LIFT_NEXT], "lift": [LIFT_DONE, BIKE, LIFT_NEXT],
-              "gap": [GAP, LIFT_NEXT], "ties": [TIES, series(5, 5, 5, 5, every=0)],
+              "gap": [GAP, LIFT_NEXT], "ties": [TIES, FIT_NOW],
               "equal": [series(100, 100, 100, 100, now={"text": "100 W"})],
-              "setsonly": [dots(points=pts(("2026-10-01", 90), ("2026-10-20", 95)), sets=[
-                  {"label": "Next", "value": 95, "count": 3, "text": "5 reps, then 3 more"}])],
+              "setsonly": [FIT_SETS],
               "full72": [FULL72], "crowd": [CROWD],
               "edge": [dots(points=pts(("2026-10-01", 1e5), ("2026-11-01", 2e5)), now={"text": "200k"})]}
 
@@ -834,6 +858,61 @@ class TestGraphicsFit(unittest.TestCase):
                         self.assertGreaterEqual(left, drawn["hist"] - 0.5)       # right of every mark
                         self.assertLessEqual(right, drawn["side"][1] + 0.5)
 
+    def test_nothing_leaves_the_plot_box_and_a_tick_never_reaches_the_subtitle(self):
+        js = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
+          const r = e => e.getBoundingClientRect(), body = r(blk.querySelector('.dots-body'));
+          const head = blk.querySelector('.dots-sub') || blk.querySelector('.dots-title');
+          const items = [...blk.querySelectorAll('.dots-yl text, .dots-side text, .dots-m, .dots-sb')].map(e => r(e));
+          return {body: [body.top, body.bottom], head: r(head).bottom,
+                  ticks: [...blk.querySelectorAll('.dots-yl text')].map(e => r(e).top),
+                  items: items.map(b => [b.top, b.bottom])};
+        }))"""
+        for name, size, got in self.read_pages(tuple(DOTS_PAGES), js):
+            for drawn in got:
+                with self.subTest(page=name, size=size):
+                    for top, bottom in drawn["items"]:
+                        self.assertGreaterEqual(top, drawn["body"][0] - 0.5)
+                        self.assertLessEqual(bottom, drawn["body"][1] + 0.5)
+                    for top in drawn["ticks"]:
+                        self.assertGreaterEqual(top, drawn["head"])
+
+    def test_set_blocks_stand_at_their_value_and_the_now_text_at_its_mark(self):
+        js = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
+          const r = e => e.getBoundingClientRect(), body = r(blk.querySelector('.dots-body'));
+          const mid = b => (b.top + b.bottom) / 2;
+          const now = blk.querySelector('.dots-now'), nt = blk.querySelector('.dots-side text');
+          return {top: body.top, h: body.height,
+                  blocks: [...blk.querySelectorAll('.dots-side > svg')].filter(g => g.querySelector('.dots-sb')).map(g => mid(r(g.querySelector('.dots-sb')))),
+                  now: now ? [mid(r(now)), mid(r(nt))] : null};
+        }))"""
+        seen = 0
+        for name, size, got in self.read_pages(tuple(DOTS_PAGES), js):
+            for blk, drawn in zip(DOTS_PAGES[name], got):
+                lay = site._dots_layout(block(blk))
+                with self.subTest(page=name, size=size):
+                    if blk.get("sets") and all(ln.dy == 0 for ln in lay.lines):
+                        self.assertEqual(len(drawn["blocks"]), len(lay.lines))
+                        for y, ln in zip(drawn["blocks"], lay.lines):
+                            seen += 1
+                            self.assertAlmostEqual(y, drawn["top"] + ln.ypct / 100 * drawn["h"], delta=1)
+                    if blk.get("now"):
+                        seen += 1
+                        self.assertAlmostEqual(drawn["now"][0], drawn["now"][1], delta=1.5)
+        self.assertGreater(seen, 10)
+
+    def test_no_boundary_tick_runs_through_a_month_label(self):
+        js = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
+          const r = e => e.getBoundingClientRect();
+          return {ticks: [...blk.querySelectorAll('.dots-mt')].map(e => r(e).left),
+                  labels: [...blk.querySelectorAll('.dots-xrow text')].map(e => [r(e).left, r(e).right])};
+        }))"""
+        for name, size, got in self.read_pages(tuple(DOTS_PAGES), js):
+            for drawn in got:
+                with self.subTest(page=name, size=size):
+                    for x in drawn["ticks"]:
+                        for left, right in drawn["labels"]:
+                            self.assertFalse(left - 1 < x < right + 1, (x, left, right))
+
     def test_the_now_text_stands_at_the_height_of_its_mark(self):
         js = """JSON.stringify((() => { const r = e => e.getBoundingClientRect();
           const blk = document.querySelector('.b-dots'), m = r(blk.querySelector('.dots-now'));
@@ -843,7 +922,7 @@ class TestGraphicsFit(unittest.TestCase):
             c.goto(srv.url("equal-1.html"))
             mark, text, top, bottom = json.loads(c.eval(js))
             with self.subTest(size=size):
-                self.assertAlmostEqual(mark, text, delta=1.5 + max(0, 9.5 - (mark - top), 9.5 - (bottom - mark)))
+                self.assertAlmostEqual(mark, text, delta=1.5)
 
 
 if __name__ == "__main__":
