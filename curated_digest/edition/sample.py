@@ -16,7 +16,7 @@ channels:
 # Answers. Set answers_url to the path your reverse proxy serves
 # `curated-digest edition answers serve` under; unset, asks render as plain text.
 # answers_url: /morning/a
-# end: {feedback: true}            # End page, "Not useful today? Tap each one."; needs answers_url
+# end: {feedback: true}            # Not useful page, "Tap each one."; needs answers_url
 # back_url: ../../                 # where "Cancel" and "Back" go from a confirm page
 # views: false                   # With answers_url set, pages report loads (owner logins only, kept locally); false turns that off
 # allowed_hosts: [tap.example.net]   # the host your proxy serves; others get 421

@@ -22,10 +22,16 @@ is from this build (within 26 hours before it, 10 minutes after), so an old
 sit-out replayed by a stuck writer is a failure, not a quiet day (R36).
 
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
-spark (BLOCK_KEYS below is the whole schema). `quotes`, `bars` and `spark`
+spark, layers, rows (BLOCK_KEYS below is the whole schema). `quotes`, `bars` and `spark`
 are data graphics (an instrument panel, bars, one trend line). Like `ask` they
 are never accepted from a model (NOT_MODEL_BLOCKS): a deterministic writer
-computes them. An `ask` is a question with 1 to 4 fixed answers:
+computes them. `rows` is a short stack of status lines, 1 to ROWS_MAX of
+`{"label": <str>, "text": <str>, "tag": <optional str>, "tone": <optional
+strong | quiet>, "goto": <optional channel id: the row links to its first page>,
+"accent": <optional palette colour>, "trend": <optional 2 to
+SPARK_MAX numbers, drawn in place of the tag>}` and may set `"dated": true` (the
+label is "Day date", drawn as a left column); the return channel's two screens are built from it. It is
+deterministic-only as well: what it states is a count or a state a script read. An `ask` is a question with 1 to 4 fixed answers:
 `{"type": "ask", "id": "<item id>", "text": "<question>",
 "answers": [{"id": "yes", "label": "Yes", "tone": "<optional>"}, ...]}`.
 It is the only block that can lead to anything inbound, and it carries no
@@ -33,6 +39,22 @@ free text in either direction. An ask may add `switch` (a JSON true or false,
 nothing else; default false): the reader may change their answer after a tap
 (R62's one exception, see answers.py). Like the ask itself it is never accepted
 from a model, and it is stored only when true.
+
+`layers` is a display-only block: 2 to LAYERS_MAX entries of
+`{"label": <=LAYER_LABEL_MAX, "gist": <=LAYER_GIST_MAX, "text": <=LAYER_TEXT_MAX}`, one
+paragraph each, and at most one block per screen. The page draws each as a native
+disclosure, the first open and at most one open at a time; the gist is the layer in
+one line and stands alone, the text goes deeper. A model writer may emit it.
+
+An ask may add `recap` (at most RECAP_MAX characters): the question as one
+standalone line, for the close page's compact row (the `text` may lean on the
+page it sits on). An answer may add `then`, `{"when": "today"|"tonight"|"tomorrow",
+"text": "<at most THEN_MAX characters>"}`: what that answer sets in motion, said
+only when the producer's code really does it, for the close page's "What your taps
+set in motion". A screen's `react` may carry the same for its two answers:
+`{"id": ..., "then": {"more": {...}, "less": {...}}}`. All three are
+deterministic-writer only: ask blocks are never accepted from a model, and a model
+reply that carries `recap` or `then` anywhere is refused by name (model_writer).
 
 A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
@@ -89,14 +111,29 @@ BLOCK_KEYS = {
     "table": ({"columns", "rows"}, set()),
     "quote": ({"text"}, {"source"}),
     "link": ({"text", "url"}, set()),
-    "ask": ({"id", "text", "answers"}, {"switch"}),
+    "ask": ({"id", "text", "answers"}, {"switch", "heading", "lines", "recap"}),
     "quotes": ({"items"}, set()),
     "bars": ({"items"}, {"title", "unit", "baseline"}),
+    "layers": ({"items"}, set()),
     "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end",
               "x_ticks", "band", "mark"}),
+    "rows": ({"items"}, {"dated"}),
 }
+# Keys a model reply may not carry anywhere (model_writer.check_reply).
+MODEL_REFUSED_KEYS = ("recap", "then")
 # Blocks a model writer may not emit (model_writer.check_reply).
-NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark")
+NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark", "rows")
+
+# The `rows` block: short status lines, each a small-caps label over a sentence,
+# with an optional tag at the right. Capped at six so a stack of them still fits
+# a phone screen next to a headline.
+ROWS_MAX = 6
+ROW_LABEL_MAX, ROW_TEXT_MAX, ROW_TAG_MAX = 24, 90, 12
+ROW_TONES = ("strong", "quiet")
+GOTO_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+ASK_HEADING_MAX, ASK_LINE_MAX, ASK_LINES_MAX = 30, 90, 8
+# A row's `accent` is a palette colour name, the same set a channel's accent takes.
+ROW_ACCENTS = ("blue", "teal", "green", "olive", "orange", "brown", "purple", "magenta", "grey")
 
 # Limits for the data graphics. Numbers are finite and bounded so the
 # renderer's arithmetic can never overflow; text is short so rows never wrap.
@@ -113,6 +150,13 @@ NAME_MAX, VALUE_MAX, CHANGE_TEXT_MAX, CHANGE_LABEL_MAX = 40, 20, 16, 12
 BAR_TEXT_MAX, UNIT_MAX, CHART_TITLE_MAX = 16, 12, 80
 XLABEL_MAX = 14   # A spark's start and end x labels share one row
 XTICKS_MAX = 4    # A spark's optional labelled ticks along the bottom axis
+# A layers block: a few strips, each a label, a one-line gist and one paragraph.
+LAYERS_MIN, LAYERS_MAX = 2, 4
+LAYER_LABEL_MAX, LAYER_GIST_MAX, LAYER_TEXT_MAX = 24, 60, 420
+RECAP_MAX = 60    # An ask's standalone one-line question, for the close page's compact row
+THEN_MAX = 90     # What an answer sets in motion, one line on the close page
+THEN_WHEN = ("today", "tonight", "tomorrow")   # In the order the close page groups them
+REACT_ANSWER_IDS = ("more", "less")            # The two answers a reaction row mints (answers.REACT_ANSWERS)
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -208,10 +252,18 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Then:
+    """What an answer sets in motion, and when: a line for the close page."""
+    when: str
+    text: str
+
+
+@dataclass(frozen=True)
 class Answer:
     id: str
     label: str
     tone: str | None = None
+    then: Then | None = None
 
 
 @dataclass(frozen=True)
@@ -221,6 +273,9 @@ class Ask:
     answers: tuple
     type: str = "ask"
     switch: bool = False
+    heading: str | None = None   # a boxed ask: a small heading over its lines and the question
+    lines: tuple = ()            # what the question is about, one short line each
+    recap: str | None = None   # The question as a standalone line (close page); None: none given
 
 
 @dataclass(frozen=True)
@@ -282,10 +337,45 @@ class Spark:
 
 
 @dataclass(frozen=True)
+class Layer:
+    label: str
+    gist: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Layers:
+    items: tuple
+    type: str = "layers"
+
+
+@dataclass(frozen=True)
+class RowItem:
+    label: str
+    text: str
+    tag: str | None = None
+    tone: str | None = None   # strong | quiet: how loudly the line and its tag are drawn
+    goto: str | None = None     # a channel id: the whole row links to that channel's first page
+    href: str | None = None     # set by the renderer from `goto`, never read from a card
+    accent: str | None = None   # a palette colour name: a bar at the left, as on the front index
+    trend: tuple | None = None  # 2 to SPARK_MAX numbers: a small sparkline in place of the tag
+
+
+@dataclass(frozen=True)
+class Rows:
+    items: tuple
+    type: str = "rows"
+    dated: bool = False   # the label is "Day date" and is drawn as a left column, day over date
+
+
+@dataclass(frozen=True)
 class Screen:
     title: str
     blocks: tuple
     react: str | None = None   # The story key a reaction row is minted for
+    # What each reaction sets in motion, {"more": {"when", "text"}, "less": {...}}, plain dicts in
+    # the wire shape; None when the producer states nothing (close page).
+    react_then: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -437,6 +527,32 @@ def _bars(raw, where):
                 _num(base, f"{where}.baseline") if base is not None else None)
 
 
+def _rows(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, ROWS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "text"}, {"tag", "tone", "accent", "trend", "goto"})
+        tag, tone, accent, trend = it.get("tag"), it.get("tone"), it.get("accent"), it.get("trend")
+        goto = it.get("goto")
+        if goto is not None and not (isinstance(goto, str) and GOTO_RE.fullmatch(goto)):
+            _fail(f"{w}.goto", f"must match {GOTO_RE.pattern}")
+        if tone is not None and tone not in ROW_TONES:
+            _fail(f"{w}.tone", f"must be one of {', '.join(ROW_TONES)}")
+        if accent is not None and accent not in ROW_ACCENTS:
+            _fail(f"{w}.accent", f"must be one of {', '.join(ROW_ACCENTS)}")
+        if trend is not None:
+            trend = tuple(_num(v, f"{w}.trend[{k}]") for k, v in
+                          enumerate(_count(trend, f"{w}.trend", SPARK_MIN, SPARK_MAX)))
+        out.append(RowItem(_str(it["label"], f"{w}.label", limit=ROW_LABEL_MAX),
+                           _str(it["text"], f"{w}.text", limit=ROW_TEXT_MAX),
+                           _str(tag, f"{w}.tag", limit=ROW_TAG_MAX) if tag is not None else None,
+                           tone, goto, None, accent, trend))
+    dated = raw.get("dated", False)
+    if not isinstance(dated, bool):
+        _fail(f"{where}.dated", "must be true or false")
+    return Rows(tuple(out), dated=dated)
+
+
 def _spark_marks(raw, where, n):
     """The optional x_ticks, band and mark of a spark, as plain dicts in the
     wire shape. Positions are indices into `values` (a mark's may be fractional);
@@ -492,6 +608,17 @@ def _spark(raw, where):
                  ticks, band, mark)
 
 
+def _layers(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", LAYERS_MIN, LAYERS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "gist", "text"})
+        out.append(Layer(_str(it["label"], f"{w}.label", limit=LAYER_LABEL_MAX),
+                         _str(it["gist"], f"{w}.gist", limit=LAYER_GIST_MAX),
+                         _str(it["text"], f"{w}.text", limit=LAYER_TEXT_MAX)))
+    return Layers(tuple(out))
+
+
 def _url(value, where):
     _str(value, where, limit=2000)
     if not URL_RE.fullmatch(value):
@@ -534,6 +661,10 @@ def _block(raw, where):
         return _bars(raw, where)
     if kind == "spark":
         return _spark(raw, where)
+    if kind == "layers":
+        return _layers(raw, where)
+    if kind == "rows":
+        return _rows(raw, where)
     if kind == "list":
         items = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
@@ -572,6 +703,14 @@ def _block(raw, where):
     return Table(tuple(cols), tuple(rows))
 
 
+def _then(raw, where) -> Then:
+    """`{"when": today|tonight|tomorrow, "text": ...}`: one line, no newline."""
+    _obj(raw, where, {"when", "text"})
+    if raw["when"] not in THEN_WHEN:
+        _fail(f"{where}.when", f"must be one of {', '.join(THEN_WHEN)}")
+    return Then(raw["when"], _str(raw["text"], f"{where}.text", limit=THEN_MAX))
+
+
 def _ask(raw, where) -> Ask:
     """Ids are matched with fullmatch (a `$` would admit a trailing
     newline); the answer id grammar is the one inline buttons use."""
@@ -585,27 +724,47 @@ def _ask(raw, where) -> Ask:
     out = []
     for i, a in enumerate(raw_answers):
         w = f"{where}.answers[{i}]"
-        _obj(a, w, {"id", "label"}, {"tone"})
+        _obj(a, w, {"id", "label"}, {"tone", "then"})
         if not isinstance(a["id"], str) or not actions.ACTION_ID_RE.fullmatch(a["id"]):
             _fail(f"{w}.id", f"must match {actions.ACTION_ID_RE.pattern}")
         if any(a["id"] == o.id for o in out):
             _fail(f"{w}.id", f"duplicate answer id {a['id']!r}")
         out.append(Answer(a["id"],
                           _str(a["label"], f"{w}.label", limit=actions.LABEL_MAX),
-                          _tone(a.get("tone"), f"{w}.tone")))
+                          _tone(a.get("tone"), f"{w}.tone"),
+                          _then(a["then"], f"{w}.then") if "then" in a else None))
     switch = raw.get("switch", False)
     if not isinstance(switch, bool):   # A real JSON bool; 0, 1, "true" and null are not
         _fail(f"{where}.switch", "must be true or false")
-    return Ask(aid, text, tuple(out), switch=switch)
+    heading, lines = raw.get("heading"), raw.get("lines")
+    if heading is not None:
+        heading = _str(heading, f"{where}.heading", limit=ASK_HEADING_MAX)
+    if lines is not None and lines != []:   # [] is how a stored ask with no lines reads back
+        lines = tuple(_str(x, f"{where}.lines[{k}]", limit=ASK_LINE_MAX)
+                      for k, x in enumerate(_count(lines, f"{where}.lines", 1, ASK_LINES_MAX)))
+    recap = _str(raw["recap"], f"{where}.recap", limit=RECAP_MAX) if "recap" in raw else None
+    return Ask(aid, text, tuple(out), switch=switch, heading=heading, lines=lines or (),
+               recap=recap)
 
 
-def _react(raw, where) -> str:
-    """A screen's `react` block, `{"id": ...}`; returns the id."""
-    _obj(raw, where, {"id"})
+def _react(raw, where) -> tuple:
+    """A screen's `react` block, `{"id": ..., "then": {"more": ..., "less": ...}}` (`then`
+    optional, each key optional); returns (id, then as plain dicts or None)."""
+    _obj(raw, where, {"id"}, {"then"})
     rid = _str(raw["id"], f"{where}.id", limit=48)
     if not REACT_ID_RE.fullmatch(rid):
         _fail(f"{where}.id", f"must match {REACT_ID_RE.pattern}")
-    return rid
+    then = None
+    if "then" in raw:
+        t = _obj(raw["then"], f"{where}.then", set(), REACT_ANSWER_IDS)
+        if not t:
+            _fail(f"{where}.then", "must name more, less or both")
+        then = {}
+        for k in REACT_ANSWER_IDS:
+            if k in t:
+                v = _then(t[k], f"{where}.then.{k}")
+                then[k] = {"when": v.when, "text": v.text}
+    return rid, then
 
 
 def external_ask(raw, where="asks[0]") -> Ask:
@@ -614,8 +773,10 @@ def external_ask(raw, where="asks[0]") -> Ask:
     grammars, the question and label length caps, 1..MAX_ACTIONS distinct
     answers. Raises CardError."""
     _obj(raw, where, {"ask_id", "question", "answers"})
-    return _ask({"id": raw["ask_id"], "text": raw["question"], "answers": raw["answers"]},
-                where)
+    ask = _ask({"id": raw["ask_id"], "text": raw["question"], "answers": raw["answers"]}, where)
+    if any(a.then for a in ask.answers):     # recap and then belong to a card's deterministic writer
+        _fail(f"{where}.answers", "then is for a card's ask")
+    return ask
 
 
 def _size(block) -> int:
@@ -627,16 +788,21 @@ def _size(block) -> int:
     if isinstance(block, ListBlock):
         return sum(len(i.text) for i in block.items)
     if isinstance(block, Ask):
-        return len(block.text) + sum(len(a.label) for a in block.answers)
+        return (len(block.text) + sum(len(a.label) for a in block.answers)
+                + len(block.heading or "") + sum(len(x) for x in block.lines))
     if isinstance(block, Figures):
         return sum(len(i.label) + len(i.value) + len(i.context or "")
                    + (len(i.delta.text) if i.delta else 0) for i in block.items)
+    if isinstance(block, Rows):
+        return sum(len(i.label) + len(i.text) + len(i.tag or "") for i in block.items)
     if isinstance(block, Quotes):
         return sum(len(i.name) + len(i.value) + sum(len(c.text) + len(c.label) for c in i.changes)
                    for i in block.items)
     if isinstance(block, Bars):
         return (len(block.title or "") + len(block.unit or "")
                 + sum(len(i.label) + len(i.text or "") for i in block.items))
+    if isinstance(block, Layers):
+        return sum(len(i.label) + len(i.gist) + len(i.text) for i in block.items)
     if isinstance(block, Spark):
         return (len(block.label) + len(block.text or "")
                 + len(block.x_start or "") + len(block.x_end or "")
@@ -700,13 +866,15 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
         if len(raw_blocks) > max_blocks_per_screen:
             _fail(f"{w}.blocks", f"{len(raw_blocks)} blocks, limit {max_blocks_per_screen}")
         blocks = tuple(_block(b, f"{w}.blocks[{j}]") for j, b in enumerate(raw_blocks))
+        if sum(isinstance(b, Layers) for b in blocks) > 1:
+            _fail(w, "more than one layers block (one per screen)")
         chars = len(title) + sum(_size(b) for b in blocks)
         if chars > max_chars_per_screen:
             _fail(w, f"{chars} characters, limit {max_chars_per_screen}")
-        react = _react(rs.get("react"), f"{w}.react") if "react" in rs else None
+        react, react_then = _react(rs["react"], f"{w}.react") if "react" in rs else (None, None)
         if react and any(isinstance(b, Ask) for b in blocks):
             _fail(w, "react and an ask on one screen (one question per screen)")
-        screens.append(Screen(title, blocks, react))
+        screens.append(Screen(title, blocks, react, react_then))
     seen, reacts = set(), set()
     for sc in screens:
         for b in sc.blocks:
@@ -722,6 +890,24 @@ def validate(obj, *, channel_id, max_screens, max_blocks_per_screen=12,
         if b_id.startswith(REACT_PREFIX) and b_id[len(REACT_PREFIX):] in reacts:
             _fail("card", f"ask id {b_id!r} collides with a react id")
     return Card(channel_id, stamp, tile, tuple(screens))
+
+
+def check_return(card) -> None:
+    """The extra shape of a return channel's card (channel key `return: true`),
+    which the renderer lays out as two fixed pages. Raises CardError.
+
+    Screen 1 is the panel on Home: its title is the headline, its blocks one optional
+    `text` (the line under the headline) and then one `rows`. Screen 2, when there is
+    one, is the catch-up page and is any blocks. No more than two screens, and no
+    screen carries `react`."""
+    if len(card.screens) > 2:
+        _fail("card.screens", f"a return card has at most 2 screens, has {len(card.screens)}")
+    kinds = [type(b) for b in card.screens[0].blocks]
+    if kinds not in ([Rows], [Text, Rows]):
+        _fail("card.screens[0]", "a return card's first screen is an optional text, then rows")
+    for i, sc in enumerate(card.screens):
+        if sc.react:
+            _fail(f"card.screens[{i}]", "a return card's screens carry no react")
 
 
 def loads(text, **kw) -> "Card | SitOut":
@@ -752,6 +938,12 @@ def to_json(card: "Card | SitOut") -> str:
             for b in sc["blocks"]:    # `switch` likewise: older cards round-trip unchanged
                 if b.get("type") == "ask" and not b.get("switch"):
                     b.pop("switch", None)
+            then = sc.pop("react_then", None)
             if sc["react"]:
-                sc["react"] = {"id": sc["react"]}
+                sc["react"] = {"id": sc["react"], **({"then": then} if then else {})}
+            for b in sc["blocks"]:    # an ask's heading and lines are stored only when set
+                if b.get("type") == "ask":
+                    for k in ("heading", "lines"):
+                        if not b.get(k):
+                            b.pop(k, None)
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"

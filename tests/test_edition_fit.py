@@ -604,8 +604,8 @@ READ_JS = """JSON.stringify((() => {
   const small = [...document.querySelectorAll(
       'nav a, .ask-answer, .b-link .btn, .end-home a, .home-btn')]
     .filter(e => e.getBoundingClientRect().width > 0)
-    .map(e => [e.className, e.getBoundingClientRect().height])
-    .filter(x => x[1] < 56 - 0.01);
+    .map(e => [e.className, e.getBoundingClientRect().height, e.closest('.close-row') ? 44 : 56])
+    .filter(x => x[1] < x[2] - 0.01);    // the close page's rows are 44px targets (R79)
   const d = document.documentElement;
   return {h: d.scrollHeight, w: d.scrollWidth, ih: innerHeight, iw: innerWidth, small};
 })())"""

@@ -225,7 +225,8 @@ class TestRejections(ModelCase):
         blocks = {
             "quotes": {"type": "quotes", "items": [{"name": "n", "value": "1"}]},
             "bars": {"type": "bars", "items": [{"label": "a", "value": 1}]},
-            "spark": {"type": "spark", "label": "l", "values": [1, 2]}}
+            "spark": {"type": "spark", "label": "l", "values": [1, 2]},
+            "rows": {"type": "rows", "items": [{"label": "l", "text": "t"}]}}
         for kind, block in blocks.items():
             with self.subTest(kind):
                 d = json.loads(reply())

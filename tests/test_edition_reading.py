@@ -63,7 +63,7 @@ class TestStamp(StampCase):
         self.assertEqual(stamp["date"], DAY)
         self.assertEqual(set(stamp["pages"]),
                          {n[:-len(".html")] for n in pages})
-        self.assertEqual(set(stamp["pages"]), {"index", "a-1", "a-2", "a-3", "end"})
+        self.assertEqual(set(stamp["pages"]), {"index", "a-1", "a-2", "a-3", "end", "not-useful"})
         for name, page in pages.items():
             slug = name[:-len(".html")]
             with self.subTest(name):
