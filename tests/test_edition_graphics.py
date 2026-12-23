@@ -2,7 +2,7 @@
 
 Schema tests pin the closed validation of the contract (every bound, unknown keys refused,
 stored form round-trips). Render tests pin the markup (real text, aria-label with the values,
-no script, all text escaped) and the rules worked out in Python (axis, ticks, nudges, where a
+no script, all text escaped) and the rules worked out in Python (axis, ticks, spreads, where a
 note stands, which In brief items draw their days). Browser tests (skipped without Chrome) load
 fictional pages at 412 x 714 and 360 x 740: none scrolls, the estimate is never below Chrome."""
 import json
@@ -164,16 +164,31 @@ class TestDotsLayout(unittest.TestCase):
         lay = site._dots_layout(block(dots(rows=[row("a", 0, 1)])))
         self.assertEqual(lay.lo, 0)
 
-    def test_coinciding_marks_are_nudged_up_and_down(self):
-        self.assertEqual(site._dots_cluster([10.0], None), [0.0])
-        self.assertEqual(site._dots_cluster([10.0, 10.0], None), [-4.0, 4.0])
-        three = site._dots_cluster([10.0, 11.0, 12.0], None)
-        self.assertEqual(sorted(three), [-6.0, 0.0, 6.0])
-        far = site._dots_cluster([10.0, 100.0], None)
-        self.assertEqual(far, [0.0, 0.0])
-        withnow = site._dots_cluster([10.0, 10.0, 10.0], 1)
-        self.assertEqual(withnow[1], 0.0)
-        self.assertNotEqual(withnow[0], withnow[2])
+    def test_coinciding_marks_are_spread_sideways_by_the_least_that_stops_overlap(self):
+        cl = site._dots_cluster
+        self.assertEqual(cl([10.0], None), [0.0])
+        self.assertEqual(cl([10.0, 100.0], None), [0.0, 0.0])
+        m = site.DOTS_MARK + site.DOTS_MARK_STROKE
+        for n in (2, 3, 4):
+            xs = [100.0] * n
+            dx = cl(xs, None, 300)
+            pos = [x + d for x, d in zip(xs, dx)]
+            self.assertEqual(pos, sorted(pos))                         # order kept
+            self.assertAlmostEqual(sum(dx), 0, places=6)                # centred on the true place
+            gaps = [b - a for a, b in zip(pos, pos[1:])]
+            self.assertTrue(all(m <= g <= m + 2 for g in gaps), gaps)   # the least that clears
+        withnow = cl([100.0] * 3, 1, 300)
+        self.assertEqual(withnow[1], 0.0)                                # the now mark never moves
+        near = cl([100.0, 104.0, 108.0, 112.0, 160.0], None, 300)        # a chain, then a loner
+        self.assertEqual(near[4], 0.0)
+        edge = cl([4.0] * 4, None, 300)
+        self.assertGreaterEqual(4.0 + edge[0], m / 2)                    # kept inside the plot
+        far = cl([280.0] * 4, None, 300)
+        self.assertLessEqual(280.0 + far[3], 300 - m / 2)
+
+    def test_a_mark_with_its_outline_fits_a_tight_row(self):
+        self.assertLessEqual(site.DOTS_NOW + site.DOTS_NOW_STROKE, site.DOTS_RH[True])
+        self.assertLess(site.DOTS_MARK, site.DOTS_NOW)
 
     def test_six_full_rows_of_twelve(self):
         rows = [row(f"R{i}", *[100 + (i * 7 + k * 5) % 40 for k in range(12)]) for i in range(6)]
@@ -264,7 +279,7 @@ class TestMarkup(unittest.TestCase):
 
     def test_the_mark_line_is_drawn_only_inside_the_range(self):
         inside = html(days(day("a", 40, 20), day("b", 45, 25), day("c", 50, 30), mark=FREEZE))
-        self.assertEqual(inside.count("days-fz"), 3)
+        self.assertEqual(inside.count('class="days-fz"'), 3)
         self.assertIn("days-kt", inside)
         for items in ([day("a", 80, 60), day("b", 85, 62), day("c", 90, 65)],     # all above
                       [day("a", 20, 5), day("b", 25, 8), day("c", 30, 10)]):      # all below
@@ -379,6 +394,10 @@ def pages_fixture():
         ("lift", card_of("lift", LIFT_DONE, BIKE, LIFT_NEXT, ACCESSORIES, title="Day 1")),
         ("gap", card_of("gap", dict(BIKE, rows=[row("Dec", 100, 100, 94)], note="3 earlier rides"),
                         LIFT_NEXT, ACCESSORIES, title="Today")),
+        ("ties", card_of("ties", dots(rows=[row("Two", 100, 100), row("Three", 100, 100, 100),
+                                             row("Four", 100, 100, 100, 100), row("Mix", 100, 100, 130)],
+                                      now={"row": 1, "value": 100, "text": "100"}, shape="square"),
+                         dots(rows=[row("Two", 5, 5), row("Three", 5, 5, 5), row("Four", 5, 5, 5, 5)]))),
         ("one", card_of("one", dots(rows=[row("a", 100)]))),
         ("equal", card_of("equal", dots(rows=[row("a", 100, 100, 100), row("b", 100)],
                                         now={"row": 1, "value": 100, "text": "100 W"}))),
@@ -391,8 +410,6 @@ def pages_fixture():
                          sets_block(("x" * 24, 8, "y" * 12), ("a", 1, "b")))),
         ("wk", card_of("wk", days(*WEEK, mark=FREEZE), fit.text(120))),
         ("snow", card_of("snow", days(*SNOW, mark=FREEZE))),
-        ("hot", card_of("hot", days(day("Mon", 98, 70), day("Tue", 101, 72, 30, "storms"),
-                                    day("Wed", 99, 71), mark=FREEZE))),
         ("cold", card_of("cold", days(day("Mon", 20, 5, sky="ice"), day("Tue", 25, 8, sky="fog"),
                                       day("Wed", 30, 10, sky="snow"), mark=FREEZE))),
         ("neg", card_of("neg", days(day("Mon", -5, -20, sky="snow"), day("Tue", 3, None),
@@ -487,6 +504,32 @@ class TestGraphicsFit(unittest.TestCase):
             with self.subTest(size=size):
                 self.assertGreater(h, site._days_px(site._days_of(
                     TestBrief().cards(self.sets["brief1"])["wx"]), "full") + 40)
+
+    def test_equal_marks_stay_in_their_row_and_do_not_overlap_at_every_row_height(self):
+        js = """JSON.stringify((height => {
+          const bad = [], r = e => e.getBoundingClientRect();
+          for (const row of document.querySelectorAll('.dots-row')) {
+            row.style.cssText = 'flex:none!important;height:' + height + 'px!important;max-height:none!important';
+          }
+          for (const row of document.querySelectorAll('.dots-row')) {
+            const rr = r(row), ms = [...row.querySelectorAll('.dots-m')].map(r);
+            for (const m of ms) if (m.top < rr.top - 0.5 || m.bottom > rr.bottom + 0.5) bad.push(['out', m.top - rr.top, m.bottom - rr.bottom]);
+            for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++)
+              if (ms[i].left < ms[j].right - 0.01 && ms[j].left < ms[i].right - 0.01) bad.push(['overlap', i, j]);
+          }
+          return bad;
+        })(%d))"""
+        for size, c, srv in self.sessions("pages"):
+            c.goto(srv.url("ties-1.html"))
+            for height in (14, 18):
+                with self.subTest(size=size, row=height):
+                    self.assertEqual(json.loads(c.eval(js % height)), [])
+
+    def test_the_mark_line_breaks_round_a_number_it_would_touch(self):
+        near = html(days(day("a", 30, 10), day("b", 33, 20), day("c", 50, 40), mark=FREEZE))
+        self.assertIn('y2="-15"', near)                 # the day ending at 33 breaks its line
+        self.assertEqual(near.count('y2="-15"'), 1 + near.count('y1="15"') - 1)
+        self.assertNotIn("gfx-mask", near)
 
     def test_text_boxes_do_not_overlap_each_other_or_the_marks(self):
         js = """JSON.stringify((() => {

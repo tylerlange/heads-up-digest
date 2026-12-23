@@ -969,7 +969,7 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .gfx-mask { fill: var(--paper); stroke: none; }
 .dots-g { stroke: #9a9a9a; stroke-width: 1; shape-rendering: crispEdges; }
 .dots-m { fill: #a8a8a8; stroke: var(--ink); stroke-width: 1.5; }
-.dots-m.dots-now { fill: var(--accent); stroke-width: 2.5; }
+.dots-m.dots-now { fill: var(--accent); stroke-width: 2; }
 .dots-sb { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
 .dots-sb.dots-done { fill: var(--accent); }
 .dots-ref { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
@@ -1002,7 +1002,7 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .days-row { flex: 1 0 var(--dh); min-height: 0; display: grid; grid-template-columns: var(--dl) var(--sk) minmax(0, 1fr); column-gap: 4px; align-items: center; border-bottom: var(--rule); }
 .days-wet .days-row { grid-template-columns: var(--dl) var(--sk) var(--cw) minmax(0, 1fr); }
 .days-row:last-of-type { border-bottom: 0; }
-.days-d { font-size: 18px; line-height: 1.1; font-weight: 800; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.days-d { font-size: 18px; line-height: 1.35; font-weight: 800; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .days-compact .days-d { font-size: 17px; }
 .days-sky { display: block; overflow: visible; }
 .days-c { font-style: normal; font-size: 18px; font-weight: 800; }

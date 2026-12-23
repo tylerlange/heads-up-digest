@@ -103,7 +103,7 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   (`dots-ax` line, `dots-tl` tick labels). In `div.dots-rows`, `svg.dots-over` has the gridlines
   `dots-g`, the dashed line `dots-ref` and a note in a free corner, `dots-note-t`; a note with no
   free corner is `p.dots-note` under the axis, last in the plot. Each `div.dots-row` is `b.dots-rl` and `svg.dots-pl` with
-  `dots-m` marks and `dots-now` for the larger accent one; a set adds `dots-srow`, with `dots-sb`
+  `dots-m` marks (10px, outline included 12px, so a mark never leaves a 14px row; marks that coincide sit side by side, never stacked) and `dots-now` for the larger accent one (12px, 14px with its outline); a set adds `dots-srow`, with `dots-sb`
   blocks (`dots-done` when filled). Rows are 18px, 14px under `fit-tight`, and take the spare height.
 - Sets: `div.b-sets` (`sets-wide` as a grid, else `div.sets-it` with `sets-l`, `sets-r`),
   `svg.sets-k` blocks and `sets-t` text; `role="img"` with one `aria-label` on the block.

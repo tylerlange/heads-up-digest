@@ -1126,7 +1126,8 @@ DOTS_W = 324                    # content width of a 360px page, the narrowest t
 DOTS_LABS = (30, 40, 52, 64, 76)    # the row label column, px: classes dots-lab-<n> (0: none)
 DOTS_RH = {False: 18, True: 14}     # a period row's height before it grows, normal and tight page
 DOTS_RH_MAX = 34                # a row grows no taller than this
-DOTS_MARK, DOTS_NOW = 13, 20    # mark and now-mark diameter, px
+DOTS_MARK, DOTS_NOW = 10, 12    # mark and now-mark diameter, px; with its outline (the two
+DOTS_MARK_STROKE, DOTS_NOW_STROKE = 1.5, 2   # strokes, theme.css) a mark is 14px at most: it fits a tight row
 DOTS_SB_W, DOTS_SB_H = 24, 9    # a set's block
 DOTS_HEAD_PX = 22
 DOTS_AXIS_PX = {False: 20, True: 18}    # the axis row, normal and tight page
@@ -1180,35 +1181,52 @@ def _dots_axis(b, wn) -> tuple:
     return lo, hi, sorted(ticks.values())
 
 
-def _dots_cluster(xs, now) -> list:
-    """The vertical nudge of each mark of a row (px), so marks that coincide stack: two sit 8px
-    apart, more spread over 12px; the now mark stays on the row's middle and the others step
-    away from it."""
+def _dots_cluster(xs, now, width=None) -> list:
+    """The horizontal offset of each mark of a row (px), so marks that coincide sit side by side
+    and never leave their row: order kept, each group spread by the least that stops the outlines
+    touching and centred on the true positions; the now mark keeps its place and the group moves
+    round it; a group is kept inside the plot (`width`, when given)."""
     n = len(xs)
-    dy = [0.0] * n
-    rad = lambda k: (DOTS_NOW if k == now else DOTS_MARK) / 2
-    order = sorted(range(n), key=lambda k: xs[k])
-    groups, cur = [], [order[0]]
-    for k in order[1:]:
-        if xs[k] - xs[cur[-1]] < rad(k) + rad(cur[-1]):
-            cur.append(k)
-        else:
-            groups.append(cur)
-            cur = [k]
-    groups.append(cur)
-    for g in groups:
-        if len(g) == 1:
-            continue
-        if now in g:
-            rest = [k for k in g if k != now]
-            for j, k in enumerate(rest):
-                dy[k] = (-7 - 4 * (j // 2)) if j % 2 == 0 else (7 + 4 * (j // 2))
-        elif len(g) == 2:
-            dy[g[0]], dy[g[1]] = -4.0, 4.0
-        else:
-            for j, k in enumerate(g):
-                dy[k] = -6 + 12 * j / (len(g) - 1)
-    return dy
+    full = lambda k: (DOTS_NOW + DOTS_NOW_STROKE if k == now else DOTS_MARK + DOTS_MARK_STROKE)
+    need = lambda a, b: (full(a) + full(b)) / 2 + 1
+    order = sorted(range(n), key=lambda k: (xs[k], k))
+    # blocks of marks that touch, merged until no two blocks do: [members, left edge of the first centre]
+    blocks = []
+    for k in order:
+        blocks.append([[k], xs[k]])
+        while len(blocks) > 1:
+            a, b = blocks[-2], blocks[-1]
+            end = a[1] + _dots_pack(a[0], need)[-1]
+            if b[1] - end >= need(a[0][-1], b[0][0]) - 1e-9:
+                break
+            members = a[0] + b[0]
+            offs = _dots_pack(members, need)
+            if now in members:
+                start = xs[now] - offs[members.index(now)]
+            else:
+                start = sum(xs[m] - o for m, o in zip(members, offs)) / len(members)
+            blocks[-2:] = [[members, start]]
+    dx = [0.0] * n
+    for members, start in blocks:
+        offs = _dots_pack(members, need)
+        if width is not None and len(members) > 1:
+            lo_ = full(members[0]) / 2
+            hi_ = width - full(members[-1]) / 2
+            if start < lo_:
+                start = lo_
+            if start + offs[-1] > hi_:
+                start = max(lo_, hi_ - offs[-1])
+        for m, o in zip(members, offs):
+            dx[m] = start + o - xs[m]
+    return dx
+
+
+def _dots_pack(members, need) -> list:
+    """Offsets from the first mark's centre of marks side by side, in order."""
+    offs = [0.0]
+    for a, b in zip(members, members[1:]):
+        offs.append(offs[-1] + need(a, b))
+    return offs
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1218,7 +1236,7 @@ class _DotsLayout:
     lo: float
     hi: float
     ticks: tuple
-    nudge: tuple                # per row: dy of each mark, px
+    nudge: tuple                # per row: dx of each mark from its true place, px
     sets: tuple                 # per set: (x percent, side "r"|"l", text lines, row px at a normal page)
     note: tuple | None          # ("in", side, first row, x edge, lines) or ("below",)
     now_x: float | None         # percent
@@ -1242,7 +1260,7 @@ def _dots_layout(b) -> _DotsLayout:
         k = None
         if now and now.row == ri:
             k = r.values.index(now.value)
-        nudge.append(tuple(_dots_cluster(xs, k)))
+        nudge.append(tuple(_dots_cluster(xs, k, wn)))
     sets = []
     for s in b.sets:
         px = X(s.value) * wn / 100
@@ -1256,7 +1274,7 @@ def _dots_layout(b) -> _DotsLayout:
             side, room = ("r", right) if right >= left else ("l", left)
         lines = _break_lines(s.text, max(room, 40), 16, True) if text_w > room else [s.text]
         sets.append((X(s.value), side, tuple(lines)))
-    note = _dots_note(b, wn, X) if b.note else None
+    note = _dots_note(b, wn, X, nudge) if b.note else None
     now_x = X(now.value) if now else None
     anchor = "middle"
     if now:
@@ -1266,7 +1284,7 @@ def _dots_layout(b) -> _DotsLayout:
     return _DotsLayout(lab, wn, lo, hi, tuple(ticks), tuple(nudge), tuple(sets), note, now_x, anchor)
 
 
-def _dots_note(b, wn, X) -> tuple:
+def _dots_note(b, wn, X, nudge) -> tuple:
     """Where the note stands: in the free corner of the rows (the first place, top down, right
     then left, where no mark or the dashed line is under its text, judged at the compact row
     height so a taller row only frees room), else on a line of its own under the plot."""
@@ -1276,7 +1294,8 @@ def _dots_note(b, wn, X) -> tuple:
         spans = []
         for k, v in enumerate(r.values):
             half = (DOTS_NOW if b.now and b.now.row == ri and v == b.now.value else DOTS_MARK) / 2
-            spans.append((X(v) * wn / 100 - half - 3, X(v) * wn / 100 + half + 3))
+            cx = X(v) * wn / 100 + nudge[ri][k]
+            spans.append((cx - half - 3, cx + half + 3))
         marks.append(spans)
     if b.now:
         nx = X(b.now.value) * wn / 100
@@ -1332,14 +1351,14 @@ def _dots_aria(b) -> str:
     return ". ".join(out)
 
 
-def _dots_mark(shape, x, dy, d, cls) -> str:
+def _dots_mark(shape, x, dx, d, cls) -> str:
     """One mark: a nested svg at x percent of the row and its middle, so the offset in px
     stays in px as the row grows."""
     r = d / 2
     if shape == "square":
-        m = f'<rect class="{cls}" x="{_n(-r)}" y="{_n(dy - r)}" width="{d}" height="{d}"/>'
+        m = f'<rect class="{cls}" x="{_n(dx - r)}" y="{_n(-r)}" width="{d}" height="{d}"/>'
     else:
-        m = f'<circle class="{cls}" cx="0" cy="{_n(dy)}" r="{_n(r)}"/>'
+        m = f'<circle class="{cls}" cx="{_n(dx)}" cy="0" r="{_n(r)}"/>'
     return f'<svg x="{_n(x)}%" y="50%">{m}</svg>'
 
 
@@ -1591,19 +1610,18 @@ def _days_aria(b) -> str:
     return ". ".join(out)
 
 
-def _day_num(lay, mark_x, x, value, cls, size, bold, anchor) -> str:
-    """A temperature beside its bar's end: `x` percent, 5px (6 for the high) clear of it. When the
-    mark's dashed line would run through it, it stands on a white box that hides the line."""
-    w = _tw(str(value), size, bold)
+def _day_num(lay, mark_x, x, value, cls, size, bold, anchor) -> tuple:
+    """A temperature beside its bar's end: `x` percent, 5px (6 for the high) clear of it. Returns
+    the markup and whether the mark's dashed line would touch it (the row then breaks the line
+    round the number; the box is judged wider than the text so a font a little wider is safe)."""
+    w = _tw(str(value), size, bold) * 1.15
     dx = 6 if anchor == "start" else -5
     text = (f'<text class="{cls}" x="{dx}" y="0" text-anchor="{anchor}" '
             f'dominant-baseline="central">{value}</text>')
-    span = (x * lay.wn / 100 + dx - 3, x * lay.wn / 100 + dx + w + 3) if anchor == "start" \
-        else (x * lay.wn / 100 + dx - w - 3, x * lay.wn / 100 + dx + 3)
+    px = x * lay.wn / 100
+    span = (px + dx - 4, px + dx + w + 4) if anchor == "start" else (px + dx - w - 4, px + dx + 4)
     hit = mark_x is not None and span[0] <= mark_x * lay.wn / 100 <= span[1]
-    mask = (f'<rect class="gfx-mask" x="{_n(dx - 3 if anchor == "start" else dx - w - 3)}" y="-12" '
-            f'width="{_n(w + 6)}" height="24"/>') if hit else ""
-    return f'<svg x="{_n(x)}%" y="50%">{mask}{text}</svg>'
+    return f'<svg x="{_n(x)}%" y="50%">{text}</svg>', hit
 
 
 def _days_block(b, form="full") -> str:
@@ -1614,9 +1632,7 @@ def _days_block(b, form="full") -> str:
     rows = []
     for it in b.items:
         hx = _days_x(lay, it.high)
-        parts = []
-        if mark_x is not None:
-            parts.append(f'<line class="days-fz" x1="{_n(mark_x)}%" y1="0" x2="{_n(mark_x)}%" y2="100%"/>')
+        parts, nums, hit = [], [], False
         bar_h = 18 if form == "compact" else 24
         y = f'y="{-bar_h // 2}" height="{bar_h}"'
         if it.low is None:
@@ -1634,8 +1650,18 @@ def _days_block(b, form="full") -> str:
                 segs += f'<rect class="days-a" x="{_n(cx)}%" {y} width="{_n(hx - cx)}%"/>'
             parts.append(f'<svg y="50%">{segs}<rect class="days-o" x="{_n(lx)}%" {y} '
                          f'width="{_n(hx - lx)}%"/></svg>')
-            parts.append(_day_num(lay, mark_x, lx, it.low, "days-lo", f_lo, False, "end"))
-        parts.append(_day_num(lay, mark_x, hx, it.high, "days-hi", f_hi, True, "start"))
+            svg, h = _day_num(lay, mark_x, lx, it.low, "days-lo", f_lo, False, "end")
+            nums.append(svg)
+            hit = hit or h
+        svg, h = _day_num(lay, mark_x, hx, it.high, "days-hi", f_hi, True, "start")
+        nums.append(svg)
+        hit = hit or h
+        if mark_x is not None:
+            m = _n(mark_x)
+            parts.insert(0, f'<svg y="50%"><line class="days-fz" x1="{m}%" y1="-50%" x2="{m}%" y2="-15"/>'
+                            f'<line class="days-fz" x1="{m}%" y1="15" x2="{m}%" y2="50%"/></svg>' if hit else
+                            f'<line class="days-fz" x1="{m}%" y1="0" x2="{m}%" y2="100%"/>')
+        parts += nums
         chance = (f'<em class="days-c">{it.chance}%</em>' if (it.chance or 0) >= 20 else
                   '<em class="days-c"></em>') if lay.wet else ""
         rows.append(f'<div class="days-row"><b class="days-d">{_e(it.label)}</b>'
