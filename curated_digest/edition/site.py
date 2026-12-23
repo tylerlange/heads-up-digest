@@ -693,11 +693,26 @@ def _ask(b, base, state) -> str:
     state."""
     token = state[1] if state and state[0] == "open" else None
     live = bool(base and token and TOKEN_RE.fullmatch(token))
+    # A switch ask that is answered and can still be changed: every answer stays a
+    # live one-button form, the chosen one marked (`state` is
+    # ("switchable", token, chosen answer id), see answers.ask_state).
+    stoken = state[1] if state and state[0] == "switchable" else None
+    switched = bool(base and stoken and TOKEN_RE.fullmatch(stoken))
+    if switched:
+        token = stoken
     answered = state[1] if state and state[0] == "answered" else None
     items = []
     for a in b.answers:
         cls = f"ask-answer{_tone(a.tone)}"
-        if live:
+        if switched:
+            chosen = a.id == state[2]
+            action = _e(f"{base}/{token}/{a.id}")
+            items.append(
+                f'<li><form method="post" action="{action}" class="ask-form">'
+                f'<button class="{cls}{" ask-answer-chosen" if chosen else ""}" type="submit" '
+                f'aria-pressed="{"true" if chosen else "false"}">'
+                f'{CHOSEN_GLYPH + NBSP if chosen else ""}{_e(a.label)}</button></form></li>')
+        elif live:
             action = _e(f"{base}/{token}/{a.id}")
             items.append(f'<li><form method="post" action="{action}" class="ask-form">'
                          f'<button class="{cls}" type="submit">{_e(a.label)}</button>'
@@ -713,7 +728,9 @@ def _ask(b, base, state) -> str:
     # Closed: "Answered" or "No longer open" (the chosen button names the answer).
     slot = ""
     if base:
-        if live:
+        if switched:
+            slot = "<b>Answered.</b> Tap another to change."
+        elif live:
             rec = [a.label for a in b.answers if a.tone == "good"]
             if rec:
                 slot = "Recommended: <b>" + _e(", ".join(rec)) + "</b>"
@@ -721,7 +738,8 @@ def _ask(b, base, state) -> str:
             slot = "<b>Answered</b>" if state and state[0] == "answered" else "<b>No longer open</b>"
         slot = f'<p class="ask-slot" aria-live="polite">{slot}</p>'
     layout = _ask_layout([a.label for a in b.answers])
-    return (f'<section class="b-ask"><p class="ask-text">{_e(b.text)}</p>{slot}'
+    cls_sec = "b-ask b-switch" if b.switch and (live or switched) else "b-ask"
+    return (f'<section class="{cls_sec}"><p class="ask-text">{_e(b.text)}</p>{slot}'
             f'<ul class="ask-answers ask-n-{len(items)}{layout}">'
             f'{"".join(items)}</ul></section>')
 

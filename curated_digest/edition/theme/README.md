@@ -125,7 +125,7 @@ An `ask` block is a question with one to four fixed answers. It renders as
   recommended answer, which the renderer says in the status slot and the theme shows as a
   heavier border on the open `button` only (`button.ask-answer.tone-good`). Every ask
   has one `<p class="ask-slot" aria-live="polite">` between the question and the buttons,
-  at a fixed height (the default theme: 18px, one line, ellipsis), so the page is as tall
+  at a fixed height (the default theme: 22px, one line, ellipsis), so the page is as tall
   before a tap as after. Before a tap it holds `Recommended: <b>Label</b>` or nothing; the
   script and the renderer then put only the status in it, in bold: `check, no-break space,
   Recorded` or `Already answered` on the tap, `Answered` after a restore or in a rebuilt page,
@@ -141,6 +141,14 @@ An `ask` block is a question with one to four fixed answers. It renders as
   row only when one does not). Side by
   side the labels are `white-space: nowrap`. A theme must keep a label in one line in
   every mode (never `overflow-wrap: anywhere`).
+- Switch asks (card `switch: true`): the section also carries `b-switch`, open or
+  answered. While answered and still changeable, every answer is a live form
+  (`<button class="ask-answer" aria-pressed="true|false">`), the chosen one with
+  `ask-answer-chosen` and "check, no-break space, label", and the slot reads
+  `<b>Answered.</b> Tap another to change.` The script marks and unmarks in place and
+  sends nothing for a tap on the chosen one. A theme must draw a chosen `button` like the
+  chosen span (white on black, whatever its tone) and keep the slot to one line. Once the
+  ask expires it renders as the answered spans below, without `b-switch`.
 - Not open: `<span class="ask-answer ask-answer-off">`, not clickable. When
   `answers_url` is set but no live token exists (a stale channel, or an
   edition older than the token lifetime) the status slot says `No longer open`. With `answers_url` unset there is no slot. An ask that
@@ -251,7 +259,7 @@ Closed state: with no live token and no answer given, the feedback ask is replac
 remains. When tokens have expired but some channels were flagged, the grid stays with
 the flagged ones as spans (no form, no hint, "cross, label") and the rest dashed, and
 there is no status line. On a card's own ask, "Answered" (and "No longer open") is
-the status slot above the buttons (bold, 18px line height, a fixed 18px). The answer that was
+the status slot above the buttons (bold, 22px line height, a fixed 22px). The answer that was
 given is `<span class="ask-answer ask-answer-chosen">`: filled black with white text.
 Other closed answers are `ask-answer-off` (dashed, regular weight). In the
 feedback grid each label is one line (`nowrap`, cut with an ellipsis rather than

@@ -134,7 +134,7 @@ class Chrome:
         # preexec_fn is safe here although other threads run: the child makes two dup2
         # calls and execs, so a lock another thread held at fork cannot deadlock it.
         self.proc = subprocess.Popen(
-            [exe, "--headless", "--no-sandbox", "--disable-gpu", "--no-first-run",
+            [exe, "--headless", "--password-store=basic", "--no-sandbox", "--disable-gpu", "--no-first-run",
              "--remote-debugging-pipe", f"--user-data-dir={self.profile.name}",
              "--hide-scrollbars", "--disable-background-networking",
              "--disable-component-update", "--disable-sync",

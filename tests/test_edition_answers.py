@@ -353,7 +353,7 @@ class TestEndFeedback(AnswersCase):
         self.assertIn("overflow-wrap: normal", rule)
         self.assertNotIn("anywhere", rule)
         self.assertNotIn("last-child", css[css.index(".ask-grid {"):css.index(".ask-closed")])
-        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")        # A fixed-height slot
+        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 22px")        # A fixed-height slot
         self.assertRegex(css, r"\.ask-hint \{[^}]*font-size: var\(--size-row\)")   # "Tap again to undo." at 18px
         self.assertRegex(css, r"grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)")
 
@@ -990,7 +990,7 @@ class TestScriptInBrowser(AnswersCase):
         front = _front(cfg.root / "site", srv.server_address[1])
         self.addCleanup(lambda: (front.shutdown(), front.server_close()))
         dom = subprocess.run(
-            [self.chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+            [self.chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
              "--window-size=600,900", "--virtual-time-budget=8000",
              f"http://{LO}:{front.server_address[1]}/m/end.html"],
             capture_output=True, text=True, timeout=90).stdout
@@ -1023,7 +1023,7 @@ class TestScriptInBrowser(AnswersCase):
         chosen = forms = answered = 0
         for name in names:
             dom = subprocess.run(
-                [self.chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+                [self.chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
                  "--window-size=600,900", "--virtual-time-budget=8000",
                  f"http://{LO}:{front.server_address[1]}/m/{name}"],
                 capture_output=True, text=True, timeout=90).stdout.replace("&nbsp;", "\u00a0")

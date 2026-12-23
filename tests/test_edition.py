@@ -1749,7 +1749,7 @@ class TestSite(EditionCase):
             'if(Object.keys(lines).length>1||b.scrollWidth>b.clientWidth+0.5)'
             'bad.push(b.textContent+" "+br.width.toFixed(1)+" "+b.scrollWidth)});'
             'document.body.setAttribute("data-bad",JSON.stringify(bad))</script></body></html>')
-        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--dump-dom",
+        out = subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--dump-dom",
                               "--window-size=360,2400", "--virtual-time-budget=2000",
                               (d / "probe.html").as_uri()],
                              capture_output=True, text=True, timeout=90).stdout
@@ -1785,7 +1785,7 @@ class TestSite(EditionCase):
         out = site.render_block(blk, answers_base="/a", state=("open", "0" * 32))
         self.assertIn('<p class="ask-slot" aria-live="polite"></p>', out)
         css = (channels.DEFAULT_THEME / "theme.css").read_text()
-        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 18px")
+        self.assertRegex(css, r"\.ask-slot \{[^}]*height: 22px")
         self.assertNotRegex(css, r"\.ask-(status|rec|note)\b")
 
     # Theme v3.
@@ -2350,7 +2350,7 @@ class TestHomeFit(EditionCase):
         for n, text in self.build_eleven().items():
             (d / n).write_text(text)
         png = d / f"{name}.png"
-        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+        subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars",
                         "--window-size=412,714", f"--screenshot={png}",
                         (d / html).as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
@@ -2383,7 +2383,7 @@ class TestHomeFit(EditionCase):
                                       end_feedback=True, token_for=state).items():
             (d / name).write_text(text)
         png = d / "end.png"
-        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+        subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars",
                         f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
                         (d / "end.html").as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
@@ -2416,7 +2416,7 @@ class TestPhoneFit(EditionCase):
         if not chrome:
             self.skipTest("no Chrome to render with")
         png = d / f"{page}-{size[0]}.png"
-        subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars",
+        subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars",
                         f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
                         (d / page).as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
@@ -2937,7 +2937,7 @@ class TestFrontFit(EditionCase):
             f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
             'style="border:0"></iframe><script>addEventListener("message",function(e){'
             'document.body.setAttribute("data-m",e.data)})</script></body></html>')
-        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+        out = subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
                               "--window-size=600,900", "--virtual-time-budget=3000",
                               (d / "harness.html").as_uri()],
                              capture_output=True, text=True, timeout=90).stdout
@@ -3124,7 +3124,7 @@ class TestFrontFit(EditionCase):
             f'<a class="row"><span class="row-bar"></span><span class="row-body" style="position:relative">{spans}</span></a>'
             f'</div><script>var r=[];for(var i=0;i<{count};i++)r.push(document.getElementById("s"+i).getBoundingClientRect().width);'
             'document.body.setAttribute("data-m",JSON.stringify(r))</script></body></html>')
-        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--dump-dom", "--window-size=412,714",
+        out = subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--dump-dom", "--window-size=412,714",
                               "--virtual-time-budget=2000", (d / "probe.html").as_uri()],
                              capture_output=True, text=True, timeout=90).stdout
         m = re.search(r'data-m="([^"]*)"', out)
@@ -3437,7 +3437,7 @@ class TestBriefFit(EditionCase):
             f'<html><body style="margin:0"><iframe src="probe.html" width="{size[0]}" height="{size[1]}" '
             'style="border:0"></iframe><script>addEventListener("message",function(e){'
             'document.body.setAttribute("data-m",e.data)})</script></body></html>')
-        out = subprocess.run([chrome, "--headless", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
+        out = subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
                               "--window-size=600,900", "--virtual-time-budget=3000",
                               (d / "harness.html").as_uri()],
                              capture_output=True, text=True, timeout=90).stdout

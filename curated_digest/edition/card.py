@@ -29,7 +29,10 @@ computes them. An `ask` is a question with 1 to 4 fixed answers:
 `{"type": "ask", "id": "<item id>", "text": "<question>",
 "answers": [{"id": "yes", "label": "Yes", "tone": "<optional>"}, ...]}`.
 It is the only block that can lead to anything inbound, and it carries no
-free text in either direction.
+free text in either direction. An ask may add `switch` (a JSON true or false,
+nothing else; default false): the reader may change their answer after a tap
+(R62's one exception, see answers.py). Like the ask itself it is never accepted
+from a model, and it is stored only when true.
 
 A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
@@ -86,7 +89,7 @@ BLOCK_KEYS = {
     "table": ({"columns", "rows"}, set()),
     "quote": ({"text"}, {"source"}),
     "link": ({"text", "url"}, set()),
-    "ask": ({"id", "text", "answers"}, set()),
+    "ask": ({"id", "text", "answers"}, {"switch"}),
     "quotes": ({"items"}, set()),
     "bars": ({"items"}, {"title", "unit", "baseline"}),
     "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end",
@@ -217,6 +220,7 @@ class Ask:
     text: str
     answers: tuple
     type: str = "ask"
+    switch: bool = False
 
 
 @dataclass(frozen=True)
@@ -589,7 +593,10 @@ def _ask(raw, where) -> Ask:
         out.append(Answer(a["id"],
                           _str(a["label"], f"{w}.label", limit=actions.LABEL_MAX),
                           _tone(a.get("tone"), f"{w}.tone")))
-    return Ask(aid, text, tuple(out))
+    switch = raw.get("switch", False)
+    if not isinstance(switch, bool):   # A real JSON bool; 0, 1, "true" and null are not
+        _fail(f"{where}.switch", "must be true or false")
+    return Ask(aid, text, tuple(out), switch=switch)
 
 
 def _react(raw, where) -> str:
@@ -742,6 +749,9 @@ def to_json(card: "Card | SitOut") -> str:
         if not card["tile"]["fyi"]:   # Stored only when set, so older cards round-trip unchanged
             del card["tile"]["fyi"]
         for sc in card["screens"]:    # The wire form is {"id": ...}, stored only when set
+            for b in sc["blocks"]:    # `switch` likewise: older cards round-trip unchanged
+                if b.get("type") == "ask" and not b.get("switch"):
+                    b.pop("switch", None)
             if sc["react"]:
                 sc["react"] = {"id": sc["react"]}
     return json.dumps(_clean(card), indent=2, sort_keys=True, ensure_ascii=False) + "\n"

@@ -48,6 +48,20 @@ state: a flag that was cleared is left out (with `include_cleared`, the history
 is returned, `cleared` rows included). Only a settled flag (`done`, `recorded`)
 can be cleared; a flag whose handler may have run (`started`) stays spent.
 
+Switch asks (the second exception to "one answer per token"): a card's `ask`
+may carry `switch: true`, recorded in `answer_tokens.switch`. While such a
+token is settled (`done`, `recorded`), unexpired and unretired, a different
+offered answer changes the answer: `switch_reserve` moves the token's state row
+to `started` with the new answer only if it is still settled with the old one
+(the reservation is the lock, as for a first answer), the handler runs once with
+the new answer, then `settle_switch` finishes. On `done`/`recorded` the new
+answer stands, and a `cleared` row for the old answer is appended in the same
+transaction, before the new row, so `listing` reports the effective answer. On
+a clean non-zero exit (`failed`) the old answer, state and time are restored and
+the old answer stays listed. Anything uncertain leaves `started`: spent, and not
+switchable. The log stays append-only. A changed `switch` is a changed ask, so
+an unanswered token is retired and reminted. `mint_external` asks stay one-use.
+
 `views` is the reading signal: one row per page load of an edition page,
 written by the answer service when the page's beacon image is fetched.
 
@@ -78,6 +92,7 @@ import os
 import secrets
 import sqlite3
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -115,7 +130,8 @@ CREATE TABLE IF NOT EXISTS answer_tokens (
   answers     TEXT NOT NULL,
   created_at  INTEGER NOT NULL,
   expires_at  INTEGER NOT NULL,
-  retired_at  INTEGER
+  retired_at  INTEGER,
+  switch      INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS token_state (
   token      TEXT PRIMARY KEY,
@@ -187,7 +203,21 @@ def connect(cfg, *, create=True):
     conn = sqlite3.connect(str(path), timeout=10, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn):
+    """Add columns an older database lacks. Idempotent; a second process that
+    adds the same column first makes ours fail with "duplicate column name",
+    which is the state we wanted."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(answer_tokens)")}
+    if "switch" not in cols:
+        try:
+            conn.execute("ALTER TABLE answer_tokens ADD COLUMN switch INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError as e:
+            if "duplicate column" not in str(e).lower():
+                raise
 
 
 def feedback_asks(channels):
@@ -254,13 +284,14 @@ def _answers_json(ask) -> str:
 
 
 def _live_token(conn, date, channel, ask, now):
-    """Newest unexpired, unretired token minted for exactly this ask text and
-    answers, or None."""
+    """Newest unexpired, unretired token minted for exactly this ask text,
+    answers and switch setting, or None."""
     row = conn.execute(
         "SELECT token FROM answer_tokens WHERE date=? AND channel=? AND ask_id=? "
-        "AND ask_text=? AND answers=? AND expires_at > ? AND retired_at IS NULL "
+        "AND ask_text=? AND answers=? AND switch=? AND expires_at > ? AND retired_at IS NULL "
         "ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        (date, channel, ask.id, ask.text, _answers_json(ask), now)).fetchone()
+        (date, channel, ask.id, ask.text, _answers_json(ask), int(ask.switch),
+         now)).fetchone()
     return row["token"] if row else None
 
 
@@ -268,7 +299,8 @@ def _spent(conn, date, channel, ask_id):
     """The spent token_state row (with its token's answers) for this ask's
     triple, whatever the text or TTL, or None."""
     return conn.execute(
-        "SELECT s.answer_id, s.token, s.state, t.answers, t.expires_at, t.retired_at "
+        "SELECT s.answer_id, s.token, s.state, t.answers, t.expires_at, t.retired_at, "
+        "t.switch "
         "FROM token_state s "
         "JOIN answer_tokens t ON t.token = s.token "
         "WHERE t.date=? AND t.channel=? AND t.ask_id=? ORDER BY s.at LIMIT 1",
@@ -292,14 +324,19 @@ def is_toggle(channel, ask_id) -> bool:
 
 def ask_state(conn, date, channel, ask, *, now=None):
     """How the page should show this ask: ("answered", label), ("open", token),
-    ("marked", token) (a toggle that is set and can still be tapped to clear it)
-    or None (no longer open)."""
+    ("marked", token) (a toggle that is set and can still be tapped to clear it),
+    ("switchable", token, answer id) (a switch ask that is settled, unexpired and
+    unretired: the chosen answer, and the others still tap-able) or None (no
+    longer open)."""
     at = now if now is not None else _now()
     spent = _spent(conn, date, channel, ask.id)
     if spent:
         if (is_toggle(channel, ask.id) and spent["state"] in ("done", "recorded")
                 and spent["retired_at"] is None and spent["expires_at"] > at):
             return "marked", spent["token"]
+        if (spent["switch"] and spent["state"] in ("done", "recorded")
+                and spent["retired_at"] is None and spent["expires_at"] > at):
+            return "switchable", spent["token"], spent["answer_id"]
         return "answered", _label(spent["answers"], spent["answer_id"])
     tok = _live_token(conn, date, channel, ask, at)
     return ("open", tok) if tok else None
@@ -323,9 +360,9 @@ def _mint_one(conn, cfg, date, channel, ask, at, counts):
     token = secrets.token_hex(16)
     conn.execute(
         "INSERT INTO answer_tokens(token, date, channel, ask_id, ask_text, "
-        "answers, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+        "answers, created_at, expires_at, switch) VALUES (?,?,?,?,?,?,?,?,?)",
         (token, date, channel, ask.id, ask.text, _answers_json(ask), at,
-         at + cfg.answer_ttl_hours * 3600))
+         at + cfg.answer_ttl_hours * 3600, int(ask.switch)))
     counts["minted"] += 1
     return token
 
@@ -382,7 +419,8 @@ def mint_external(cfg, date, channel, asks, *, now=None) -> dict:
     Per (date, channel, ask id) exactly as `mint_for_build`, in one transaction.
     Returns {ask id: token, or None when that ask was already answered}.
     Raises ValueError (nothing minted) for an undeclared channel, too many asks
-    or a repeated ask id."""
+    or a repeated ask id. External asks are always one-use: `switch` is not
+    part of their input (card.external_ask)."""
     if channel not in cfg.external_asks:
         raise ValueError(f"channel {channel!r} is not listed in external_asks")
     if not asks:
@@ -398,7 +436,8 @@ def mint_external(cfg, date, channel, asks, *, now=None) -> dict:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM answer_tokens WHERE created_at < ? AND token NOT IN "
                      "(SELECT token FROM token_state)", (at - TOKEN_KEEP,))
-        out = {a.id: _mint_one(conn, cfg, date, channel, a, at, counts) for a in asks}
+        out = {a.id: _mint_one(conn, cfg, date, channel, replace(a, switch=False), at, counts)
+               for a in asks}
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:
@@ -462,6 +501,57 @@ def settle(conn, outcome, token, answer_id, row, login, detail, *, now=None):
             conn.execute("DELETE FROM token_state WHERE token=? AND state='started'",
                          (token,))
         record(conn, outcome, token=token, row=row, answer_id=answer_id,
+               login=login, detail=detail, now=at)
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def switch_reserve(conn, token, old, new_answer, row, login, *, now=None) -> bool:
+    """Reserve a change of answer before the handler runs. `old` is the
+    token_state row the caller saw. True only when the token is still settled
+    with that answer and state, and then it is `started` with the new answer; a
+    racing tap that got there first leaves this one False (run no handler)."""
+    at = now if now is not None else _now()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        n = conn.execute(
+            "UPDATE token_state SET answer_id=?, state='started', at=? WHERE token=? "
+            "AND answer_id=? AND state=? AND state IN ('done','recorded')",
+            (new_answer, at, token, old["answer_id"], old["state"])).rowcount
+        if not n:
+            conn.execute("ROLLBACK")
+            return False
+        record(conn, "started", token=token, row=row, answer_id=new_answer,
+               login=login, now=at)
+        conn.execute("COMMIT")
+        return True
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def settle_switch(conn, outcome, token, new_answer, old, row, login, detail, *, now=None):
+    """Write the result of a change of answer. `done`/`recorded`: the new answer
+    stands, and a `cleared` row for the old one precedes the new row, in one
+    transaction. `failed`: the old answer, state and time are restored. `uncertain`:
+    stays `started`. If this raises, the token stays `started`: spent."""
+    at = now if now is not None else _now()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if outcome in ("done", "recorded"):
+            conn.execute("UPDATE token_state SET state=?, at=? WHERE token=? AND state='started'",
+                         (outcome, at, token))
+            record(conn, "cleared", token=token, row=row, answer_id=old["answer_id"],
+                   login=login, now=at)
+        elif outcome == "failed":
+            conn.execute("UPDATE token_state SET answer_id=?, state=?, at=? "
+                         "WHERE token=? AND state='started'",
+                         (old["answer_id"], old["state"], old["at"], token))
+        record(conn, outcome, token=token, row=row, answer_id=new_answer,
                login=login, detail=detail, now=at)
         conn.execute("COMMIT")
     except BaseException:

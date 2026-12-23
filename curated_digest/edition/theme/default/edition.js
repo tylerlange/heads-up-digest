@@ -14,6 +14,14 @@
    button per channel: a tap marks the button ("cross, label"), a second tap
    clears it, and nothing else on the page changes, so there is no line.
 
+   A card's ask may opt in to a change of answer (`.b-switch`, set by the
+   renderer from the card's `switch`). Its buttons stay live after a tap: the
+   chosen one is marked ("check, label", `aria-pressed` true) and a tap on
+   another sends a new POST that the service may accept, so the slot reads
+   "Recorded. Tap another to change." A tap on the chosen button sends nothing.
+   If a change fails the old answer stays marked and the slot says so; once the
+   ask has closed the chosen answer stays marked and the others close.
+
    A story screen's reaction row ("More like this", "Not for me") is two
    one-use forms like a card's ask, but with no status slot: the chosen button
    reads "check, label", the other closes, and a failed record shows "Not recorded"
@@ -58,6 +66,10 @@
       var p = parse(f);
       return p && p.token === token;
     });
+  }
+
+  function isSwitch(form) {
+    return !!form.closest(".b-switch");
   }
 
   function isToggle(form) {
@@ -114,6 +126,57 @@
       span.textContent = (mine ? CHECK : "") + label;
       f.parentNode.replaceChild(span, f);
     });
+  }
+
+  // The answer id currently marked on a switch ask, or null.
+  function chosenOf(token) {
+    var found = null;
+    formsOf(token).forEach(function (f) {
+      var b = f.querySelector("button");
+      if (b && b.classList.contains("ask-answer-chosen")) found = parse(f).answer;
+    });
+    return found;
+  }
+
+  // A switch ask's buttons stay live: the chosen one reads "check, label" on
+  // black with aria-pressed true, every other is an ordinary open button.
+  function choose(token, answer) {
+    formsOf(token).forEach(function (f) {
+      var button = f.querySelector("button");
+      if (!button) return;
+      var on = parse(f).answer === answer;
+      button.removeAttribute("data-label");
+      button.textContent = (on ? CHECK : "") + labelOf(button);
+      button.classList.toggle("ask-answer-chosen", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  var TAP_TO_CHANGE = " Tap another to change.";
+
+  function applySwitch(form, info, reply) {
+    switch (reply.result) {
+      case "recorded":
+        say(form, [{ bold: CHECK + "Recorded." }, TAP_TO_CHANGE]);
+        return choose(info.token, info.answer);
+      case "already":
+        say(form, [{ bold: "Answered." }, TAP_TO_CHANGE]);
+        return choose(info.token, reply.answer);
+      case "failed":
+        if (chosenOf(info.token) !== null) {   // a change that did not happen
+          say(form, [{ bold: "Not changed." }, " Earlier answer stands."]);
+          return choose(info.token, reply.answer);
+        }
+        say(form, [{ bold: "Not recorded." }, " Try again."]);
+        return;
+      case "may_have_run":
+        say(form, [MAY_HAVE_RUN]);
+        return close(info.token, null);
+      default:                        // closed: an answer that was given stays shown
+        var kept = chosenOf(info.token);
+        say(form, [{ bold: kept === null ? "No longer open" : "Too late to change." }]);
+        return close(info.token, kept);
+    }
   }
 
   // A toggle button (the end page): marked is "cross, label" on black.
@@ -173,6 +236,7 @@
 
   function apply(form, info, reply) {
     if (form.closest(".b-react")) return applyReact(form, info, reply);
+    if (isSwitch(form)) return applySwitch(form, info, reply);
     if (isToggle(form)) {
       switch (reply.result) {
         case "recorded":
@@ -217,9 +281,14 @@
     var info = parse(form);
     ev.preventDefault();
     if (!info) return fallback(form);
+    var tapped = form.querySelector("button");
+    if (isSwitch(form) && tapped && tapped.classList.contains("ask-answer-chosen")) return;   // already the answer
     if (busy[info.token]) return;     // a second tap while the first is in flight
     formsOf(info.token).forEach(unflash);   // Any button of this ask that says "Not recorded"
     busy[info.token] = touched[info.token] = true;
+    if (isSwitch(form)) {             // a slow handler must not look like an ignored tap
+      say(form, [chosenOf(info.token) === null ? "Saving\u2026" : "Changing your answer\u2026"]);
+    }
     fetch(form.action, {
       method: "POST",
       credentials: "same-origin",
@@ -276,6 +345,9 @@
         if (a.state === "started") {
           say(mine[0], [MAY_HAVE_RUN]);
           close(token, null);
+        } else if (isSwitch(mine[0])) {   // answered, and the forms stay live
+          say(mine[0], [{ bold: "Answered." }, TAP_TO_CHANGE]);
+          choose(token, a.answer);
         } else {
           say(mine[0], [{ bold: "Answered" }]);
           close(token, a.answer);
