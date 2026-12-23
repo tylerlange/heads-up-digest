@@ -1167,7 +1167,7 @@ def _dots_axis(b, wn) -> tuple:
     round ticks that are far enough apart for their labels at `wn` px."""
     vals = [v for r in b.rows for v in r.values] + [s.value for s in b.sets]
     lo, hi = min(vals), max(vals)
-    if hi == lo:
+    if hi - lo < 1e-6:  # one value, or too close for ticks to tell apart
         half = max(abs(hi) * 0.1, 1.0)
         lo, hi = lo - half, hi + half
     pad = (hi - lo) * 0.08
@@ -1176,7 +1176,8 @@ def _dots_axis(b, wn) -> tuple:
         lo = 0.0
     widest = _tw(f"{int(max(abs(lo), abs(hi)))} {b.unit}", 14, True)
     most = max(2, min(6, int(wn // (widest + 14))))
-    return lo, hi, _nice_ticks(lo, hi, most)
+    ticks = {_label_num(t): t for t in reversed(_nice_ticks(lo, hi, most))}  # one tick a label
+    return lo, hi, sorted(ticks.values())
 
 
 def _dots_cluster(xs, now) -> list:

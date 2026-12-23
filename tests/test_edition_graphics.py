@@ -145,6 +145,13 @@ class TestDotsLayout(unittest.TestCase):
         self.assertTrue(all(lay.lo <= t <= lay.hi for t in lay.ticks))
         self.assertGreaterEqual(len(lay.ticks), 2)
 
+    def test_values_almost_equal_never_repeat_a_tick_label(self):
+        for pair in ((150, 150.0000001), (1.0, 1.00001), (0.001, 0.002), (10, 10.1)):
+            lay = site._dots_layout(block(dots(rows=[row("a", *pair)])))
+            labels = [site._label_num(t) for t in lay.ticks]
+            self.assertEqual(len(labels), len(set(labels)), (pair, labels))
+            self.assertGreaterEqual(len(labels), 1)
+
     def test_one_value_and_all_equal_values_have_a_range(self):
         for rows in ([row("a", 100)], [row("a", 100, 100, 100), row("b", 100)]):
             lay = site._dots_layout(block(dots(rows=rows)))

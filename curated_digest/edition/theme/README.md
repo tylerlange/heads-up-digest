@@ -97,19 +97,22 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   `col-value`, `col-note`) and, with a label, `svg.columns-xrow` (`col-x`, `col-x-bold`).
   Positions are percentages of the plot, or a px offset from one; like the spark the
   chart takes the spare page height (96px at least).
-- Dots: `figure.b-dots` with classes `dots-lab-<px>` (row label column) and `dots-n<rows>`;
-  `div.dots-plot` holds `svg.dots-over` (gridlines, the dashed `dots-now-line`, the note
-  `dots-note`, masks `gfx-mask`), `div.dots-row` (`span.dots-rl`, `svg.dots-pl` with `dots-m`
-  marks, `dots-now` for the larger accent one), `div.dots-srow` for each set (`dots-sb`,
-  `dots-done`, `dots-st`) and the axis row (`dots-ax`). `role="img"` with an `aria-label`
-  on the block. Rows are 18px, 14px under `fit-tight`, and the plot takes the spare height.
+- Dots: `section.b-dots` with classes `dots-lab-<px>` (row label column) and `dots-n<rows>`:
+  `h2.dots-title`, `p.dots-sub`, then `div.dots-plot` (`role="img"` with the `aria-label`) holding
+  `div.dots-head` (`dots-t`, the text of the `now` mark), `div.dots-rows` and `div.dots-axis`
+  (`dots-ax` line, `dots-tl` tick labels). In `div.dots-rows`, `svg.dots-over` has the gridlines
+  `dots-g`, the dashed line `dots-ref` and a note in a free corner, `dots-note-t`; a note with no
+  free corner is `p.dots-note` below. Each `div.dots-row` is `b.dots-rl` and `svg.dots-pl` with
+  `dots-m` marks and `dots-now` for the larger accent one; a set adds `dots-srow`, with `dots-sb`
+  blocks (`dots-done` when filled). Rows are 18px, 14px under `fit-tight`, and take the spare height.
 - Sets: `div.b-sets` (`sets-wide` as a grid, else `div.sets-it` with `sets-l`, `sets-r`),
-  `svg.sets-k` blocks and `sets-t` text; one `aria-label` per row.
-- Days: `figure.b-days` (`days-compact`, `days-wet` when a chance column shows) with
-  `div.days-row` rows of `days-d` label, sky `svg`, `div.days-p` (`days-bar` as `days-w` white
-  and `days-a` accent parts, `days-pin` for a null low, `days-fz` the mark line, `days-dl-*`
-  temperatures) and `days-kt` for the mark key. On In brief the graphic sits in
-  `div.brief-graphic` under its `brief-item`.
+  `svg.sets-k` blocks and `sets-t` text; `role="img"` with one `aria-label` on the block.
+- Days: `div.b-days` (`days-compact`, `days-wet` when a chance column shows, `days-dl-*` for the
+  label column's width; `role="img"` with an `aria-label`) with `div.days-row` rows of `days-d` label,
+  `days-sky`, `days-lo`, `div.days-p`, `days-hi` and `days-c` chance. In `days-p` the bar is the
+  outline `days-o` over a white part `days-w` and an accent part `days-a`, `days-pin` stands for a
+  null low and `days-fz` is the mark line; `div.days-key` holds its text `days-kt`. On In brief the
+  graphic sits in `div.brief-graphic` under its `brief-item`.
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen` (the close page adds `page-close`; the In brief and Not useful pages are `page-screen`).
