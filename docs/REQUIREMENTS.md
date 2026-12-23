@@ -472,22 +472,22 @@ requirements were added as it was built and keep their numbers.
 - **R87.** Two graphics that carry small pictures, deterministic writers only (a model reply
   carrying either is refused by type): `panels` (a comic strip of 1 or 2 stacked panels: a flat
   pale ground over a white floor, the picture standing at the left, a figure of at most 5
-  characters, a caption of at most 20 and up to 3 lines of at most 24 right-aligned at the
-  right) and `hills` (1 to 3 rows, each a hill drawn from 2 to 40 dated values, time left to
-  right, ending at about 62% of the width, a dashed line up to a goal flag at the right edge,
-  or no line and the flag at the point's height when the last value is at the goal, and the
-  picture standing on the line at the last point). A picture is the base64 of a PNG inside the
-  card, never a path or a url, and has a required plain-text `alt`. It is validated strictly
-  (R31): it decodes as canonical base64, starts with the PNG signature, has a whole IHDR with a
-  good CRC and the closing IEND, is 16 to 1400 px each way and at most 200 KB decoded, a card's
-  pictures total at most 1 MB, and any violation rejects the whole card. The renderer embeds the
-  bytes as a `data:` URI it builds itself, in the page that shows them (no second file: publish
-  copies text only, a page reads offline, and the pages' policy, which names no `img-src`,
-  needs no change); no card text is ever written as markup. Both fit 412 x 714 and 360 x 740:
-  a title, two panels, a one-line `text` and the pager are one page, and so are a title, three
-  hill rows and the pager. Text is 12px or more (16px or more except a long goal on its flag) in flat, high-contrast colours, with no
-  animation. A card's size limit for a writer's output is raised by the base64 of those
-  pictures (`MAX_CARD_BYTES`).
+  characters, a caption of at most 20 and up to 3 lines of at most 24 right-aligned at the right)
+  and `hills` (1 to 3 rows, each a hill drawn from 2 to 40 dated values, time left to right,
+  ending at about 62% of the width, a dashed line up to a goal flag at the right edge, or no line
+  and the flag at the point's height when the last value is at the goal, and the picture standing
+  on the line at the last point). A picture is the base64 of a PNG inside the card, never a path
+  or a url, and has a required plain-text `alt`. It is validated strictly (R31): it decodes as
+  canonical base64, starts with the PNG signature, has a whole IHDR, every chunk up to IEND has a
+  good length and CRC, there is an IDAT and nothing after IEND, it is 16 to 1400 px each way and
+  at most 200 KB decoded, a card's pictures total at most 1 MB, and any violation rejects the
+  whole card. The renderer embeds the bytes as a `data:` URI it builds itself, in the page that
+  shows them (no second file: publish copies text only, a page reads offline, and the pages'
+  policy, which names no `img-src`, needs no change); no card text is ever written as markup. Both
+  fit 412 x 714 and 360 x 740: a title, two panels, a one-line `text` and the pager are one page,
+  and so are a title, three hill rows and the pager. Text is 12px or more (16px or more except a
+  long goal on its flag) in flat, high-contrast colours, with no animation. A card's size limit
+  for a writer's output is raised by the base64 of those pictures (`MAX_CARD_BYTES`).
 
 ## 13. Deferred
 

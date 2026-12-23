@@ -92,19 +92,23 @@ and an optional `mark` (`{"value": <int>, "text"}`): the bar is white below it a
 above it, and the line is drawn only when the mark lies inside the range the days span.
 
 A `panels` is a comic strip: 1 to PANELS_MAX stacked items `{"picture", "alt", "ground": "sky" |
-"sand", "figure"?: <=PANEL_FIGURE_MAX, "caption"?: <=PANEL_CAPTION_MAX, "lines"?: 0 to PANEL_LINES_MAX
-of <=PANEL_LINE_MAX}`: a picture standing on the floor at the left, the figure, caption and lines
-right-aligned at the right. A `hills` is 1 to HILLS_MAX rows `{"label": <=HILL_LABEL_MAX, "points":
-HILL_POINTS_MIN to HILL_POINTS_MAX of {"date": "YYYY-MM-DD", "value": <number>} (dates not
-descending, the last after the first), "goal": <number>, "figure"?: <=HILL_FIGURE_MAX,
-"figure_text"?: <=HILL_FIGURE_TEXT_MAX (needs a figure), "picture"?, "alt"?}`: a hill drawn from the
-points under a goal flag, the picture standing on the line at the last point. A `picture` is the
-base64 of a PNG inside the card (no path, no url): it must decode, carry the PNG signature, an
-IHDR with a width and height of PICTURE_PX_MIN to PICTURE_PX_MAX and the closing IEND, and be at
-most PICTURE_BYTES_MAX decoded; a card's pictures total at most PICTURES_TOTAL_MAX. Every picture
-needs a plain-text `alt` (at most ALT_MAX; a hills row takes `alt` only with a picture). Any
-violation rejects the whole card (R31); the renderer embeds the bytes as a data: URI it builds
-itself and never writes card text as markup.
+"sand", "figure"?: <=PANEL_FIGURE_MAX, "caption"?: <=PANEL_CAPTION_MAX, "lines"?: 0 to
+PANEL_LINES_MAX of <=PANEL_LINE_MAX}`: a picture standing on the floor at the left, the figure,
+caption and lines right-aligned at the right.
+
+A `hills` is 1 to HILLS_MAX rows `{"label": <=HILL_LABEL_MAX, "points": HILL_POINTS_MIN to
+HILL_POINTS_MAX of {"date": "YYYY-MM-DD", "value": <number>} (dates not descending, the last after
+the first), "goal": <number>, "figure"?: <=HILL_FIGURE_MAX, "figure_text"?: <=HILL_FIGURE_TEXT_MAX
+(needs a figure), "picture"?, "alt"?}`: a hill drawn from the points under a goal flag, the
+picture standing on the line at the last point.
+
+A `picture` is the base64 of a PNG inside the card (no path, no url). It must decode, carry the
+PNG signature and an IHDR with a width and height of PICTURE_PX_MIN to PICTURE_PX_MAX, and every
+chunk up to IEND must have a good length and CRC, with at least one IDAT and nothing after IEND;
+it is at most PICTURE_BYTES_MAX decoded, and a card's pictures total at most PICTURES_TOTAL_MAX.
+Every picture needs a plain-text `alt` (at most ALT_MAX; a hills row takes `alt` only with a
+picture). Any violation rejects the whole card (R31); the renderer embeds the bytes as a data: URI
+it builds itself and never writes card text as markup.
 
 A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
@@ -234,7 +238,7 @@ DOTS_SETS_MAX, DOTS_SET_LABEL_MAX, DOTS_SET_TEXT_MAX, DOTS_SET_COUNT_MAX = 4, 6,
 DOTS_SHAPES = ("round", "square")
 SETS_MAX, SETS_LABEL_MAX, SETS_TEXT_MAX = 5, 24, 12
 DAYS_MIN, DAYS_MAX, DAY_LABEL_MAX, DAY_MARK_TEXT_MAX = 3, 7, 6, 14
-# Pictures (panels and hills). A picture is a PNG inside the card, base64, validated byte by byte
+# Pictures (panels and hills). A picture is a PNG inside the card, base64, validated chunk by chunk
 # (R31); the caps keep a page light enough for a slow reader and the card inside the writer's size
 # limit (channels.MAX_CARD_BYTES leaves room for PICTURES_B64_MAX).
 PICTURE_PX_MIN, PICTURE_PX_MAX = 16, 1400
@@ -1019,8 +1023,9 @@ def _days(raw, where):
 
 def _picture(raw_b64, raw_alt, where) -> Picture:
     """A PNG given as base64 text and its alt. Strict: canonical base64, the PNG signature, a first
-    chunk that is a whole IHDR with a good CRC, a width and height inside the limits, the closing
-    IEND, and a size within the cap. Nothing is trimmed, fetched or re-encoded."""
+    chunk that is a whole IHDR, a width and height inside the limits, every chunk's length and CRC
+    walked up to IEND, at least one IDAT, nothing after IEND, and a size within the cap. The image
+    data is not decoded. Nothing is trimmed, fetched or re-encoded."""
     if not isinstance(raw_b64, str):
         _fail(f"{where}.picture", "must be a base64 string")
     if len(raw_b64) > PICTURE_B64_MAX:
@@ -1038,8 +1043,22 @@ def _picture(raw_b64, raw_alt, where) -> Picture:
     length, kind = struct.unpack(">I4s", data[8:16])
     if length != 13 or kind != b"IHDR" or zlib.crc32(data[12:29]) != struct.unpack(">I", data[29:33])[0]:
         _fail(f"{where}.picture", "has no valid PNG header")
-    if not data.endswith(PNG_IEND):
-        _fail(f"{where}.picture", "is a truncated PNG")
+    pos, idat = 8, False
+    while True:                       # every chunk: length, type, data, CRC, up to IEND and no further
+        if pos + 12 > len(data):
+            _fail(f"{where}.picture", "is a truncated PNG")
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        end = pos + 12 + n
+        if end > len(data) or zlib.crc32(data[pos + 4:pos + 8 + n]) != struct.unpack(">I", data[end - 4:end])[0]:
+            _fail(f"{where}.picture", "has a damaged PNG chunk")
+        idat = idat or kind == b"IDAT"
+        pos = end
+        if kind == b"IEND":
+            break
+    if pos != len(data):
+        _fail(f"{where}.picture", "has data after the PNG's end")
+    if not idat:
+        _fail(f"{where}.picture", "has no image data")
     width, height = struct.unpack(">II", data[16:24])
     if not (PICTURE_PX_MIN <= width <= PICTURE_PX_MAX and PICTURE_PX_MIN <= height <= PICTURE_PX_MAX):
         _fail(f"{where}.picture",

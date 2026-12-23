@@ -132,6 +132,27 @@ class TestPicture(unittest.TestCase):
             with self.subTest(why):
                 self.reject(value)
 
+    def test_the_chunks_are_walked_to_iend(self):
+        head = png()[:33]
+        iend = chunk(b"IEND", b"")
+        raw = b"".join(b"\x00" + b"\x80\x80\x80" * 40 for _ in range(40))
+        idat = chunk(b"IDAT", zlib.compress(raw))
+        block(panels(panel(picture=b64(head + idat + iend))))
+        block(panels(panel(picture=b64(head + chunk(b"tEXt", b"k\0v") + idat + iend))))
+        cases = {
+            "no IDAT": head + iend,
+            "garbage between chunks": head + b"garbage!" + idat + iend,
+            "garbage before IEND": head + idat + b"\x01\x02\x03" + iend,
+            "data after IEND": head + idat + iend + b"\x00",
+            "a second PNG after IEND": head + idat + iend + png(),
+            "a damaged chunk": head + idat[:-1] + b"\x00" + iend,
+            "a chunk longer than the file": head + struct.pack(">I", 10**6) + b"IDAT" + b"x" * 20 + iend,
+            "no IEND": head + idat,
+        }
+        for why, data in cases.items():
+            with self.subTest(why):
+                self.reject(b64(data))
+
     def test_one_picture_over_200_kb_is_rejected_and_just_under_is_accepted(self):
         under = png(pad=190 * 1024)
         self.assertLessEqual(len(under), 200 * 1024)
@@ -161,6 +182,19 @@ class TestPicture(unittest.TestCase):
         with self.assertRaises(cardmod.CardError):
             load(panels(item))
         load(panels(panel(alt="x" * 140)))
+
+
+class TestPolicy(unittest.TestCase):
+    def test_the_page_policy_allows_data_images(self):
+        """The pictures are data: URIs; the meta policy must not forbid images (no default-src,
+        no img-src), or a data: source must be listed."""
+        directives = {d.split()[0]: d.split()[1:] for d in site.CSP.split(";") if d.strip()}
+        self.assertNotIn("default-src", directives)
+        self.assertTrue("img-src" not in directives or "data:" in directives["img-src"])
+        files = fit.render([("strip", "ok", fit.card("strip", ("T", [panels()])))],
+                           tempfile.mkdtemp(), answers=False)[1]
+        self.assertIn(f'content="{site.CSP}"', files["strip-1.html"])
+        self.assertIn("data:image/png;base64,", files["strip-1.html"])
 
 
 class TestPanelsSchema(unittest.TestCase):
