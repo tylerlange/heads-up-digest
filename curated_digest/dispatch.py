@@ -8,13 +8,14 @@ most. Two in particular:
   - a source that has broken is reported, never silently treated as empty (R36)
 """
 import dataclasses
+import sys
 import time
 
-from . import actions, store
+from . import actions, media as media_mod, store
 from .channels import telegram as tg_channel
 from .curate import curate
 from .providers import ProviderError, RateLimited
-from .renderers import telegram as tg_renderer
+from .renderers import Artifact, telegram as tg_renderer
 from .sources import SOURCE_TYPES
 from .sources.base import SourceError
 
@@ -65,19 +66,21 @@ def _run(conn, task, dry_run, now) -> dict:
         broken_sources=store.broken_sources(conn),
         label_sources=len(task.sources) > 1, bullet=task.bullet,
         actions=task.actions,
-        button=_button_maker(conn, task, by_id) if task.actions else None)
+        button=_button_maker(conn, task, by_id) if task.actions else None,
+        media=_media_resolver(task, by_id, out))
 
     if artifact is None:
         out["outcome"] = "silent"        # R26: the normal, correct outcome
         return out
-    out["artifact"] = artifact.body
+    out["artifact"] = _preview(artifact)
     out["buttons"] = artifact.buttons
 
     if dry_run:
         out["outcome"] = "dry_run"
         return out
 
-    delivered = CHANNELS[task.channel].send(artifact)
+    # R87: an artifact may be only pictures; then there is no text to send.
+    delivered = CHANNELS[task.channel].send(artifact) if artifact.body else True
     out["delivered"] = bool(delivered)
 
     # R14. This is the load-bearing line in the file: only a confirmed send
@@ -87,7 +90,8 @@ def _run(conn, task, dry_run, now) -> dict:
         # Archived before anything else, and inside the same confirmed-send
         # branch as mark_reported: an archive that can disagree with `reported`
         # about what went out is worse than no archive.
-        store.record_delivery(conn, task.id, artifact)
+        if artifact.body:
+            store.record_delivery(conn, task.id, artifact)
 
         # What the renderer *presented*, not what the curator kept. The digest
         # caps its tiers, so a run that keeps seven findings may show five —
@@ -99,10 +103,106 @@ def _run(conn, task, dry_run, now) -> dict:
                     if iid in rows_by_id]
         store.mark_reported(conn, task.id, reported)
         out["reported"] = len(reported)
-        out["held_back"] = len({j.item_id for j in kept}) - len(reported)
+        # Pictures went out as their own messages and are settled one by one.
+        out["held_back"] = (len({j.item_id for j in kept}) - len(reported)
+                            - len(artifact.media))
+        if artifact.media:
+            sent, ok = _send_media(
+                conn, CHANNELS[task.channel], artifact,
+                lambda msg: (task.id, rows_by_id[msg.item_id]), out)
+            out["reported"] += sent
+            out["delivered"] = ok
+            if not ok:
+                out["outcome"] = "delivery_failed"
     else:
         out["outcome"] = "delivery_failed"
     return out
+
+
+def _preview(artifact) -> str:
+    """The dry-run text: the message, then each picture as `[picture: name]`
+    with its caption. Nothing is uploaded (R46, R87)."""
+    parts = [artifact.body] if artifact.body else []
+    for m in artifact.media:
+        labels = "  ".join(f"[{label}]" for row in m.buttons for label, _ in row)
+        parts.append(f"[picture: {m.name}]\n{m.caption}" + (f"\n{labels}" if labels else ""))
+    return "\n\n".join(parts)
+
+
+def _media_resolver(task, by_id, out):
+    """`item id -> checked file`, or None when the task sends no pictures.
+
+    An item carries one only when the task opted in with `media:`, no model
+    read it (`verbatim:title`), its source is one that may attach files, and
+    the file passes media.load. Everything else is delivered as text with one
+    log line (stderr, and `media_ignored` in the run summary) (R87)."""
+    if not task.media or task.model != "verbatim:title":
+        return None
+    trusted = {s.id for s in task.sources
+               if getattr(SOURCE_TYPES[s.type], "MEDIA_SOURCE", False)}
+
+    def resolve(item_id):
+        it = by_id.get(item_id)
+        path = getattr(it, "media", "")
+        if not path or it.source_id not in trusted:
+            return None
+        try:
+            return media_mod.load(path, task.media)
+        except media_mod.MediaRejected as e:
+            line = f"media ignored for {item_id}: {e}"
+            out.setdefault("media_ignored", []).append(line)
+            print(line, file=sys.stderr)
+            return None
+    return resolve
+
+
+def _send_media(conn, channel, artifact, who, out) -> tuple[int, bool]:
+    """Send each picture message and settle its item as it is confirmed.
+
+    R14 per message: an item advances only after its own message is confirmed,
+    in its own savepoint with its archive row, so a later failure cannot take
+    back an earlier success and a re-run never re-sends one. A refused or
+    unreachable upload falls back once to the same caption and buttons as plain
+    text; if that fails too the item stays unreported and is retried next run.
+    The first message that fails both ways ends the loop (the API is likely
+    down) and nothing here raises: the text and earlier pictures are already
+    confirmed and recorded. `who(msg)` is (task id, stored row) for the item. Returns (items settled, every message confirmed)."""
+    sent = 0
+    for n, msg in enumerate(artifact.media):
+        confirmed = False
+        try:
+            confirmed = bool(channel.send_media(msg))
+        except Exception as e:      # noqa: BLE001 - fall back, never lose the rest
+            out.setdefault("media_errors", []).append(
+                f"{msg.item_id}: {type(e).__name__}")
+        if not confirmed:
+            try:
+                confirmed = bool(channel.send(Artifact(
+                    msg.caption, kind="html", title=artifact.title,
+                    buttons=msg.buttons)))
+            except Exception as e:  # noqa: BLE001
+                out.setdefault("media_errors", []).append(
+                    f"{msg.item_id} (text fallback): {type(e).__name__}")
+        if not confirmed:
+            out["media_unsent"] = len(artifact.media) - n
+            return sent, False
+        task_id, row = who(msg)
+        conn.execute("SAVEPOINT media_delivered")
+        try:
+            store.record_delivery(
+                conn, out["task"], Artifact(msg.caption, kind="html",
+                                            title=artifact.title),
+                kind="bundle" if out.get("kind") == "bundle" else "digest")
+            store.mark_reported(conn, task_id, [row])
+            conn.execute("RELEASE media_delivered")
+        except Exception:
+            conn.execute("ROLLBACK TO media_delivered")
+            conn.execute("RELEASE media_delivered")
+            raise
+        sent += 1
+        if out.get("kind") == "bundle":
+            out["members"][task_id]["reported"] += 1
+    return sent, True
 
 
 def _prepare(conn, task, out, now):
@@ -254,7 +354,8 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
             judgments=tuple(judged), items_by_id=by_id,
             link=m.link, label_sources=len(m.sources) > 1, bullet=m.bullet,
             actions=m.actions, broken=broken,
-            button=_button_maker(conn, m, by_id) if m.actions and by_id else None))
+            button=_button_maker(conn, m, by_id) if m.actions and by_id else None,
+            media=_media_resolver(m, by_id, mout) if by_id else None))
         if prepared:
             out["members"][m.id]["_rows"] = prepared[3]
 
@@ -271,36 +372,50 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
             if act_only:
                 _settle_withheld(conn, withheld, out)  # nothing to send, so done
         return out, walls
-    out["artifact"] = artifact.body
+    out["artifact"] = _preview(artifact)
     out["buttons"] = artifact.buttons
     if dry_run:
         out["outcome"] = "dry_run"
         return out, walls
 
-    delivered = CHANNELS[bundle.channel].send(artifact)
-    out["delivered"] = bool(delivered)
-    if not delivered:
-        out["outcome"] = "delivery_failed"     # R14: nobody advances
-        return out, walls
+    # R87: pictures are separate messages after the text, so the text may be
+    # empty. Withheld findings settle with the text when there are no pictures
+    # (as before), else once every message is confirmed.
+    if artifact.body:
+        delivered = CHANNELS[bundle.channel].send(artifact)
+        out["delivered"] = bool(delivered)
+        if not delivered:
+            out["outcome"] = "delivery_failed"     # R14: nobody advances
+            return out, walls
 
-    # R14 for several tasks at once: the archive and every member's state
-    # move together, or none of them does.
-    conn.execute("SAVEPOINT bundle_delivered")
-    try:
-        store.record_delivery(conn, bundle.id, artifact, kind="bundle")
-        for mid, ids in artifact.sections:
-            rows = rows_of.get(mid, {})
-            reported = [rows[i] for i in ids if i in rows]
-            store.mark_reported(conn, mid, reported)
-            out["members"][mid]["reported"] = len(reported)
-            out["reported"] += len(reported)
-        if act_only:
+        # R14 for several tasks at once: the archive and every member's state
+        # move together, or none of them does.
+        conn.execute("SAVEPOINT bundle_delivered")
+        try:
+            store.record_delivery(conn, bundle.id, artifact, kind="bundle")
+            for mid, ids in artifact.sections:
+                rows = rows_of.get(mid, {})
+                reported = [rows[i] for i in ids if i in rows]
+                store.mark_reported(conn, mid, reported)
+                out["members"][mid]["reported"] = len(reported)
+                out["reported"] += len(reported)
+            if act_only and not artifact.media:
+                _settle_withheld(conn, withheld, out)
+            conn.execute("RELEASE bundle_delivered")
+        except Exception:
+            conn.execute("ROLLBACK TO bundle_delivered")
+            conn.execute("RELEASE bundle_delivered")
+            raise
+    if artifact.media:
+        sent, ok = _send_media(
+            conn, CHANNELS[bundle.channel], artifact,
+            lambda msg: (msg.key, rows_of[msg.key][msg.item_id]), out)
+        out["reported"] += sent
+        out["delivered"] = ok
+        if not ok:
+            out["outcome"] = "delivery_failed"     # R14: the rest retry next run
+        elif act_only:
             _settle_withheld(conn, withheld, out)
-        conn.execute("RELEASE bundle_delivered")
-    except Exception:
-        conn.execute("ROLLBACK TO bundle_delivered")
-        conn.execute("RELEASE bundle_delivered")
-        raise
     return out, walls
 
 
@@ -458,7 +573,7 @@ class _Row:
     curator never learns that a store exists."""
 
     __slots__ = ("id", "source_id", "url", "title", "body", "published_at",
-                 "fetched_at", "tier")
+                 "fetched_at", "tier", "media")
 
     def __init__(self, r):
         self.id = r["item_id"]
@@ -469,3 +584,4 @@ class _Row:
         self.published_at = r["published_at"]
         self.fetched_at = r["fetched_at"]
         self.tier = r["tier"] or "act"
+        self.media = r["media"] or ""

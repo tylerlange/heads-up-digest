@@ -6,6 +6,7 @@ AND in isolation. One typo'd file cannot be allowed to take the others down
 with it, so `load_all` never raises — it collects failures the same way it
 collects successes.
 """
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -39,7 +40,7 @@ REQUIRED = ("id", "source", "criteria", "schedule", "model", "renderer",
             "channel", "urgency", "heading")
 # R7 lists id/source/criteria/schedule/model/renderer/channel/urgency; heading
 # is required too so a rendered message never has to invent a title.
-OPTIONAL = ("link", "prefilter", "window", "bullet", "actions", "kind")
+OPTIONAL = ("link", "prefilter", "window", "bullet", "actions", "kind", "media")
 KNOWN_KEYS = set(REQUIRED) | set(OPTIONAL)
 
 # A bundle delivers several tasks as one message. It has no source,
@@ -108,6 +109,7 @@ class Task:
     exclude: tuple[str, ...] = field(default_factory=tuple)
     bullet: str = "line"         # see BULLETS
     actions: tuple = ()          # tuple[Action, ...]; buttons per item
+    media: str = ""              # R87: directory a shell-items item's picture must lie in
     path: str = ""               # file it came from
     kind: str = "task"           # task | bundle
     members: tuple = ()          # bundle only: member task ids, display order
@@ -237,6 +239,7 @@ def load_task(path) -> Task:
         raise TaskError(path, f"bullet {bullet!r} must be one of {BULLETS}")
 
     actions = _parse_actions(path, d.get("actions"))
+    media = _parse_media(path, d.get("media"), sources, model)
 
     prefilter = d.get("prefilter") or {}
     if not isinstance(prefilter, dict):
@@ -267,6 +270,7 @@ def load_task(path) -> Task:
         exclude=exclude,
         bullet=bullet,
         actions=actions,
+        media=media,
         path=str(path),
     )
 
@@ -414,6 +418,28 @@ def bundle_of(tasks) -> dict:
         for m in b.members:
             out.setdefault(m, b)
     return out
+
+
+def _parse_media(path, raw, sources, model) -> str:
+    """`media: <directory>` (R87), expanded like other paths ($VAR and ~).
+    Absent means the task never sends a picture. It is refused unless every
+    source is one that may attach a picture and no model reads the items:
+    a model's text must never be able to choose a file."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str) or not raw.strip():
+        raise TaskError(path, "media must be a directory path")
+    expanded = os.path.expanduser(os.path.expandvars(raw.strip()))
+    if not os.path.isabs(expanded) or "$" in expanded:
+        raise TaskError(path, f"media {raw!r} must be an absolute directory "
+                              "(after $VAR and ~ expansion)")
+    if not all(getattr(SOURCE_TYPES[s.type], "MEDIA_SOURCE", False) for s in sources):
+        raise TaskError(path, "media is only for a task whose sources are all "
+                              "shell-items")
+    if model != VERBATIM_MODEL:
+        raise TaskError(path, f"media needs `model: {VERBATIM_MODEL}`: an item "
+                              "that went through a model never carries a picture")
+    return expanded
 
 
 def _parse_actions(path, raw) -> tuple:
