@@ -409,7 +409,7 @@
     if (!DATE_RE.test(date || "") || !slug || !HASH_RE.test(hash || "")) return;
     var url = new URL("stamp.json", document.baseURI);
     if (url.origin !== window.location.origin) return;
-    var checking = false;
+    var checking = false, again = false;
     function judge(stamp) {
       if (!stamp || typeof stamp.date !== "string" || !DATE_RE.test(stamp.date)) return;
       if (stamp.date > date) return readyLine(stamp.date);
@@ -419,14 +419,18 @@
       if (typeof h === "string" && HASH_RE.test(h) && h !== hash) reloadOnce(h);
     }
     function check() {
-      if (checking) return;
+      if (checking) { again = true; return; }   // a return mid-check asks again after it
       checking = true;
       fetch(url.href, { cache: "no-store", credentials: "same-origin" }).then(function (res) {
         return res.ok ? res.json() : null;
       }).then(function (stamp) {
-        checking = false;
+        done();
         judge(stamp);
-      }).catch(function () { checking = false; });   // no answer, no change
+      }).catch(done);   // no answer, no change
+    }
+    function done() {
+      checking = false;
+      if (again) { again = false; check(); }
     }
     check();
     window.addEventListener("pageshow", function (ev) { if (ev.persisted) check(); });
