@@ -11,7 +11,8 @@ import html
 import re
 from dataclasses import dataclass
 
-from . import Artifact
+from . import Artifact, MediaMessage
+from .. import media as media_mod
 
 MAX_ACT = 4
 MAX_FYI = 5
@@ -114,6 +115,46 @@ def keyboard(rendered_ids, actions, button) -> tuple:
     return tuple(rows)
 
 
+def caption(item) -> str:
+    """A media message's caption (R88): the title in bold, linked when the item
+    has a safe url, then the body unless it only repeats the title. Escaped
+    like every other line the renderer writes."""
+    title = html.escape((item.title or "").strip())
+    url = getattr(item, "url", "") or ""
+    if SAFE_URL.match(url):
+        title = f'<a href="{html.escape(url, quote=True)}">{title}</a>'
+    out = f"<b>{title}</b>"
+    body = (item.body or "").strip()
+    if body and body != (item.title or "").strip():
+        out += "\n" + html.escape(body)
+    return out
+
+
+def split_media(rendered, items_by_id, injected, media, actions, button, key="") -> dict:
+    """item id -> MediaMessage for the presented items that go out as their
+    own message. `media(item_id)` returns the checked file or None. An item
+    stays in the text when it has no usable file, when its caption would not
+    fit Telegram's 1024 characters, or when it was flagged as addressed to the
+    filter (that finding belongs in the text, where the warning counts it)."""
+    out = {}
+    if media is None:
+        return out
+    for iid in rendered:
+        if iid in injected:
+            continue
+        item = items_by_id[iid]
+        cap = caption(item)
+        if len(cap) > media_mod.CAPTION_MAX:
+            continue
+        f = media(iid)
+        if f is None:
+            continue
+        rows = keyboard((iid,), actions, button) if button else ()
+        out[iid] = MediaMessage(key, iid, f.kind, f.name, f.data, f.content_type,
+                                cap, rows)
+    return out
+
+
 def _select(kept, items_by_id):
     """Which findings this digest can carry, and the items it fully presents.
 
@@ -162,7 +203,7 @@ def _select(kept, items_by_id):
 
 def render(judgments, items_by_id, *, heading, link=None,
            broken_sources=(), label_sources=False, bullet="line",
-           actions=(), button=None) -> Artifact | None:
+           actions=(), button=None, media=None) -> Artifact | None:
     """Returns None when there is nothing worth sending.
 
     R26: silence is the default and correct outcome. Returning an empty digest
@@ -179,6 +220,15 @@ def render(judgments, items_by_id, *, heading, link=None,
 
     if not act and not fyi and not injected_items and not broken_sources:
         return None
+
+    # R88: items with a picture leave the text and go out as their own messages.
+    split = split_media(rendered, items_by_id, injected_items, media, actions, button)
+    if split:
+        act = [j for j in act if j.item_id not in split]
+        fyi = [j for j in fyi if j.item_id not in split]
+        rendered = tuple(i for i in rendered if i not in split)
+        if not act and not fyi and not injected_items and not broken_sources:
+            return Artifact("", kind="html", title=heading, media=tuple(split.values()))
 
     parts = [html.escape(heading)]
     numbers = ({iid: n for n, iid in enumerate(rendered, 1)}
@@ -223,7 +273,8 @@ def render(judgments, items_by_id, *, heading, link=None,
 
     return Artifact("\n".join(parts), kind="html", title=heading,
                     rendered_ids=rendered,
-                    buttons=keyboard(rendered, actions, button) if button else ())
+                    buttons=keyboard(rendered, actions, button) if button else (),
+                    media=tuple(split.values()))
 
 
 # --- One message for several tasks -----------------------------------
@@ -247,6 +298,7 @@ class Section:
     actions: tuple = ()
     button: object = None        # (item_id, action_id) -> callback data
     broken: tuple = ()
+    media: object = None         # item_id -> checked file or None (R88)
 
 
 def section_title(heading: str) -> str:
@@ -290,6 +342,7 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=(),
     whenever a message goes out, never a reason to send one (R26).
     """
     blocks, injected = [], 0
+    media_out = []
     need = fyi_n = broken_n = 0
     for s in sections:
         kept = [j for j in s.judgments if j.keep]
@@ -300,11 +353,24 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=(),
         need += len(act)
         fyi_n += len(fyi)
         broken_n += len(s.broken)
-        blocks.append((bool(act or s.broken), s, act, fyi, rendered))
+        # R88: picture items leave the text but still count in the verdict.
+        split = split_media(
+            rendered, s.items_by_id,
+            {j.item_id for j in s.judgments if j.injection}, s.media,
+            s.actions, s.button, s.key)
+        media_out += split.values()
+        t_act = [j for j in act if j.item_id not in split]
+        t_fyi = [j for j in fyi if j.item_id not in split]
+        t_rendered = tuple(i for i in rendered if i not in split)
+        if t_act or t_fyi or s.broken:
+            blocks.append((bool(act or s.broken), s, t_act, t_fyi, t_rendered))
     broken_n += len(broken_sources) + len(problems)
 
     if not blocks and not broken_sources and not problems and not injected:
-        return None
+        if not media_out:
+            return None
+        # Only pictures: they carry their own captions, so no text message.
+        return Artifact("", kind="html", title=heading, media=tuple(media_out))
 
     # Needs-you first; sorted() is stable, so member order holds within each.
     blocks.sort(key=lambda b: not b[0])
@@ -354,4 +420,4 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=(),
     return Artifact("\n".join(lines), kind="html", title=heading,
                     rendered_ids=tuple(i for _, ids in sections_out for i in ids),
                     buttons=tuple(buttons), button_lines=tuple(anchors),
-                    sections=tuple(sections_out))
+                    sections=tuple(sections_out), media=tuple(media_out))

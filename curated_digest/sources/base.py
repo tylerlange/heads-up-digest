@@ -16,6 +16,10 @@ class Item:
     # What the producer says the item is worth. `act` unless a source that
     # lets its producer declare it (inbox) says `fyi`; never anything else.
     tier: str = "act"
+    # Absolute path of a picture or clip the producer attached (shell-items
+    # only). A claim, not a fact: the task's `media` directory and curated_digest.media
+    # decide whether it is ever read.
+    media: str = ""
 
 
 class SourceError(Exception):

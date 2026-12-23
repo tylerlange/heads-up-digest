@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS items (
   published_at INTEGER,            -- may be NULL: feeds lie about dates
   fetched_at   INTEGER NOT NULL,
   tier         TEXT NOT NULL DEFAULT 'act',   -- act | fyi, as the producer declared
+  media        TEXT NOT NULL DEFAULT '',      -- R88: path a shell-items check attached
   PRIMARY KEY (source_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS items_seen ON items(source_id, fetched_at);
@@ -162,6 +163,8 @@ def _migrate(conn):
     have = {r["name"] for r in conn.execute("PRAGMA table_info(items)")}
     if "tier" not in have:
         conn.execute("ALTER TABLE items ADD COLUMN tier TEXT NOT NULL DEFAULT 'act'")
+    if "media" not in have:
+        conn.execute("ALTER TABLE items ADD COLUMN media TEXT NOT NULL DEFAULT ''")
 
     have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
     if "last_change_at" not in have:
@@ -197,10 +200,11 @@ def ingest(conn, items) -> int:
     """R13: items are retained, not consumed. Re-ingesting an item we already
     have is a no-op — the first `fetched_at` we saw is the true one, and
     overwriting it would let an edited feed resurrect old items. The one field
-    that may change is `tier`."""
+    that may change are `tier` and `media`."""
     new = 0
     for it in items:
         tier = getattr(it, "tier", "act")     # duck-typed items predate tiers
+        media = getattr(it, "media", "") or ""
         if tier == "act":
             # A producer-declared fyi note settled as `withheld_declared`
             # must come back when the producer says `act`. Unconditional and
@@ -213,16 +217,19 @@ def ingest(conn, items) -> int:
                 "AND reason=?", (it.source_id, it.id, WITHHELD_DECLARED))
         cur = conn.execute(
             """INSERT INTO items(source_id, item_id, url, title, body,
-                                 published_at, fetched_at, tier)
-               VALUES (?,?,?,?,?,?,?,?)
+                                 published_at, fetched_at, tier, media)
+               VALUES (?,?,?,?,?,?,?,?,?)
                ON CONFLICT(source_id, item_id) DO NOTHING""",
             (it.source_id, it.id, it.url, it.title, it.body,
-             it.published_at, it.fetched_at, tier))
+             it.published_at, it.fetched_at, tier, media))
         new += cur.rowcount
         if not cur.rowcount:
             conn.execute(
                 "UPDATE items SET tier=? WHERE source_id=? AND item_id=? AND tier<>?",
                 (tier, it.source_id, it.id, tier))
+            conn.execute(
+                "UPDATE items SET media=? WHERE source_id=? AND item_id=? AND media<>?",
+                (media, it.source_id, it.id, media))
     return new
 
 

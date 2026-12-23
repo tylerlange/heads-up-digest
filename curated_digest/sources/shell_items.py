@@ -12,9 +12,14 @@ The exit-code contract is unchanged, and so is how the command is run (the
 output cap). Only exit 1's stdout differs: one JSON object per line,
 
     {"id": "...", "title": "...", "body": "...", "url": "https://...",
-     "published": "2026-12-12T08:30:00Z"}
+     "published": "2026-12-12T08:30:00Z", "media": "/abs/path/chart.png"}
 
-`id` and `title` are required; `body`, `url` and `published` are optional.
+`id` and `title` are required; `body`, `url`, `published` and `media` are
+optional. `media` is the absolute path of a picture (.jpg, .jpeg, .png) or a
+short silent clip (.mp4) to send as the item's own message (R88). It is only a
+claim: nothing is read unless the task sets `media: <directory>`, and the
+file must then pass media.load (inside that directory, a regular file, the
+right magic bytes, small enough). Otherwise the item goes out as text.
 `published` is an ISO 8601 date or date-time, when the thing itself
 happened or was published (not when the check ran). It becomes the item's
 `published_at`, which curation and the edition writer already show; one that
@@ -38,8 +43,10 @@ from .base import Item, SourceError
 
 FINDINGS_ARE_CURRENT = True
 COMMAND_SOURCE = True
+MEDIA_SOURCE = True       # R88: may attach a picture (the task must also opt in)
 MAX_ITEMS = 50
 ID_MAX = 200
+MEDIA_PATH_MAX = 1000
 TITLE_CHARS = shell.TITLE_CHARS
 BODY_CHARS = shell.BODY_CHARS
 # `YYYY-MM-DD`, or a date-time to the minute or second with an optional
@@ -118,11 +125,14 @@ def parse(raw, source_id, *, fetched_at=None):
         body, url = obj.get("body", ""), obj.get("url", "")
         if not isinstance(body, str) or not isinstance(url, str):
             raise SourceError(source_id, f"line {n}: body and url must be strings")
+        media = obj.get("media", "")
+        if not isinstance(media, str):
+            raise SourceError(source_id, f"line {n}: media must be a string")
         seen.add(iid)
         items.append(Item(
             id=iid, source_id=source_id, url=url.strip(),
             title=" ".join(title.split())[:TITLE_CHARS],
             body=(body or title)[:BODY_CHARS],
             published_at=parse_published(obj.get("published"), fetched_at),
-            fetched_at=fetched_at))
+            fetched_at=fetched_at, media=media.strip()[:MEDIA_PATH_MAX]))
     return items

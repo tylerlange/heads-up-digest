@@ -84,7 +84,8 @@ this system can be wrong.
   An item reported once is never reported again. (Check findings are states:
   one that clears is forgotten, so a recurrence alerts again.)
 - **R13.** Ingested items are **retained**, not discarded after one use — a later
-  renderer (a print edition) may need items an earlier one already saw.
+  renderer (a print edition) may need items an earlier one already saw. Re-ingesting an
+  item is a no-op (first sighting wins) except for `tier` and, for `shell-items`, `media`.
 - **R14.** State advances **only after delivery is confirmed**. A send failure leaves
   state untouched so the finding survives to the next run.
 - **R15.** First run of a new task establishes a watermark and reports at most 10 items.
@@ -227,6 +228,22 @@ configuration, none tested behaviour, and three failures shipped looking correct
 - **R71.** A `shell-items` line may carry an ISO 8601 `published`, stored as
   `published_at`; a malformed, pre-2000 or future one is dropped and the finding kept. A
   `FINDINGS_ARE_CURRENT` source is exempt from `max_age_days` and ordered by `fetched_at`.
+- **R88.** A `shell-items` line may carry `"media": "<absolute path>"` (`.jpg`, `.jpeg`, `.png`
+  as a photo, `.mp4` as a silent clip). It is honoured only when the task opts in with
+  `media: <directory>` and runs `model: verbatim:title` over `shell-items` sources only (a
+  model or an open-web source can never choose a file). The real path must lie inside that
+  directory (symlinks and `..` resolved), be a regular file, match its extension's magic
+  bytes and be at most 5 MB (photo) or 10 MB (clip); anything else is delivered as text with
+  one log line. A media item leaves the combined text and is sent as its own message right
+  after it (none if nothing else remains), captioned with its bold title and body (at most
+  1024 characters, else it stays in the text) and carrying its own buttons. R14 holds per
+  message: an item advances only once its own message is confirmed; a failed upload falls
+  back once to the same caption and buttons as text, and if that fails too the item stays
+  undelivered for the next run, which re-sends nothing already confirmed. A dry run prints
+  `[picture: name]` and the caption and uploads nothing (R46). Taps only answer the callback
+  query, so they behave the same on a picture. At most 10 media messages go out per run;
+  the rest stay unreported and follow next run. Delivery is at-least-once: an upload that
+  timed out after Telegram accepted it may be followed by the text fallback.
 
 ## 12. Edition
 

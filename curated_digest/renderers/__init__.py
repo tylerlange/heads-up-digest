@@ -2,7 +2,21 @@
 fetch, judge, or deliver — that separation is what lets the Telegram digest and
 a styled print edition be two renderers over the same content rather than two
 projects."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class MediaMessage:
+    """One item delivered as its own picture or clip message (R88). It is
+    confirmed or not on its own, so state advances per message."""
+    key: str                    # member task id in a bundle, else ""
+    item_id: str
+    kind: str                   # photo | animation
+    name: str
+    data: bytes = field(repr=False)
+    content_type: str
+    caption: str                # HTML, at most 1024 characters
+    buttons: tuple = ()         # rows of (label, callback data)
 
 
 @dataclass(frozen=True)
@@ -28,3 +42,6 @@ class Artifact:
     # state on exactly what it showed (R14). Empty for a single task, whose
     # ids are `rendered_ids`.
     sections: tuple = ()
+    # Items sent as their own picture messages, after the text. `body` may be
+    # empty when these are all there is; the channel then sends no text.
+    media: tuple = ()
