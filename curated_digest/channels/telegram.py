@@ -221,7 +221,7 @@ def _post_media(token, chat_id, msg, timeout) -> None:
 
 
 def send_media(msg, destination=None, *, timeout=60, sleep=time.sleep) -> bool:
-    """One picture or clip with its caption and buttons (R87). True only when
+    """One picture or clip with its caption and buttons (R88). True only when
     Telegram confirmed it; a refusal raises DeliveryError, and exhausted
     retries return False, exactly as `send` does. Error text never includes
     the request url, which carries the token."""

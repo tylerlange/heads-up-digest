@@ -116,7 +116,7 @@ def keyboard(rendered_ids, actions, button) -> tuple:
 
 
 def caption(item) -> str:
-    """A media message's caption (R87): the title in bold, linked when the item
+    """A media message's caption (R88): the title in bold, linked when the item
     has a safe url, then the body unless it only repeats the title. Escaped
     like every other line the renderer writes."""
     title = html.escape((item.title or "").strip())
@@ -221,7 +221,7 @@ def render(judgments, items_by_id, *, heading, link=None,
     if not act and not fyi and not injected_items and not broken_sources:
         return None
 
-    # R87: items with a picture leave the text and go out as their own messages.
+    # R88: items with a picture leave the text and go out as their own messages.
     split = split_media(rendered, items_by_id, injected_items, media, actions, button)
     if split:
         act = [j for j in act if j.item_id not in split]
@@ -298,7 +298,7 @@ class Section:
     actions: tuple = ()
     button: object = None        # (item_id, action_id) -> callback data
     broken: tuple = ()
-    media: object = None         # item_id -> checked file or None (R87)
+    media: object = None         # item_id -> checked file or None (R88)
 
 
 def section_title(heading: str) -> str:
@@ -353,7 +353,7 @@ def render_bundle(sections, *, heading, broken_sources=(), problems=(),
         need += len(act)
         fyi_n += len(fyi)
         broken_n += len(s.broken)
-        # R87: picture items leave the text but still count in the verdict.
+        # R88: picture items leave the text but still count in the verdict.
         split = split_media(
             rendered, s.items_by_id,
             {j.item_id for j in s.judgments if j.injection}, s.media,

@@ -79,7 +79,7 @@ def _run(conn, task, dry_run, now) -> dict:
         out["outcome"] = "dry_run"
         return out
 
-    # R87: an artifact may be only pictures; then there is no text to send.
+    # R88: an artifact may be only pictures; then there is no text to send.
     delivered = CHANNELS[task.channel].send(artifact) if artifact.body else True
     out["delivered"] = bool(delivered)
 
@@ -121,7 +121,7 @@ def _run(conn, task, dry_run, now) -> dict:
 
 def _preview(artifact) -> str:
     """The dry-run text: the message, then each picture as `[picture: name]`
-    with its caption. Nothing is uploaded (R46, R87)."""
+    with its caption. Nothing is uploaded (R46, R88)."""
     parts = [artifact.body] if artifact.body else []
     for m in artifact.media:
         labels = "  ".join(f"[{label}]" for row in m.buttons for label, _ in row)
@@ -135,7 +135,7 @@ def _media_resolver(task, by_id, out):
     An item carries one only when the task opted in with `media:`, no model
     read it (`verbatim:title`), its source is one that may attach files, and
     the file passes media.load. Everything else is delivered as text with one
-    log line (stderr, and `media_ignored` in the run summary) (R87)."""
+    log line (stderr, and `media_ignored` in the run summary) (R88)."""
     if not task.media or task.model != "verbatim:title":
         return None
     trusted = {s.id for s in task.sources
@@ -166,9 +166,13 @@ def _send_media(conn, channel, artifact, who, out) -> tuple[int, bool]:
     text; if that fails too the item stays unreported and is retried next run.
     The first message that fails both ways ends the loop (the API is likely
     down) and nothing here raises: the text and earlier pictures are already
-    confirmed and recorded. `who(msg)` is (task id, stored row) for the item. Returns (items settled, every message confirmed)."""
+    confirmed and recorded. `who(msg)` is (task id, stored row) for the item.
+    At most media.MAX_PER_RUN are sent; the rest stay unreported for the next
+    run. Returns (items settled, every attempted message confirmed)."""
     sent = 0
-    for n, msg in enumerate(artifact.media):
+    if len(artifact.media) > media_mod.MAX_PER_RUN:
+        out["media_deferred"] = len(artifact.media) - media_mod.MAX_PER_RUN
+    for n, msg in enumerate(artifact.media[:media_mod.MAX_PER_RUN]):
         confirmed = False
         try:
             confirmed = bool(channel.send_media(msg))
@@ -378,7 +382,7 @@ def _run_bundle(conn, bundle, members, problems, dry_run, now):
         out["outcome"] = "dry_run"
         return out, walls
 
-    # R87: pictures are separate messages after the text, so the text may be
+    # R88: pictures are separate messages after the text, so the text may be
     # empty. Withheld findings settle with the text when there are no pictures
     # (as before), else once every message is confirmed.
     if artifact.body:

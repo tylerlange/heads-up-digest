@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class MediaMessage:
-    """One item delivered as its own picture or clip message (R87). It is
+    """One item delivered as its own picture or clip message (R88). It is
     confirmed or not on its own, so state advances per message."""
     key: str                    # member task id in a bundle, else ""
     item_id: str

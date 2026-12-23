@@ -109,7 +109,7 @@ class Task:
     exclude: tuple[str, ...] = field(default_factory=tuple)
     bullet: str = "line"         # see BULLETS
     actions: tuple = ()          # tuple[Action, ...]; buttons per item
-    media: str = ""              # R87: directory a shell-items item's picture must lie in
+    media: str = ""              # R88: directory a shell-items item's picture must lie in
     path: str = ""               # file it came from
     kind: str = "task"           # task | bundle
     members: tuple = ()          # bundle only: member task ids, display order
@@ -421,7 +421,7 @@ def bundle_of(tasks) -> dict:
 
 
 def _parse_media(path, raw, sources, model) -> str:
-    """`media: <directory>` (R87), expanded like other paths ($VAR and ~).
+    """`media: <directory>` (R88), expanded like other paths ($VAR and ~).
     Absent means the task never sends a picture. It is refused unless every
     source is one that may attach a picture and no model reads the items:
     a model's text must never be able to choose a file."""

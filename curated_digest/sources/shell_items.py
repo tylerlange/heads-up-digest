@@ -16,7 +16,7 @@ output cap). Only exit 1's stdout differs: one JSON object per line,
 
 `id` and `title` are required; `body`, `url`, `published` and `media` are
 optional. `media` is the absolute path of a picture (.jpg, .jpeg, .png) or a
-short silent clip (.mp4) to send as the item's own message (R87). It is only a
+short silent clip (.mp4) to send as the item's own message (R88). It is only a
 claim: nothing is read unless the task sets `media: <directory>`, and the
 file must then pass media.load (inside that directory, a regular file, the
 right magic bytes, small enough). Otherwise the item goes out as text.
@@ -43,7 +43,7 @@ from .base import Item, SourceError
 
 FINDINGS_ARE_CURRENT = True
 COMMAND_SOURCE = True
-MEDIA_SOURCE = True       # R87: may attach a picture (the task must also opt in)
+MEDIA_SOURCE = True       # R88: may attach a picture (the task must also opt in)
 MAX_ITEMS = 50
 ID_MAX = 200
 MEDIA_PATH_MAX = 1000

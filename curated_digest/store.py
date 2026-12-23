@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS items (
   published_at INTEGER,            -- may be NULL: feeds lie about dates
   fetched_at   INTEGER NOT NULL,
   tier         TEXT NOT NULL DEFAULT 'act',   -- act | fyi, as the producer declared
-  media        TEXT NOT NULL DEFAULT '',      -- R87: path a shell-items check attached
+  media        TEXT NOT NULL DEFAULT '',      -- R88: path a shell-items check attached
   PRIMARY KEY (source_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS items_seen ON items(source_id, fetched_at);

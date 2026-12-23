@@ -1,4 +1,4 @@
-"""R87: a shell-items item may carry a picture or a short silent clip.
+"""R88: a shell-items item may carry a picture or a short silent clip.
 
 What these pin: the path is trusted only from a task that opted in with
 `media:` and runs no model, and only inside that directory (symlinks and `..`
@@ -214,6 +214,20 @@ class Loading(Fixture):
             self.load(self.pic("c.mp4", JPEG))
         with self.assertRaisesRegex(media.MediaRejected, "extension"):
             self.load(self.pic("d.gif", b"GIF89a" + b"\0" * 32))
+
+    def test_a_file_swapped_for_one_outside_after_resolving_is_refused(self):
+        outside = self.root / "o.jpg"
+        outside.write_bytes(JPEG)
+        real_open = os.open
+
+        def swapped(path, flags, *a, **kw):
+            return real_open(outside, flags, *a, **kw)
+        p = self.pic("a.jpg")
+        with unittest.mock.patch.object(media.os, "open", swapped):
+            if not os.path.exists("/proc/self/fd"):
+                self.skipTest("no /proc")
+            with self.assertRaisesRegex(media.MediaRejected, "opened file is outside"):
+                self.load(p)
 
     def test_size_limits_are_per_kind(self):
         big = JPEG + b"\0" * media.PHOTO_MAX
@@ -478,6 +492,22 @@ class Bundled(Fixture):
         self.assertEqual(self.texts, [])
         self.assertEqual(self.reported("coach"), {"g1", "g2"})
         self.assertEqual(res["outcome"], "ok")
+
+    def test_at_most_ten_pictures_per_run_and_the_rest_wait(self):
+        # A section shows at most 4 act items, so spread 12 over three members.
+        for m in "abc":
+            self.member(m, *[{"id": f"{m}{i}", "title": f"T{i}",
+                              "media": self.pic(f"{m}{i}.jpg")} for i in range(4)])
+        self.bundle("a", "b", "c")
+        res = self.run_bundle()
+        self.assertEqual(len(self.medias), 10)
+        self.assertEqual(res["media_deferred"], 2)
+        self.assertEqual(sum(len(self.reported(m)) for m in "abc"), 10)
+        self.assertEqual(res["outcome"], "ok")
+        self.medias.clear()
+        self.run_bundle()
+        self.assertEqual(len(self.medias), 2)
+        self.assertEqual(sum(len(self.reported(m)) for m in "abc"), 12)
 
     def test_a_long_caption_item_stays_in_the_bundle_text(self):
         self.member("coach", {"id": "gap", "title": "Long", "body": "y" * 1100,

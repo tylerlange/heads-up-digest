@@ -1,4 +1,4 @@
-"""R87: a picture or short silent clip an item may carry.
+"""R88: a picture or short silent clip an item may carry.
 
 The path comes from a deterministic check's output (`shell-items`) and is
 honoured only when the task opted in with `media: <directory>`. This module is
@@ -15,6 +15,7 @@ from pathlib import Path
 PHOTO_MAX = 5 * 1024 * 1024
 CLIP_MAX = 10 * 1024 * 1024
 CAPTION_MAX = 1024               # Telegram's limit on a media caption
+MAX_PER_RUN = 10                 # media messages one run sends; the rest wait
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # extension -> (kind, size limit). `kind` is the Telegram send method's noun.
@@ -67,6 +68,14 @@ def load(path, root) -> Loaded:
     except OSError:
         raise MediaRejected("file could not be opened") from None
     with os.fdopen(fd, "rb") as fh:
+        # Where /proc exists, confirm the file actually opened is inside the
+        # root (a swap between resolve and open); elsewhere keep the checks above.
+        try:
+            opened = Path(os.readlink(f"/proc/self/fd/{fh.fileno()}"))
+        except OSError:
+            opened = None
+        if opened is not None and real_root not in opened.parents:
+            raise MediaRejected("opened file is outside the media directory")
         st = os.fstat(fh.fileno())
         if not stat.S_ISREG(st.st_mode):
             raise MediaRejected("not a regular file")
