@@ -40,11 +40,12 @@ emitted as markup.
 import dataclasses
 import functools
 import hashlib
+import itertools
 import html
 import json
 import math
 import re
-from datetime import datetime
+from datetime import date as _date, datetime
 from pathlib import Path
 from string import Template
 from typing import NamedTuple
@@ -1110,82 +1111,107 @@ def _columns_block(b) -> str:
 
 # Dots, sets and days: three data graphics for a deterministic writer (never a model).
 #
-# dots is a plot of marks along one shared axis (one row a period, one mark a value) with an
-# optional accent mark for "now", stacked outlined blocks at a value (sets) and a note. sets
-# is a label, some small outlined blocks and a text, a row each. days is one bar a day, low to
-# high, white below a mark and the accent above it, with a sky glyph and a chance.
+# dots is a time series: one mark a dated value, dates left to right, the value going up, with
+# an optional accent mark for the last point (now) or small outlined blocks at a value (sets)
+# in a column right of the history, and a note. The writer gives every point its date and the
+# renderer alone draws the axes, so time cannot end up on the vertical one. sets is a label,
+# some small outlined blocks and a text, a row each. days is one bar a day, low to high, white
+# below a mark and the accent above it, with a sky glyph and a chance.
 #
 # All of it is server-side SVG and HTML with no script. Positions along an axis are percents
 # of the plot, sizes are px, so a wider page only gains room. What cannot be left to the page
-# (the axis range and ticks, which marks coincide, where a note and a text stand) is worked out
-# here once, for the narrowest page (DOTS_W), and a wider page never loses room. Rows shrink
-# from a comfortable height to a compact one on a tight page (fit-tight) and grow into spare
-# height; every other height is fixed px, so the estimates (_dots_px, _sets_px, _days_px) are
-# measured against Chrome by tests.test_edition_graphics.
+# (the value range and ticks, which marks touch, where a month label or a set line stands) is
+# worked out here once, for the narrowest page (DOTS_W) and the compact plot height, and a
+# wider or taller plot never loses room. The plot shrinks from a comfortable height to a
+# compact one on a tight page (fit-tight) and grows into spare height; every other height is
+# fixed px, so the estimates (_dots_px, _sets_px, _days_px) are measured against Chrome by
+# tests.test_edition_graphics.
 DOTS_W = 324                    # content width of a 360px page, the narrowest the theme is built for
-DOTS_LABS = (30, 40, 52, 64, 76)    # the row label column, px: classes dots-lab-<n> (0: none)
-DOTS_RH = {False: 18, True: 14}     # a period row's height before it grows, normal and tight page
-DOTS_RH_MAX = 34                # a row grows no taller than this
+DOTS_PLOT_MIN = {False: 92, True: 58}         # the history's height before it grows, normal and tight page
+DOTS_PLOT_MIN_SETS = {False: 116, True: 84}   # the same with set lines (a tight plot may take 90 or 96 to spare their texts a push)
+DOTS_SETS_TRY = (90, 96)
+DOTS_PUSH_OK = 2                # a set text pushed less than this (px) is not worth a taller plot
 DOTS_MARK, DOTS_NOW = 10, 12    # mark and now-mark diameter, px; with its outline (the two
-DOTS_MARK_STROKE, DOTS_NOW_STROKE = 1.5, 2   # strokes, theme.css) a mark is 14px at most: it fits a tight row
-DOTS_SB_W, DOTS_SB_H = 24, 9    # a set's block
-DOTS_HEAD_PX = 22
-DOTS_AXIS_PX = {False: 20, True: 18}    # the axis row, normal and tight page
+DOTS_MARK_STROKE, DOTS_NOW_STROKE = 1.5, 2   # strokes, theme.css) a mark is 14px at most
+DOTS_INSET = 8                  # the time axis runs this far inside the plot: a whole end mark, clear of the column rule
+DOTS_SB_W, DOTS_SB_H = 24, 9    # a block of the standalone sets graphic
+DOTS_SET_BLOCK, DOTS_SET_BLOCK_NARROW, DOTS_SET_GAP = 10, 6, 2   # a set line's blocks, px
+DOTS_COL_MAX = 0.64             # the right column's share of the room right of the value labels
+DOTS_AXIS_PX = {False: 22, True: 21}    # the month row, normal and tight page: 2px baseline, 4px ticks, labels below
 DOTS_LINE_PX = 19               # a line of 16px text in a note or a set's text
+DOTS_TEXT_PAD = 3               # the browser's box round a run of 16px text is this much taller than its lines
 DOTS_TITLE_PX, DOTS_SUB_PX = 22.8, 20
 DOTS_PLOT_TOP = {False: 4, True: 2}   # the plot's margin above
-DOTS_SROW_MIN = 14
 DOTS_NOTE_GAP = {False: 4, True: 2}   # the note under the plot, margin above
 DOTS_AFTER_PX = {False: 2 + 5, True: 2 + 3}   # a dots block under another: a 2px rule and padding
+DOTS_TICKS_MAX, DOTS_TICK_GAP = 4, 18   # value ticks: at most, and the least px between two
+DOTS_MIN_SPAN = 0.2             # without set lines the ticks span at least this share of the largest value
+DOTS_COVER = 0.75               # 3 or 4 ticks are preferred while they cover this share of their range
+DOTS_TICK_LABEL = 10            # the room (px) a tick label needs above and below the ticks: its half height
+DOTS_SAME_PX = 1                # marks on one date this close in height (px) are set side by side
+DOTS_LABEL_GAP = 6              # px kept between two month labels
+DOTS_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def _dots_lab(b) -> int:
-    """The row label column's class width: the widest row or set label, at 14px bold, and room."""
-    labels = [r.label for r in b.rows] + [s.label for s in b.sets]
-    w = max((_tw(t, 14, True) for t in labels), default=0.0)
-    if w <= 0:
-        return 0
-    return next((c for c in DOTS_LABS if c >= w + 8), DOTS_LABS[-1])
+def _dots_ticks(vmin, vmax, usable, want=0.0) -> tuple:
+    """Evenly spaced ticks t0..t1 that enclose [vmin, vmax]: every one a multiple of a base
+    b (1, 2 or 5 times a power of ten; below 1 only for a span under 2), the step 1, 2, 3 or 4
+    times b, 2 to 4 of them, at least DOTS_TICK_GAP px apart when t0..t1 fills `usable` px.
+    The one that covers the data best ((vmax - vmin) / (t1 - t0)) wins, but 3 or 4 ticks that
+    cover at least DOTS_COVER of it come first; a larger base breaks a tie. `want` is a span
+    the ticks should reach (a small span would exaggerate): those under 0.9 of it only win when
+    nothing reaches it, and it counts as the data's span for the coverage."""
+    span = max(vmax - vmin, 1e-9)
+    top = math.ceil(math.log10(max(abs(vmax), span))) + 1
+    bases = [m * 10.0 ** e for e in range(-2, top + 1) for m in (1, 2, 5)
+             if m * 10.0 ** e >= 1 or span < 2]
+    found = []
+    for base in bases:
+        for k, back in itertools.product((1, 2, 3, 4), range(4)):
+            step = k * base
+            t0 = math.floor(vmin / base + 1e-9) * base - back * base   # at or below the data
+            if t0 < 0 <= vmin:
+                continue
+            n = max(2, math.ceil((vmax - t0) / step - 1e-9) + 1)
+            if n > DOTS_TICKS_MAX:
+                continue
+            t1 = t0 + (n - 1) * step
+            found.append((min(1.0, max(vmax - vmin, want) / (t1 - t0)), n, base,
+                          step * usable / (t1 - t0), t0, step, t1 - t0 >= 0.9 * want))
+    found = [f for f in found if f[6]] or found
+    ok = [f for f in found if f[3] >= DOTS_TICK_GAP - 1e-9] or found
+    good = [f for f in ok if f[1] >= 3 and f[0] >= DOTS_COVER - 1e-9]
+    cov, n, base, _, t0, step, _ = max(good or ok, key=lambda f: (f[0], f[2], f[1]))
+    return tuple(round(t0 + i * step, 9) for i in range(n))
 
 
-def _nice_ticks(lo, hi, most) -> list:
-    """Round tick values inside [lo, hi]: the smallest step of 1, 2, 2.5 or 5 times a power of ten
-    that leaves at most `most` of them (and at least two)."""
-    span = hi - lo
-    exp = math.floor(math.log10(span / most)) - 1
-    for e in range(exp, exp + 5):
-        for m in (1, 2, 2.5, 5):
-            step = m * 10.0 ** e
-            i0, i1 = math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9)
-            if 2 <= i1 - i0 + 1 <= most:
-                return [round(i * step, 9) for i in range(i0, i1 + 1)]
-    return [round((lo + hi) / 2, 9)]
-
-
-def _dots_axis(b, wn) -> tuple:
-    """(lo, hi, ticks): the range of every value on the plot with a little room either side
-    (never forced to zero, though a series of non-negative values does not go below it) and
-    round ticks that are far enough apart for their labels at `wn` px."""
-    vals = [v for r in b.rows for v in r.values] + [s.value for s in b.sets]
-    lo, hi = min(vals), max(vals)
-    if hi - lo < 1e-6:  # one value, or too close for ticks to tell apart
-        half = max(abs(hi) * 0.1, 1.0)
-        lo, hi = lo - half, hi + half
-    pad = (hi - lo) * 0.08
-    lo, hi = lo - pad, hi + pad
-    if min(vals) >= 0 and lo < 0:
-        lo = 0.0
-    widest = _tw(f"{int(max(abs(lo), abs(hi)))} {b.unit}", 14, True)
-    most = max(2, min(6, int(wn // (widest + 14))))
-    ticks = {_label_num(t): t for t in reversed(_nice_ticks(lo, hi, most))}  # one tick a label
-    return lo, hi, sorted(ticks.values())
+def _dots_axis(b, hc, pad_px=0.0) -> tuple:
+    """(lo, hi, ticks): round ticks (_dots_ticks) that enclose every point and set value, and
+    a range of those plus only the room, in px at the compact height `hc`, that an end mark or
+    a text centred on an end value (`pad_px`) or a tick label needs. The room is outside the
+    ticks."""
+    vals = [p.value for p in b.points] + [s.value for s in b.sets]
+    vmin, vmax = min(vals), max(vals)
+    if vmax - vmin < 1e-6:  # one value, or too close for ticks to tell apart
+        half = max(abs(vmax) * 0.1, 1.0)
+        vmin, vmax = max(vmin - half, 0.0), vmax + half
+    elif vmax - vmin < 0.04:
+        vmin = max((vmin + vmax) / 2 - 0.02, 0.0)
+        vmax = vmin + 0.04
+    room = min(max(pad_px, (DOTS_NOW + DOTS_NOW_STROKE) / 2 + 1, DOTS_TICK_LABEL), 0.3 * hc)
+    # the ticks do not depend on the room more than through the px a gap has
+    want = 0.0 if b.sets else DOTS_MIN_SPAN * vmax      # without set lines a small span would exaggerate
+    ticks = _dots_ticks(vmin, vmax, hc - 2 * room, want)
+    span = ticks[-1] - ticks[0]
+    pad = span * room / (hc - 2 * room)
+    return ticks[0] - pad, ticks[-1] + pad, ticks
 
 
 def _dots_cluster(xs, now, width=None) -> list:
-    """The horizontal offset of each mark of a row (px), so marks that coincide sit side by side
-    and never leave their row: order kept, each group spread by the least that stops the outlines
-    touching and centred on the true positions; the now mark keeps its place and the group moves
-    round it; a group is kept inside the plot (`width`, when given)."""
+    """The horizontal offset of each mark of a group (px), so marks that coincide sit side by side
+    and never touch: order kept, each cluster spread by the least that stops the outlines
+    touching and centred on the true positions; the now mark keeps its place and the cluster moves
+    round it; a cluster is kept inside the plot (`width`, when given)."""
     n = len(xs)
     full = lambda k: (DOTS_NOW + DOTS_NOW_STROKE if k == now else DOTS_MARK + DOTS_MARK_STROKE)
     need = lambda a, b: (full(a) + full(b)) / 2 + 1
@@ -1229,120 +1255,258 @@ def _dots_pack(members, need) -> list:
     return offs
 
 
+def _dots_nudge(xs, ys, dates, now, width) -> list:
+    """The sideways offset of every mark (px). A mark stands on its date and value; only marks
+    on one date at the same height (within DOTS_SAME_PX) are set side by side by _dots_cluster,
+    by the least that stops their outlines touching and never past a mark of another date."""
+    n = len(xs)
+    dx = [0.0] * n
+    seen = set()
+    for i in range(n):
+        if i in seen:
+            continue
+        grp = [j for j in range(i, n) if dates[j] == dates[i] and abs(ys[j] - ys[i]) <= DOTS_SAME_PX]
+        seen.update(grp)
+        if len(grp) < 2:
+            continue
+        k = grp.index(now) if now in grp else None
+        offs = _dots_cluster([xs[j] for j in grp], k, width)
+        if k is None:     # one block, moved as a whole to stay between its neighbours
+            pos = [xs[j] + o for j, o in zip(grp, offs)]
+            near = [xs[m] for m in range(n) if m not in grp and dates[m] != dates[i]
+                    and abs(ys[m] - ys[i]) < DOTS_NOW + DOTS_NOW_STROKE]
+            left = max([x for x in near if x < xs[i]], default=-math.inf)
+            right = min([x for x in near if x > xs[i]], default=math.inf)
+            if max(pos) - min(pos) < right - left - 0.02:
+                shift = max(left + 0.01 - min(pos), 0.0) or min(right - 0.01 - max(pos), 0.0)
+                offs = [o + shift for o in offs]
+        for j, o in zip(grp, offs):
+            dx[j] = o
+    return dx
+
+
+def _dots_spread(cs, hs, top, bottom, gap=2) -> list:
+    """Centres of lines `hs` tall that stand at `cs` (px, top down), moved apart by the least
+    that leaves `gap` between them (order kept) and kept between `top` and `bottom`."""
+    n = len(cs)
+    need = lambda a, b: (hs[a] + hs[b]) / 2 + gap
+
+    def offs(members):
+        out = [0.0]
+        for a, b in zip(members, members[1:]):
+            out.append(out[-1] + need(a, b))
+        return out
+    blocks = [[[i], cs[i]] for i in sorted(range(n), key=lambda i: (cs[i], i))]
+    while True:
+        for blk in blocks:    # a block's start stays where its lines fit inside the plot
+            o = offs(blk[0])
+            lo_ = top + hs[blk[0][0]] / 2
+            blk[1] = max(lo_, min(blk[1], bottom - hs[blk[0][-1]] / 2 - o[-1]))
+        for k in range(len(blocks) - 1):
+            a, b = blocks[k], blocks[k + 1]
+            if b[1] - (a[1] + offs(a[0])[-1]) < need(a[0][-1], b[0][0]) - 1e-9:
+                members = a[0] + b[0]
+                o = offs(members)
+                blocks[k:k + 2] = [[members, sum(cs[m] - x for m, x in zip(members, o)) / len(members)]]
+                break
+        else:
+            break
+    out = [0.0] * n
+    for members, start in blocks:
+        for m, x in zip(members, offs(members)):
+            out[m] = start + x
+    return out
+
+
+@dataclasses.dataclass(frozen=True)
+class _SetLine:
+    label: str
+    count: int
+    done: bool
+    bw: int                     # a block's width, px
+    lab_w: float                # the label, with its gap (0: none)
+    text: tuple                 # the text's lines
+    fixed: float                # x of the text
+    h: float                    # the line's height, px
+    ypct: float = 0.0           # where its value stands, percent of the plot
+    dy: float = 0.0             # the blocks' push from there (only when blocks would touch), px
+    ty: float = 0.0             # the text's push from there that keeps texts apart, px
+
+
 @dataclasses.dataclass(frozen=True)
 class _DotsLayout:
-    lab: int                    # row label column, px
-    wn: float                   # plot width at the narrowest page, px
+    lw: int                     # value labels' column, px
+    rw: int                     # right column (the now text or the set lines), px; 0 for none
+    hw: float                   # history width at the narrowest page, px
+    hc: float                   # plot height at the compact tier, px (and the smallest)
+    hn: float                   # plot height at the normal tier, px
     lo: float
     hi: float
-    ticks: tuple
-    nudge: tuple                # per row: dx of each mark from its true place, px
-    sets: tuple                 # per set: (x percent, side "r"|"l", text lines, row px at a normal page)
-    note: tuple | None          # ("in", side, first row, x edge, lines) or ("below",)
-    now_x: float | None         # percent
-    now_anchor: str
+    ticks: tuple                # (value, text)
+    xpct: tuple                 # per point: percent along the time axis (inside the inset)
+    ypct: tuple                 # per point: percent down the plot
+    nudge: tuple                # per point: dx from its true place, px
+    months: tuple               # (text, percent, dx px)
+    month_ticks: tuple          # percent
+    now_dy: float               # the now text's push, px
+    lines: tuple                # _SetLine
+    gap: float = 0.0
 
 
-def _dots_x(layout_lo, layout_hi, v) -> float:
-    return (v - layout_lo) / (layout_hi - layout_lo) * 100
+def _dots_ord(s) -> int:
+    return _date(int(s[:4]), int(s[5:7]), int(s[8:])).toordinal()
+
+
+def _dots_dlabel(s) -> str:
+    return f"{DOTS_MONTHS[int(s[5:7]) - 1]} {int(s[8:])}"
+
+
+def _dots_set_lines(b, lw) -> tuple:
+    """(rw, lines): each set's line (a label, its blocks side by side, the text) and the
+    column they take; the texts wrap when that would pass DOTS_COL_MAX of the room."""
+    room = DOTS_W - lw
+    lines = []
+    for s in b.sets:
+        bw = DOTS_SET_BLOCK_NARROW if s.count > 4 else DOTS_SET_BLOCK
+        lab = _tw(s.label, 14, True) + 6 if s.label else 0.0
+        fixed = 8 + lab + s.count * (bw + DOTS_SET_GAP) - DOTS_SET_GAP + 6
+        lines.append([s, bw, lab, fixed, [s.text]])
+    col = lambda: max(f + max(_tw(t, 16, True) for t in tx) + 4 for _, _, _, f, tx in lines)
+    if col() > DOTS_COL_MAX * room:
+        for ln in lines:
+            ln[4] = _break_lines(ln[0].text, max(DOTS_COL_MAX * room - ln[3] - 4, 40), 16, True)
+    rw = math.ceil(col())
+    return rw, tuple(
+        _SetLine(s.label, s.count, s.done, bw, lab, tuple(tx), fixed,
+                 max(DOTS_SET_BLOCK, len(tx) * DOTS_LINE_PX + DOTS_TEXT_PAD)) for s, bw, lab, fixed, tx in lines)
+
+
+def _dots_place(b, lines, hc, lo, hi) -> list:
+    """Per set: (true centre, blocks' centre, text's centre) in px at the compact height. Blocks
+    stand at their value and move only where they would touch; each text centres on its blocks
+    and moves, split evenly, only where texts would touch."""
+    cs = [(hi - s.value) / (hi - lo) * hc for s in b.sets]
+    blocks = _dots_spread(cs, [19 if ln.label else DOTS_SET_BLOCK for ln in lines], 0, hc, 1)
+    texts = _dots_spread(blocks, [ln.h for ln in lines], 0, hc, DOTS_SET_GAP)
+    return list(zip(cs, blocks, texts))
 
 
 @functools.lru_cache(maxsize=512)
 def _dots_layout(b) -> _DotsLayout:
-    lab = _dots_lab(b)
-    wn = DOTS_W - lab
-    lo, hi, ticks = _dots_axis(b, wn)
-    X = lambda v: _dots_x(lo, hi, v)
-    now = b.now
-    nudge = []
-    for ri, r in enumerate(b.rows):
-        xs = [X(v) * wn / 100 for v in r.values]
-        k = None
-        if now and now.row == ri:
-            k = r.values.index(now.value)
-        nudge.append(tuple(_dots_cluster(xs, k, wn)))
-    sets = []
-    for s in b.sets:
-        px = X(s.value) * wn / 100
-        text_w = _tw(s.text, 16, True)
-        right, left = wn - (px + DOTS_SB_W / 2 + 8) - 2, px - DOTS_SB_W / 2 - 8 - 2
-        if text_w <= right:
-            side, room = "r", right
-        elif text_w <= left:
-            side, room = "l", left
+    lw, lines, rw = 30, (), 0
+    for _ in range(4):    # the value labels' width depends on the ticks, which depend on the height
+        if b.sets:
+            rw, lines = _dots_set_lines(b, lw)
+        elif b.now:
+            rw = math.ceil(_tw(b.now.text, 16, True)) + 14
+        need = sum(ln.h for ln in lines) + DOTS_SET_GAP * max(len(lines) - 1, 0) + 8
+        base = DOTS_PLOT_MIN_SETS if b.sets else DOTS_PLOT_MIN
+        pad = max([(DOTS_LINE_PX + DOTS_TEXT_PAD) / 2 + 1 if b.now else 0] + [ln.h / 2 + 1 for ln in lines])
+        tries = [max(base[True], need)] + [max(c, need) for c in DOTS_SETS_TRY if b.sets]
+        for hc in dict.fromkeys(sorted(tries)):    # the smallest compact height that needs no push
+            lo, hi, ticks = _dots_axis(b, hc, pad)
+            if not lines or max(abs(t - c) for c, _, t in _dots_place(b, lines, hc, lo, hi)) < DOTS_PUSH_OK:
+                break
         else:
-            side, room = ("r", right) if right >= left else ("l", left)
-        lines = _break_lines(s.text, max(room, 40), 16, True) if text_w > room else [s.text]
-        sets.append((X(s.value), side, tuple(lines)))
-    note = _dots_note(b, wn, X, nudge) if b.note else None
-    now_x = X(now.value) if now else None
-    anchor = "middle"
-    if now:
-        half = _tw(now.text, 16, True) / 2
-        x = now_x * wn / 100
-        anchor = "start" if x - half < 0 else "end" if x + half > wn else "middle"
-    return _DotsLayout(lab, wn, lo, hi, tuple(ticks), tuple(nudge), tuple(sets), note, now_x, anchor)
-
-
-def _dots_note(b, wn, X, nudge) -> tuple:
-    """Where the note stands: in the free corner of the rows (the first place, top down, right
-    then left, where no mark or the dashed line is under its text, judged at the compact row
-    height so a taller row only frees room), else on a line of its own under the plot."""
-    n = len(b.rows)
-    marks = []     # per row: x px intervals the marks and the dashed line take
-    for ri, r in enumerate(b.rows):
-        spans = []
-        for k, v in enumerate(r.values):
-            half = (DOTS_NOW if b.now and b.now.row == ri and v == b.now.value else DOTS_MARK) / 2
-            cx = X(v) * wn / 100 + nudge[ri][k]
-            spans.append((cx - half - 3, cx + half + 3))
-        marks.append(spans)
+            hc = tries[0]
+            lo, hi, ticks = _dots_axis(b, hc, pad)
+        hn = max(base[False], need, hc)
+        texts = [_label_num(t) + (f" {b.unit}" if k == len(ticks) - 1 else "") for k, t in enumerate(ticks)]
+        want = math.ceil(max(_tw(t, 14, True) for t in texts)) + 12
+        if want == lw:
+            break
+        lw = want
+    Y = lambda v: (hi - v) / (hi - lo) * 100
+    hw = DOTS_W - lw - rw
+    hin = hw - 2 * DOTS_INSET
+    ts = [_dots_ord(p.date) for p in b.points]
+    t0, t1 = ts[0], max(ts[-1], _dots_ord(b.end) if b.end else 0)
+    X = (lambda t: (t - t0) / (t1 - t0) * 100) if t1 > t0 else (lambda t: 50.0)
+    xpct = tuple(X(t) for t in ts)
+    ypct = tuple(Y(p.value) for p in b.points)
+    n = len(ts)
+    nudge = tuple(_dots_nudge([DOTS_INSET + x * hin / 100 for x in xpct], [y * hc / 100 for y in ypct],
+                              [p.date for p in b.points], n - 1 if b.now else None, hw))
+    months, mticks = _dots_months(b, t0, t1, X, hw, hin)
+    now_dy = 0.0
     if b.now:
-        nx = X(b.now.value) * wn / 100
-        for ri in range(b.now.row + 1):
-            marks[ri].append((nx - 3, nx + 3))
-    for width in (0.5 * wn, 0.62 * wn, 0.76 * wn):
-        lines = _break_lines(b.note, width, 16)
-        text_w = max(_tw(t, 16) for t in lines)
-        rows_needed = -(-(len(lines) * DOTS_LINE_PX + 6) // DOTS_RH[True])
-        for r0 in range(0, n - rows_needed + 1):
-            for side in ("r", "l"):
-                x0, x1 = (wn - 6 - text_w, wn - 6) if side == "r" else (6, 6 + text_w)
-                if not any(lo_ < x1 + 3 and hi_ > x0 - 3 for ri in range(r0, r0 + rows_needed)
-                           for lo_, hi_ in marks[ri]):
-                    return ("in", side, r0, tuple(lines))
-    return ("below",)
+        c = ypct[-1] * hc / 100
+        half = (DOTS_LINE_PX + DOTS_TEXT_PAD) / 2
+        now_dy = min(max(c, half), hc - half) - c
+    if lines:
+        lines = tuple(dataclasses.replace(ln, ypct=Y(s.value), dy=m - c, ty=t - c)
+                      for ln, s, (c, m, t) in zip(lines, b.sets, _dots_place(b, lines, hc, lo, hi)))
+    return _DotsLayout(lw, rw, hw, hc, hn, lo, hi,
+                       tuple((t, tx) for t, tx in zip(ticks, texts)), xpct, ypct, nudge, months, mticks,
+                       now_dy, lines)
 
 
-def _dots_set_px(b, i) -> float:
-    """A set's row: its stack of blocks or its text, whichever is taller. The same on a normal
-    and a tight page (the row is drawn at this height)."""
-    lay = _dots_layout(b)
-    return max(b.sets[i].count * (DOTS_SB_H + 1) + 3, len(lay.sets[i][2]) * DOTS_LINE_PX + 3,
-               DOTS_SROW_MIN)
+def _dots_months(b, t0, t1, X, hw, hin) -> tuple:
+    """(labels, ticks): a label ("Oct") centred on a month's visible span of the time axis and
+    kept inside the plot, on every month, every 2nd or every 3rd and so on counted back from
+    the newest, by the smallest step whose labels all stay clear of each other; a tick at each
+    month boundary inside, kept short so no label is crossed. With fewer than two labels the two ends of the
+    axis are labelled with their dates instead."""
+    d0, d1 = _date.fromordinal(t0), _date.fromordinal(t1)
+    spans, bounds = [], []
+    y, m = d0.year, d0.month
+    while (y, m) <= (d1.year, d1.month):
+        start = _date(y, m, 1).toordinal()
+        nxt = _date(y + (m == 12), m % 12 + 1, 1).toordinal()
+        spans.append((DOTS_MONTHS[m - 1], X((max(start, t0) + min(nxt, t1)) / 2)))
+        if t0 < start < t1:
+            bounds.append(X(start))
+        y, m = y + (m == 12), m % 12 + 1
+
+    def place(cands):
+        """The labels at their clamped places, or None when two touch."""
+        out, taken = [], []
+        for text, pct in cands:
+            cx, half = DOTS_INSET + pct * hin / 100, _tw(text, 14, True) / 2
+            c = min(max(cx, half), hw - half)
+            if any(c - half < b_ + DOTS_LABEL_GAP and a_ - DOTS_LABEL_GAP < c + half for a_, b_ in taken):
+                return None
+            taken.append((c - half, c + half))
+            out.append((text, pct, c - cx))
+        return out, taken
+    labels, taken = (), []
+    for step in range(1, len(spans) + 1):
+        got = place(spans[::-1][::step])
+        if got:
+            labels, taken = tuple(reversed(got[0])), got[1]
+            break
+    if len(labels) < 2:
+        ends = [(_dots_dlabel(b.points[0].date), 0.0), (_dots_dlabel(b.end or b.points[-1].date), 100.0)]
+        cands = ends[:1] if t1 == t0 or ends[0][0] == ends[1][0] else ends[::-1]
+        labels, taken = (), []
+        while cands:
+            got = place(cands)
+            if got:
+                labels, taken = tuple(reversed(got[0])), got[1]
+                break
+            cands = cands[:1]
+    return labels, tuple(bounds)
 
 
 def _dots_px(b, vw, tight=False, after_dots=False) -> float:
-    """A dots block's height: the title and line, the head (the now text), a row each at
-    DOTS_RH, a taller row for each set, the axis and a note that has no free corner."""
+    """A dots block's height: the title and line, the plot at its smallest, the month row and a
+    note under it."""
     lay = _dots_layout(b)
     w = vw - 2 * _side(vw)
     h = DOTS_TITLE_PX * _wrap(b.title, w, 19, True)
     if b.sub:
         h += DOTS_SUB_PX * _wrap(b.sub, w, 16)
-    h += DOTS_PLOT_TOP[tight] + (DOTS_HEAD_PX if b.now else 0) + DOTS_RH[tight] * len(b.rows)
-    h += sum(_dots_set_px(b, i) for i in range(len(b.sets))) + DOTS_AXIS_PX[tight]
-    if lay.note and lay.note[0] == "below":
+    h += DOTS_PLOT_TOP[tight] + (lay.hc if tight else lay.hn) + DOTS_AXIS_PX[tight]
+    if b.note:
         h += DOTS_NOTE_GAP[tight] + DOTS_LINE_PX * _wrap(b.note, w, 16)
     return h + (DOTS_AFTER_PX[tight] if after_dots else 0)
 
 
 def _dots_aria(b) -> str:
-    out = [f"{b.title} ({b.unit})"]
-    for r in b.rows:
-        out.append(f"{r.label}: " + ", ".join(_label_num(v) for v in r.values))
+    out = [f"{b.title} ({b.unit})",
+           ", ".join(f"{_dots_dlabel(p.date)}: {_label_num(p.value)}" for p in b.points)]
     if b.now:
-        out.append(f"now {_label_num(b.now.value)}, {b.now.text}, in {b.rows[b.now.row].label}")
+        out.append(f"now {_label_num(b.points[-1].value)}, {b.now.text}")
     for s in b.sets:
         out.append(f"{s.label + ': ' if s.label else ''}{s.count} block{'s' * (s.count != 1)} at "
                    f"{_label_num(s.value)}{', done' if s.done else ''}, {s.text}")
@@ -1351,104 +1515,86 @@ def _dots_aria(b) -> str:
     return ". ".join(out)
 
 
-def _dots_mark(shape, x, dx, d, cls) -> str:
-    """One mark: a nested svg at x percent of the row and its middle, so the offset in px
-    stays in px as the row grows."""
+def _dots_mark(shape, x, y, dx, d, cls) -> str:
+    """One mark: a nested svg at x and y percent of the plot, so the offset in px stays in px
+    as the plot grows."""
     r = d / 2
     if shape == "square":
         m = f'<rect class="{cls}" x="{_n(dx - r)}" y="{_n(-r)}" width="{d}" height="{d}"/>'
     else:
         m = f'<circle class="{cls}" cx="{_n(dx)}" cy="0" r="{_n(r)}"/>'
-    return f'<svg x="{_n(x)}%" y="50%">{m}</svg>'
+    return f'<svg x="{_n(x)}%" y="{_n(y)}%">{m}</svg>'
 
 
-def _dots_grid(lay) -> str:
-    return "".join(f'<line class="dots-g" x1="{_n(_dots_x(lay.lo, lay.hi, t))}%" y1="0" '
-                   f'x2="{_n(_dots_x(lay.lo, lay.hi, t))}%" y2="100%"/>' for t in lay.ticks)
-
-
-def _gfx_text(lines, anchor, dx, y, *, cls, centred=True, bold=False) -> str:
-    """Lines of 16px text on a white box that hides what runs under them (a gridline, the
-    dashed line): a nested svg at `y` (px or percent, the box's middle or, not `centred`, its
-    top), the text `dx` px from its left edge (`anchor` "start") or right edge ("end")."""
-    w = max(_tw(t, 16, bold) for t in lines) + 8
-    h = len(lines) * DOTS_LINE_PX + 2
-    x0 = dx - 4 if anchor == "start" else dx - w + 4
-    top = -h / 2 if centred else 0
-    spans = "".join(f'<tspan x="{dx}" y="{_n(top + 14.5 + k * DOTS_LINE_PX + 1)}">{_e(t)}</tspan>'
+def _dots_text(lines, x, dy, *, cls) -> str:
+    """Lines of 16px text starting at x, centred on dy px, on a white box that hides the
+    gridlines under them."""
+    h = len(lines) * DOTS_LINE_PX
+    top = dy - h / 2
+    w = max(_tw(t, 16, True) for t in lines) + 6
+    spans = "".join(f'<tspan x="{_n(x)}" y="{_n(top + 14.5 + k * DOTS_LINE_PX)}">{_e(t)}</tspan>'
                     for k, t in enumerate(lines))
-    return (f'<svg y="{y}"><rect class="gfx-mask" x="{_n(x0)}" y="{_n(top)}" width="{_n(w)}" '
-            f'height="{h}"/><text class="{cls}" text-anchor="{anchor}">{spans}</text></svg>')
+    return (f'<rect class="gfx-mask" x="{_n(x - 3)}" y="{_n(top)}" width="{_n(w)}" height="{h}"/>'
+            f'<text class="{cls}">{spans}</text>')
+
+
+def _dots_side(b, lay, grid) -> str:
+    """The right column: the now text or the set lines, each at the height of its value."""
+    out = [grid]
+    if b.sets:
+        out.append('<line class="dots-vs" x1="1" y1="0" x2="1" y2="100%"/>')
+    if b.now:
+        out.append(f'<svg y="{_n(lay.ypct[-1])}%">{_dots_text([b.now.text], 8, lay.now_dy, cls="dots-t")}</svg>')
+    for ln in lay.lines:
+        bl = "".join(
+            f'<rect class="dots-sb{" dots-done" if ln.done else ""}" '
+            f'x="{_n(8 + ln.lab_w + k * (ln.bw + DOTS_SET_GAP) + 1)}" y="{_n(ln.dy - DOTS_SET_BLOCK / 2 + 1)}" '
+            f'width="{ln.bw - 2}" height="{DOTS_SET_BLOCK - 2}"/>' for k in range(ln.count))
+        lab = (f'<text class="dots-tl" x="8" y="{_n(ln.dy + 5)}">{_e(ln.label)}</text>' if ln.label else "")
+        out.append(f'<svg y="{_n(ln.ypct)}%">{lab}{bl}{_dots_text(ln.text, ln.fixed, ln.ty, cls="dots-t")}</svg>')
+    return (f'<div class="dots-col"><svg class="dots-sp" width="{lay.rw}" height="0" aria-hidden="true" '
+            f'focusable="false"></svg><svg class="dots-side" width="{lay.rw}" aria-hidden="true" '
+            f'focusable="false">{"".join(out)}</svg></div>')
 
 
 def _dots_block(b) -> str:
     lay = _dots_layout(b)
-    X = lambda v: _dots_x(lay.lo, lay.hi, v)
-    grid = _dots_grid(lay)
-    rows = []
-    for ri, r in enumerate(b.rows):
-        marks, now_mark = [], ""
-        for k, v in enumerate(r.values):
-            if b.now and b.now.row == ri and v == b.now.value and not now_mark:
-                now_mark = _dots_mark(b.shape, X(v), lay.nudge[ri][k], DOTS_NOW, "dots-m dots-now")
-            else:
-                marks.append(_dots_mark(b.shape, X(v), lay.nudge[ri][k], DOTS_MARK, "dots-m"))
-        rows.append(f'<div class="dots-row"><b class="dots-rl">{_e(r.label)}</b>'
-                    f'<svg class="dots-pl" aria-hidden="true" focusable="false">'
-                    f'{"".join(marks)}{now_mark}</svg></div>')
-    n = len(b.rows)
-    over = [grid]
-    if b.now and n:
-        over.append(f'<line class="dots-ref" x1="{_n(lay.now_x)}%" y1="0" x2="{_n(lay.now_x)}%" '
-                    f'y2="{_n((b.now.row + 0.5) / n * 100)}%"/>')
-    below = ""
-    if b.note:
-        if lay.note[0] == "in":
-            _, side, r0, lines = lay.note
-            x, anchor, dx = ("100%", "end", -6) if side == "r" else ("0", "start", 6)
-            over.append(f'<svg x="{x}" y="{_n(r0 / n * 100)}%">'
-                        f'{_gfx_text(lines, anchor, dx, 0, cls="dots-note-t", centred=False)}</svg>')
-        else:
-            below = f'<p class="dots-note">{_e(b.note)}</p>'
-    head = ""
+    ypos = lambda v: (lay.hi - v) / (lay.hi - lay.lo) * 100
+    grid = "".join(f'<line class="dots-g" x1="0" y1="{_n(ypos(t))}%" x2="100%" y2="{_n(ypos(t))}%"/>'
+                   for t, _ in lay.ticks)
+    back = [grid]
     if b.now:
-        x = _n(lay.now_x)
-        dx = {"start": 6, "end": -6, "middle": 0}[lay.now_anchor]
-        head = (f'<div class="dots-head"><svg class="dots-pl" aria-hidden="true" focusable="false">'
-                f'<text class="dots-t" x="{x}%" y="16" dx="{dx}" text-anchor="{lay.now_anchor}">'
-                f'{_e(b.now.text)}</text></svg></div>')
-    srows = []
-    for i, s in enumerate(b.sets):
-        x, side, lines = lay.sets[i]
-        px = _dots_set_px(b, i)
-        stack = s.count * (DOTS_SB_H + 1) - 1
-        top = (px - stack) / 2
-        blocks = "".join(
-            f'<rect class="dots-sb{" dots-done" if s.done else ""}" x="{-DOTS_SB_W // 2 + 1}" '
-            f'y="{_n(top + j * (DOTS_SB_H + 1) + 1)}" width="{DOTS_SB_W - 2}" '
-            f'height="{DOTS_SB_H - 2}"/>' for j in range(s.count))
-        anchor, dx = ("start", DOTS_SB_W // 2 + 8) if side == "r" else ("end", -(DOTS_SB_W // 2 + 8))
-        txt = (f'<svg x="{_n(x)}%">{_gfx_text(lines, anchor, dx, _n(px / 2), cls="dots-t", bold=True)}</svg>')
-        srows.append(f'<div class="dots-row dots-srow"><b class="dots-rl">{_e(s.label)}</b>'
-                     f'<svg class="dots-pl" height="{_n(px)}" aria-hidden="true" focusable="false">'
-                     f'{grid}<svg x="{_n(x)}%" y="0">{blocks}</svg>{txt}</svg></div>')
-    ticks = []
-    for k, t in enumerate(lay.ticks):
-        text = _label_num(t) + (f" {b.unit}" if k == len(lay.ticks) - 1 else "")
-        x = X(t)
-        half = _tw(text, 14, True) / 2
-        px = x * lay.wn / 100
-        anchor, ax = ("end", "100%") if px + half > lay.wn else ("middle", f"{_n(x)}%")
-        ticks.append(f'<text class="dots-tl" x="{ax}" y="100%" dy="-3" text-anchor="{anchor}">{_e(text)}</text>')
-    axis = (f'<div class="dots-axis"><svg class="dots-pl" aria-hidden="true" focusable="false">'
-            f'<line class="dots-ax" x1="0" y1="1" x2="100%" y2="1"/>{"".join(ticks)}</svg></div>')
-    cls = f"b-dots dots-lab-{lay.lab} dots-n{len(b.rows)}"
+        back.append(f'<line class="dots-ref" x1="0" y1="{_n(lay.ypct[-1])}%" x2="100%" y2="{_n(lay.ypct[-1])}%"/>')
+    last = len(b.points) - 1
+    marks = [_dots_mark(b.shape, lay.xpct[i], lay.ypct[i], lay.nudge[i], DOTS_MARK, "dots-m")
+             for i in range(len(b.points)) if not (b.now and i == last)]
+    if b.now:
+        marks.append(_dots_mark(b.shape, lay.xpct[last], lay.ypct[last], lay.nudge[last], DOTS_NOW,
+                                "dots-m dots-now"))
+    yl = "".join(f'<text class="dots-tl" x="{lay.lw - 8}" y="{_n(ypos(t))}%" dy="5" text-anchor="end">{_e(tx)}</text>'
+                 for t, tx in lay.ticks)
+    mt = "".join(f'<line class="dots-mt" x1="{_n(p)}%" y1="2" x2="{_n(p)}%" y2="6"/>' for p in lay.month_ticks)
+    ml = "".join(f'<text class="dots-tl" x="{_n(p)}%" dx="{_n(dx)}" y="18" text-anchor="middle">'
+                 f'{_e(t)}</text>' for t, p, dx in lay.months)
+    hidden = 'aria-hidden="true" focusable="false"'
+    spacer = lambda w: f'<svg class="dots-sp" width="{w}" height="0" {hidden}></svg>'
+    body = (f'<div class="dots-body">'
+            f'<svg class="dots-min dots-min-n" width="0" height="{_n(lay.hn)}" {hidden}></svg>'
+            f'<svg class="dots-min dots-min-t" width="0" height="{_n(lay.hc)}" {hidden}></svg>'
+            f'<div class="dots-col"><svg class="dots-sp" width="{lay.lw}" height="0" {hidden}></svg>'
+            f'<svg class="dots-yl" width="{lay.lw}" {hidden}>{yl}</svg></div>'
+            f'<div class="dots-hist"><svg class="dots-full" {hidden}>{"".join(back)}</svg>'
+            f'<svg class="dots-in" {hidden}>{"".join(marks)}</svg></div>'
+            + (_dots_side(b, lay, grid) if lay.rw else "") + '</div>')
+    xrow = (f'<div class="dots-xrow">{spacer(lay.lw)}<div class="dots-hist">'
+            f'<svg class="dots-full" {hidden}><line class="dots-ax" x1="0" y1="1" x2="100%" y2="1"/></svg>'
+            f'<svg class="dots-in" {hidden}>{mt}{ml}</svg></div>' + (spacer(lay.rw) if lay.rw else "")
+            + '</div>')
+    cls = "b-dots dots-sets" if b.sets else "b-dots"
     return (f'<section class="{cls}"><h2 class="dots-title">{_e(b.title)}</h2>'
             + (f'<p class="dots-sub">{_e(b.sub)}</p>' if b.sub else "")
-            + f'<div class="dots-plot" role="img" aria-label="{_e(_dots_aria(b))}">{head}'
-            + (f'<div class="dots-rows"><svg class="dots-over" aria-hidden="true" focusable="false">'
-               f'{"".join(over)}</svg>{"".join(rows)}</div>' if rows else "")
-            + f'{"".join(srows)}{axis}{below}</div></section>')
+            + f'<div class="dots-plot" role="img" aria-label="{_e(_dots_aria(b))}">{body}{xrow}'
+            + (f'<p class="dots-note">{_e(b.note)}</p>' if b.note else "") + '</div></section>')
 
 
 # Sets: a label, count small outlined blocks and a text, a row each. When the widest label, the

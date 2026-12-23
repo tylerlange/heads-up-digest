@@ -74,13 +74,16 @@ the accent), `highlight_label`, `usual` (a dashed reference), `x_start` and `not
 "text"?}`; one at most inside the chart and one at most ahead of it, `at` past the last
 column).
 
-A `dots` is a plot of marks along one axis: `title`, `unit`, optional `sub`, `shape`
-("round" or "square") and `note`, up to DOTS_ROWS_MAX `rows` (`{"label", "values"}`: one row
-a period, one mark a value), an optional `now` (`{"row": <index into rows>, "value": <a
-value of that row>, "text"}`: the accent mark with a dashed line up to its text) and up to
-DOTS_SETS_MAX `sets` (`{"label", "value", "count", "text", "done"?}`: `count` outlined blocks
-stacked at a value, filled with the accent when done). It has at least one row or set; the
-axis is computed by the renderer. A `sets` is 1 to SETS_MAX items `{"label", "count",
+A `dots` is a time series: `title`, `unit`, optional `sub`, `shape` ("round" or "square") and
+`note`, DOTS_POINTS_MIN to DOTS_POINTS_MAX `points` (`{"date": "YYYY-MM-DD", "value": <number,
+0 or more>}`, dates valid and not descending, several on one date allowed), an optional `end`
+(a date, the right end of the time axis, not before the last point), an optional `now`
+(`{"text"}`: the last point as the larger accent mark with its text) and up to DOTS_SETS_MAX
+`sets` (`{"label", "value", "count", "text", "done"?}`: `count` outlined blocks at a value in
+the column right of the history, filled with the accent when done; not together with `now`).
+Every point carries its date and the renderer alone draws the axes, so a writer cannot put time
+on the vertical axis: time runs left to right and the value goes up, always.
+A `sets` is 1 to SETS_MAX items `{"label", "count",
 "text"}`: a label, `count` small outlined blocks and a short text. A `days` is
 DAYS_MIN to DAYS_MAX items `{"label", "high", "low"?, "chance"?, "sky"}` (integers; `low` or
 `chance` null or absent for none; `sky` one of DAYS_SKY), one bar a day from low to high,
@@ -115,7 +118,7 @@ import json
 import math
 import re
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from .. import actions
 from ..textclean import STRIP_RE
@@ -152,7 +155,7 @@ BLOCK_KEYS = {
     "counts": ({"items"}, set()),
     "columns": ({"label", "values"}, {"highlight", "highlight_label", "usual", "x_start",
                                       "notes"}),
-    "dots": ({"title", "unit", "rows"}, {"sub", "shape", "now", "sets", "note"}),
+    "dots": ({"title", "unit", "points"}, {"sub", "shape", "now", "sets", "note", "end"}),
     "sets": ({"items"}, set()),
     "days": ({"items"}, {"mark"}),
 }
@@ -204,7 +207,7 @@ COLUMNS_MIN, COLUMNS_MAX = 2, 26
 NOTE_TITLE_MAX, NOTE_TEXT_MAX, HIGHLIGHT_LABEL_MAX = 28, 34, 14
 # dots, sets, days: the limits are the contract with the writers that emit them
 DOTS_TITLE_MAX, DOTS_SUB_MAX, DOTS_UNIT_MAX, DOTS_NOTE_MAX = 44, 60, 4, 60
-DOTS_ROWS_MAX, DOTS_VALUES_MAX, DOTS_ROW_LABEL_MAX, DOTS_NOW_TEXT_MAX = 6, 12, 6, 10
+DOTS_POINTS_MIN, DOTS_POINTS_MAX, DOTS_NOW_TEXT_MAX = 2, 72, 10
 DOTS_SETS_MAX, DOTS_SET_LABEL_MAX, DOTS_SET_TEXT_MAX, DOTS_SET_COUNT_MAX = 4, 6, 28, 8
 DOTS_SHAPES = ("round", "square")
 SETS_MAX, SETS_LABEL_MAX, SETS_TEXT_MAX = 5, 24, 12
@@ -461,16 +464,14 @@ class Columns:
 
 
 @dataclass(frozen=True)
-class DotsRow:
-    label: str
-    values: tuple
+class DotsPoint:
+    date: str                   # YYYY-MM-DD
+    value: float
 
 
 @dataclass(frozen=True)
 class DotsNow:
-    row: int
-    value: float
-    text: str
+    text: str                   # labels the last point
 
 
 @dataclass(frozen=True)
@@ -486,12 +487,13 @@ class DotsSet:
 class Dots:
     title: str
     unit: str
-    rows: tuple
+    points: tuple
     sub: str | None = None
     shape: str = "round"
     now: DotsNow | None = None
     sets: tuple = ()
     note: str | None = None
+    end: str | None = None
     type: str = "dots"
 
 
@@ -839,16 +841,35 @@ def _columns(raw, where):
                    notes)
 
 
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _date(value, where):
+    """A calendar date, strictly YYYY-MM-DD (no other ISO form), as a date."""
+    if not isinstance(value, str) or not DATE_RE.fullmatch(value):
+        _fail(where, "must be a date as YYYY-MM-DD")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        _fail(where, "must be a real date")
+
+
 def _dots(raw, where):
-    rows = []
-    for i, it in enumerate(_count(raw["rows"], f"{where}.rows", 0, DOTS_ROWS_MAX)):
-        w = f"{where}.rows[{i}]"
-        _obj(it, w, {"label", "values"})
-        vals = tuple(_num(v, f"{w}.values[{k}]") for k, v in enumerate(
-            _count(it["values"], f"{w}.values", 1, DOTS_VALUES_MAX)))
-        if min(vals) < 0:
-            _fail(f"{w}.values", "must not be negative")
-        rows.append(DotsRow(_str(it["label"], f"{w}.label", limit=DOTS_ROW_LABEL_MAX), vals))
+    points, prev = [], None
+    for i, it in enumerate(_count(raw["points"], f"{where}.points", DOTS_POINTS_MIN, DOTS_POINTS_MAX)):
+        w = f"{where}.points[{i}]"
+        _obj(it, w, {"date", "value"})
+        d = _date(it["date"], f"{w}.date")
+        if prev is not None and d < prev:
+            _fail(f"{w}.date", "must not be before the point above it")
+        prev = d
+        value = _num(it["value"], f"{w}.value")
+        if value < 0:
+            _fail(f"{w}.value", "must not be negative")
+        points.append(DotsPoint(it["date"], value))
+    end = raw.get("end")
+    if end is not None and _date(end, f"{where}.end") < prev:
+        _fail(f"{where}.end", "must not be before the last point")
     sets = []
     for i, it in enumerate(_count(raw.get("sets", []), f"{where}.sets", 0, DOTS_SETS_MAX)):
         w = f"{where}.sets[{i}]"
@@ -860,28 +881,23 @@ def _dots(raw, where):
                             _num(it["value"], f"{w}.value"),
                             _int(it["count"], f"{w}.count", 1, DOTS_SET_COUNT_MAX),
                             _str(it["text"], f"{w}.text", limit=DOTS_SET_TEXT_MAX), done))
-    if not rows and not sets:
-        _fail(where, "needs at least one row or one set")
     now = None
     if raw.get("now") is not None:
         w = f"{where}.now"
-        _obj(raw["now"], w, {"row", "value", "text"})
-        r = _int(raw["now"]["row"], f"{w}.row", 0, max(len(rows) - 1, 0))
-        if not rows:
-            _fail(f"{w}.row", "needs a row")
-        value = _num(raw["now"]["value"], f"{w}.value")
-        if value not in rows[r].values:
-            _fail(f"{w}.value", "must be one of that row's values")
-        now = DotsNow(r, value, _str(raw["now"]["text"], f"{w}.text", limit=DOTS_NOW_TEXT_MAX))
+        _obj(raw["now"], w, {"text"})
+        if sets:
+            _fail(w, "cannot be used together with sets")
+        now = DotsNow(_str(raw["now"]["text"], f"{w}.text", limit=DOTS_NOW_TEXT_MAX))
     shape = raw.get("shape", "round")
     if shape not in DOTS_SHAPES:
         _fail(f"{where}.shape", f"must be one of {', '.join(DOTS_SHAPES)}")
     sub, note = raw.get("sub"), raw.get("note")
     return Dots(_str(raw["title"], f"{where}.title", limit=DOTS_TITLE_MAX),
-                _str(raw["unit"], f"{where}.unit", limit=DOTS_UNIT_MAX), tuple(rows),
+                _str(raw["unit"], f"{where}.unit", limit=DOTS_UNIT_MAX), tuple(points),
                 _str(sub, f"{where}.sub", limit=DOTS_SUB_MAX) if sub is not None else None,
                 shape, now, tuple(sets),
-                _str(note, f"{where}.note", limit=DOTS_NOTE_MAX) if note is not None else None)
+                _str(note, f"{where}.note", limit=DOTS_NOTE_MAX) if note is not None else None,
+                end)
 
 
 def _sets(raw, where):
@@ -1156,7 +1172,6 @@ def _size(block) -> int:
                 + sum(len(n.title) + len(n.text or "") for n in block.notes or ()))
     if isinstance(block, Dots):
         return (len(block.title) + len(block.sub or "") + len(block.unit) + len(block.note or "")
-                + sum(len(r.label) for r in block.rows)
                 + (len(block.now.text) if block.now else 0)
                 + sum(len(s.label) + len(s.text) for s in block.sets))
     if isinstance(block, Sets):

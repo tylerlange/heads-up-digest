@@ -930,53 +930,48 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .col-note.col-note-title, .col-x.col-x-bold { font-weight: 700; }
 
 /* Dots, sets and days (site._dots_px, _sets_px, _days_px count these numbers). A dots block is
-   a plot on one axis: a row a period (18px, 14px on a tight page, growing into spare height
-   to 34px), marks 13px with a 1.5px outline, the now mark 20px with a 2.5px one in the accent
-   (a size and an outline that survive greyscale), sets as 24 x 10 outlined blocks (filled with
-   the accent when done). Every x is a percent of the plot; every height that is not a row is px.
-   Text is 16px, the row labels and the axis 14px. */
+   a time series: value labels, the history (dates left to right, the value up), and a right
+   column for the now text or the set lines. The plot is 92px at least (58px on a tight page,
+   116 and 84 with sets) and grows into spare height to 150px (190 with sets); every other
+   height is fixed px. Marks are 10px with a 1.5px outline, the now mark 12px with a 2px one in
+   the accent (a size and an outline that survive greyscale). Every x and y inside the plot is
+   a percent of it; the size of a mark and every push is px. Text is 16px, the labels 14px. */
 .blocks:has(.b-dots, .b-days) { display: flex; flex-direction: column; }
-.b-dots { --rh: 18px; --lab: 0px; flex: 0 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
-.fit-tight .b-dots { --rh: 14px; }
+.b-dots { flex: 1 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
+.b-dots.dots-sets { flex-grow: 1.5; }
 .b-dots + .b-dots { border-top: var(--rule-thick); padding-top: 5px; }
-.dots-lab-30 { --lab: 30px; } .dots-lab-40 { --lab: 40px; } .dots-lab-52 { --lab: 52px; }
-.dots-lab-64 { --lab: 64px; } .dots-lab-76 { --lab: 76px; }
-.dots-n1 { flex-grow: 1; } .dots-n2 { flex-grow: 2; } .dots-n3 { flex-grow: 3; }
-.dots-n4 { flex-grow: 4; } .dots-n5 { flex-grow: 5; } .dots-n6 { flex-grow: 6; }
 .dots-title { margin: 0; font-size: 19px; line-height: 1.2; font-weight: 800; }
 .dots-sub { margin: 0; font-size: 16px; line-height: 1.25; }
 .dots-plot { flex: 1 1 auto; display: flex; flex-direction: column; margin-top: 4px; }
 .fit-tight .dots-plot { margin-top: 2px; }
 .fit-tight .b-dots + .b-dots { padding-top: 3px; }
-.fit-tight .dots-axis { height: 18px; }
+.dots-plot svg { overflow: visible; }
+.dots-body { flex: 1 1 auto; max-height: 150px; display: flex; align-items: stretch; }
+.dots-sets .dots-body { max-height: 190px; }
+.dots-min-t, .fit-tight .dots-min-n { display: none; }
+.fit-tight .dots-min-t { display: block; }
+.dots-min, .dots-sp { flex: none; display: block; }
+.dots-col { flex: none; position: relative; }
+.dots-yl, .dots-side { position: absolute; top: 0; left: 0; height: 100%; }
+.dots-hist { flex: 1 1 0; min-width: 0; position: relative; }
+.dots-full, .dots-in { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.dots-in { left: 8px; width: calc(100% - 16px); }
+.dots-xrow { display: flex; flex: none; height: 22px; }
+.fit-tight .dots-xrow { height: 21px; }
 .fit-tight .dots-note { margin-top: 2px; }
 .fit-tight .b-sets { line-height: 19px; }
-.dots-rows { flex: 1 1 auto; position: relative; display: flex; flex-direction: column; }
-.dots-n1 .dots-rows { max-height: 44px; } .dots-n2 .dots-rows { max-height: 88px; }
-.dots-n3 .dots-rows { max-height: 132px; } .dots-n4 .dots-rows { max-height: 176px; }
-.dots-n5 .dots-rows { max-height: 220px; } .dots-n6 .dots-rows { max-height: 264px; }
-.dots-row { flex: 1 1 var(--rh); min-height: 0; display: flex; align-items: stretch; position: relative; z-index: 1; }
-.dots-srow { flex: 0 0 auto; align-items: flex-start; }
-.dots-rl { flex: 0 0 var(--lab); align-self: center; font-size: 14px; line-height: 1.25; font-weight: 700; overflow: visible; white-space: nowrap; }
-.dots-pl { flex: 1 1 0; min-width: 0; display: block; overflow: visible; }
-.dots-pl svg, .dots-over svg { overflow: visible; }
-.dots-srow .dots-pl { flex: 1 1 0; }
-.dots-head, .dots-axis { display: flex; flex: none; }
-.dots-head { height: 22px; }
-.dots-axis { height: 20px; }
-.dots-head::before, .dots-axis::before { content: ""; flex: 0 0 var(--lab); }
-.dots-over { position: absolute; top: 0; left: var(--lab); width: calc(100% - var(--lab)); height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
 .gfx-mask { fill: var(--paper); stroke: none; }
-.dots-g { stroke: #9a9a9a; stroke-width: 1; shape-rendering: crispEdges; }
+.dots-g { stroke: #b4b4b4; stroke-width: 1; shape-rendering: crispEdges; }
+.dots-vs { stroke: #6a6a6a; stroke-width: 1; stroke-dasharray: 3 3; shape-rendering: crispEdges; }
 .dots-m { fill: #a8a8a8; stroke: var(--ink); stroke-width: 1.5; }
 .dots-m.dots-now { fill: var(--accent); stroke-width: 2; }
 .dots-sb { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
 .dots-sb.dots-done { fill: var(--accent); }
-.dots-ref { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+.dots-ref { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .dots-ax { stroke: var(--ink); stroke-width: 2; shape-rendering: crispEdges; }
-.dots-t, .dots-note-t, .dots-tl, .days-hi, .days-lo, .days-kt { font-family: var(--font); fill: var(--ink); }
+.dots-mt { stroke: var(--ink); stroke-width: 1.5; shape-rendering: crispEdges; }
+.dots-t, .dots-tl, .days-hi, .days-lo, .days-kt { font-family: var(--font); fill: var(--ink); }
 .dots-t { font-size: 16px; font-weight: 800; }
-.dots-note-t { font-size: 16px; font-weight: 500; }
 .dots-tl { font-size: 14px; font-weight: 600; }
 .dots-note { margin: 4px 0 0; font-size: 16px; line-height: 19px; font-weight: 500; }
 
