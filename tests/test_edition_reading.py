@@ -763,6 +763,17 @@ class TestFreshness(BrowserCase):
             return f.count("stamp.json") >= 3
         self.assertTrue(c.wait_for(returned, step=0.2))
 
+    def test_a_return_while_a_check_is_in_flight_asks_again(self):
+        """Two returns in one tick: the second finds the first check still
+        unanswered and must not be dropped, or a build that landed between
+        them goes unseen until the next return."""
+        c, f = self.chrome, self.front
+        c.goto(f.url("a-1.html"))
+        self.assertTrue(c.wait_for(lambda: f.count("stamp.json") >= 1))
+        c.eval("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));"
+               "document.dispatchEvent(new Event('visibilitychange'))")
+        self.assertTrue(c.wait_for(lambda: f.count("stamp.json") >= 3))
+
     def test_the_stamp_is_fetched_without_the_cache(self):
         c, f = self.chrome, self.front
         c.goto(f.url("a-1.html"))
