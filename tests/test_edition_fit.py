@@ -594,7 +594,8 @@ class TestCssMatchesTheEstimate(unittest.TestCase):
 NEED_JS = """(() => {
   const st = document.createElement('style');
   st.textContent = 'body{min-height:0!important}.blocks{flex:0 0 auto!important}' +
-                   '.b-spark,.spark-big,.b-columns,.columns-big{flex:0 0 auto!important}';
+                   '.b-spark,.spark-big,.b-columns,.columns-big{flex:0 0 auto!important}' +
+                   '.b-dots,.dots-plot,.dots-rows,.b-days,.brief,.brief-graphic{flex:0 0 auto!important}';
   document.head.appendChild(st);
   const nav = document.querySelector('nav');
   return nav ? nav.getBoundingClientRect().bottom

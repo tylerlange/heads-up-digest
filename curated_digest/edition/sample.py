@@ -99,6 +99,18 @@ CARDS = {
             {"title": "This week", "blocks": [
                 {"type": "table", "columns": ["Day", "High", "Low"],
                  "rows": [["Mon", "4", "-3"], ["Tue", "6", "-1"], ["Wed", "5", "-2"]]},
+                {"type": "days", "items": [
+                    {"label": "Mon", "high": 4, "low": -3, "chance": 10, "sky": "sunny"},
+                    {"label": "Tue", "high": 6, "low": -1, "chance": 40, "sky": "snow"},
+                    {"label": "Wed", "high": 5, "low": -2, "chance": None, "sky": "cloudy"}],
+                 "mark": {"value": 0, "text": "0C freezing"}}]},
+            {"title": "Sessions", "blocks": [
+                {"type": "dots", "title": "Rowing, 12 min piece", "unit": "m/m",
+                 "rows": [{"label": "Oct", "values": [152, 148]},
+                          {"label": "Nov", "values": [155, 161, 147]}],
+                 "now": {"row": 1, "value": 161, "text": "161 m/m"},
+                 "sets": [{"label": "Next", "value": 165, "count": 2, "text": "same pace"}]},
+                {"type": "sets", "items": [{"label": "Goblet squat", "count": 4, "text": "8-10"}]},
                 {"type": "quote", "text": "The best time to plant a tree was twenty years ago.",
                  "source": "Proverb"}]},
         ],

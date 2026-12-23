@@ -928,3 +928,104 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .col-value, .col-note, .col-x { font-family: var(--font); font-size: 16px; font-weight: 700; fill: var(--ink); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 .col-note, .col-x { font-weight: 500; }
 .col-note.col-note-title, .col-x.col-x-bold { font-weight: 700; }
+
+/* Dots, sets and days (site._dots_px, _sets_px, _days_px count these numbers). A dots block is
+   a plot on one axis: a row a period (18px, 14px on a tight page, growing into spare height
+   to 34px), marks 13px with a 1.5px outline, the now mark 20px with a 2.5px one in the accent
+   (a size and an outline that survive greyscale), sets as 24 x 10 outlined blocks (filled with
+   the accent when done). Every x is a percent of the plot; every height that is not a row is px.
+   Text is 16px, the row labels and the axis 14px. */
+.blocks:has(.b-dots, .b-days) { display: flex; flex-direction: column; }
+.b-dots { --rh: 18px; --lab: 0px; flex: 0 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
+.fit-tight .b-dots { --rh: 14px; }
+.b-dots + .b-dots { border-top: var(--rule-thick); padding-top: 5px; }
+.dots-lab-30 { --lab: 30px; } .dots-lab-40 { --lab: 40px; } .dots-lab-52 { --lab: 52px; }
+.dots-lab-64 { --lab: 64px; } .dots-lab-76 { --lab: 76px; }
+.dots-n1 { flex-grow: 1; } .dots-n2 { flex-grow: 2; } .dots-n3 { flex-grow: 3; }
+.dots-n4 { flex-grow: 4; } .dots-n5 { flex-grow: 5; } .dots-n6 { flex-grow: 6; }
+.dots-title { margin: 0; font-size: 19px; line-height: 1.2; font-weight: 800; }
+.dots-sub { margin: 0; font-size: 16px; line-height: 1.25; }
+.dots-plot { flex: 1 1 auto; display: flex; flex-direction: column; margin-top: 4px; }
+.fit-tight .dots-plot { margin-top: 2px; }
+.fit-tight .b-dots + .b-dots { padding-top: 3px; }
+.fit-tight .dots-axis { height: 18px; }
+.fit-tight .dots-note { margin-top: 2px; }
+.fit-tight .b-sets { line-height: 19px; }
+.dots-rows { flex: 1 1 auto; position: relative; display: flex; flex-direction: column; }
+.dots-n1 .dots-rows { max-height: 44px; } .dots-n2 .dots-rows { max-height: 88px; }
+.dots-n3 .dots-rows { max-height: 132px; } .dots-n4 .dots-rows { max-height: 176px; }
+.dots-n5 .dots-rows { max-height: 220px; } .dots-n6 .dots-rows { max-height: 264px; }
+.dots-row { flex: 1 1 var(--rh); min-height: 0; display: flex; align-items: stretch; position: relative; z-index: 1; }
+.dots-srow { flex: 0 0 auto; align-items: flex-start; }
+.dots-rl { flex: 0 0 var(--lab); align-self: center; font-size: 14px; line-height: 1.25; font-weight: 700; overflow: visible; white-space: nowrap; }
+.dots-pl { flex: 1 1 0; min-width: 0; display: block; overflow: visible; }
+.dots-pl svg, .dots-over svg { overflow: visible; }
+.dots-srow .dots-pl { flex: 1 1 0; }
+.dots-head, .dots-axis { display: flex; flex: none; }
+.dots-head { height: 22px; }
+.dots-axis { height: 20px; }
+.dots-head::before, .dots-axis::before { content: ""; flex: 0 0 var(--lab); }
+.dots-over { position: absolute; top: 0; left: var(--lab); width: calc(100% - var(--lab)); height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
+.gfx-mask { fill: var(--paper); stroke: none; }
+.dots-g { stroke: #9a9a9a; stroke-width: 1; shape-rendering: crispEdges; }
+.dots-m { fill: #a8a8a8; stroke: var(--ink); stroke-width: 1.5; }
+.dots-m.dots-now { fill: var(--accent); stroke-width: 2; }
+.dots-sb { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.dots-sb.dots-done { fill: var(--accent); }
+.dots-ref { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+.dots-ax { stroke: var(--ink); stroke-width: 2; shape-rendering: crispEdges; }
+.dots-t, .dots-note-t, .dots-tl, .days-hi, .days-lo, .days-kt { font-family: var(--font); fill: var(--ink); }
+.dots-t { font-size: 16px; font-weight: 800; }
+.dots-note-t { font-size: 16px; font-weight: 500; }
+.dots-tl { font-size: 14px; font-weight: 600; }
+.dots-note { margin: 4px 0 0; font-size: 16px; line-height: 19px; font-weight: 500; }
+
+/* Sets: a label, small outlined blocks and a text. Three aligned columns when the widest of each
+   fits one line at 360px, else two lines an item (site._sets_wide). */
+.b-sets { margin: 0 0 var(--gap-block); font-size: 16px; line-height: 20px; }
+.b-sets.sets-wide { display: grid; grid-template-columns: auto auto 1fr; column-gap: 10px; row-gap: 1px; align-items: center; }
+.sets-k { display: block; overflow: visible; }
+.sets-t { font-weight: 700; }
+.sets-it + .sets-it { margin-top: 6px; }
+.sets-r { display: flex; align-items: center; justify-content: space-between; column-gap: 10px; }
+.sets-l { min-width: 0; }
+
+/* Days: a row a day (44px, 34px on a tight page, 30px compact; they grow into spare height). A
+   glyph, the day, a chance column when any day has one, and a bar on one scale: white under
+   the mark, the accent over it, a dashed line at the mark when it is inside the range. */
+.b-days { --dh: 44px; --dl: 48px; --sk: 40px; --cw: 0px; flex: 1 1 auto; display: flex; flex-direction: column; border-top: var(--rule-thick); margin: 0 0 var(--gap-block); }
+.fit-tight .b-days { --dh: 34px; }
+.b-days.days-compact { --dh: 30px; --sk: 32px; }
+.b-days.days-wet { --cw: 46px; }
+.days-dl-40 { --dl: 40px; } .days-dl-48 { --dl: 48px; } .days-dl-56 { --dl: 56px; }
+.days-dl-64 { --dl: 64px; } .days-dl-72 { --dl: 72px; }
+.days-row { flex: 1 0 var(--dh); min-height: 0; display: grid; grid-template-columns: var(--dl) var(--sk) minmax(0, 1fr); column-gap: 4px; align-items: center; border-bottom: var(--rule); }
+.days-wet .days-row { grid-template-columns: var(--dl) var(--sk) var(--cw) minmax(0, 1fr); }
+.days-row:last-of-type { border-bottom: 0; }
+.days-d { font-size: 18px; line-height: 1.35; font-weight: 800; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.days-compact .days-d { font-size: 17px; }
+.days-sky { display: block; overflow: visible; }
+.days-c { font-style: normal; font-size: 18px; font-weight: 800; }
+.days-p { position: relative; align-self: stretch; min-width: 0; }
+.days-pl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.days-pl svg { overflow: visible; }
+.days-fz { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+.days-w { fill: var(--paper); stroke: none; }
+.days-a { fill: var(--accent); stroke: none; }
+.days-o { fill: none; stroke: var(--ink); stroke-width: 2; }
+.days-pin { fill: var(--ink); }
+.days-hi { font-size: 20px; font-weight: 800; }
+.days-lo { font-size: 18px; font-weight: 500; }
+.days-compact .days-hi, .days-compact .days-lo { font-size: 17px; }
+.days-key { flex: none; height: 20px; display: flex; padding-left: calc(var(--dl) + var(--sk) + 8px); }
+.days-wet .days-key { padding-left: calc(var(--dl) + var(--sk) + var(--cw) + 12px); }
+.days-key .days-pl { position: static; flex: 1 1 0; height: 100%; }
+.days-kt { font-size: 16px; font-weight: 600; }
+
+/* In brief: an item's days block under it (site._brief_graphics). The page is a flex column
+   and the block takes the spare height; an item after it has its 1px rule as ever. */
+.blocks:has(.brief-graphic) { display: flex; flex-direction: column; }
+.blocks:has(.brief-graphic) > .brief { flex: 1 1 auto; display: flex; flex-direction: column; }
+.brief-graphic { flex: 1 1 auto; display: flex; flex-direction: column; }
+.brief-graphic .b-days { margin: 0; }
+.brief-graphic + .brief-item { border-top: var(--rule); }

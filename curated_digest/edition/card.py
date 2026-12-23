@@ -22,9 +22,10 @@ is from this build (within 26 hours before it, 10 minutes after), so an old
 sit-out replayed by a stuck writer is a failure, not a quiet day (R36).
 
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
-spark, layers, rows, counts, columns (BLOCK_KEYS below is the whole schema). `quotes`,
-`bars`, `spark`, `counts` and `columns` are data graphics (an instrument panel, bars, one
-trend line, rows of counts against a target, a column chart). Like `ask` they
+spark, layers, rows, counts, columns, dots, sets, days (BLOCK_KEYS below is the whole
+schema). `quotes`, `bars`, `spark`, `counts`, `columns`, `dots`, `sets` and `days` are data
+graphics (an instrument panel, bars, one trend line, rows of counts against a target, a
+column chart, marks along a shared axis, small outlined blocks, a bar a day). Like `ask` they
 are never accepted from a model (NOT_MODEL_BLOCKS): a deterministic writer
 computes them. `rows` is a short stack of status lines, 1 to ROWS_MAX of
 `{"label": <str>, "text": <str>, "tag": <optional str>, "tone": <optional
@@ -72,6 +73,19 @@ the accent), `highlight_label`, `usual` (a dashed reference), `x_start` and `not
 (1 or 2 `{"at": <position along values, 0 the first column's centre>, "title",
 "text"?}`; one at most inside the chart and one at most ahead of it, `at` past the last
 column).
+
+A `dots` is a plot of marks along one axis: `title`, `unit`, optional `sub`, `shape`
+("round" or "square") and `note`, up to DOTS_ROWS_MAX `rows` (`{"label", "values"}`: one row
+a period, one mark a value), an optional `now` (`{"row": <index into rows>, "value": <a
+value of that row>, "text"}`: the accent mark with a dashed line up to its text) and up to
+DOTS_SETS_MAX `sets` (`{"label", "value", "count", "text", "done"?}`: `count` outlined blocks
+stacked at a value, filled with the accent when done). It has at least one row or set; the
+axis is computed by the renderer. A `sets` is 1 to SETS_MAX items `{"label", "count",
+"text"}`: a label, `count` small outlined blocks and a short text. A `days` is
+DAYS_MIN to DAYS_MAX items `{"label", "high", "low"?, "chance"?, "sky"}` (integers; `low` or
+`chance` null or absent for none; `sky` one of DAYS_SKY), one bar a day from low to high,
+and an optional `mark` (`{"value": <int>, "text"}`): the bar is white below it and the accent
+above it, and the line is drawn only when the mark lies inside the range the days span.
 
 A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
@@ -138,11 +152,15 @@ BLOCK_KEYS = {
     "counts": ({"items"}, set()),
     "columns": ({"label", "values"}, {"highlight", "highlight_label", "usual", "x_start",
                                       "notes"}),
+    "dots": ({"title", "unit", "rows"}, {"sub", "shape", "now", "sets", "note"}),
+    "sets": ({"items"}, set()),
+    "days": ({"items"}, {"mark"}),
 }
 # Keys a model reply may not carry anywhere (model_writer.check_reply).
 MODEL_REFUSED_KEYS = ("recap", "then")
 # Blocks a model writer may not emit (model_writer.check_reply).
-NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark", "rows", "counts", "columns")
+NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark", "rows", "counts", "columns", "dots", "sets",
+                    "days")
 
 # The `rows` block: short status lines, each a small-caps label over a sentence,
 # with an optional tag at the right. Capped at six so a stack of them still fits
@@ -184,6 +202,16 @@ TEXT_MARKS = ("key", "doubt")
 COUNTS_MAX, COUNT_LABEL_MAX, COUNT_MAX, COUNT_TARGET_MAX, COUNT_STRETCH_MAX = 4, 12, 999, 40, 60
 COLUMNS_MIN, COLUMNS_MAX = 2, 26
 NOTE_TITLE_MAX, NOTE_TEXT_MAX, HIGHLIGHT_LABEL_MAX = 28, 34, 14
+# dots, sets, days: the limits are the contract with the writers that emit them
+DOTS_TITLE_MAX, DOTS_SUB_MAX, DOTS_UNIT_MAX, DOTS_NOTE_MAX = 44, 60, 4, 60
+DOTS_ROWS_MAX, DOTS_VALUES_MAX, DOTS_ROW_LABEL_MAX, DOTS_NOW_TEXT_MAX = 6, 12, 6, 10
+DOTS_SETS_MAX, DOTS_SET_LABEL_MAX, DOTS_SET_TEXT_MAX, DOTS_SET_COUNT_MAX = 4, 6, 28, 8
+DOTS_SHAPES = ("round", "square")
+SETS_MAX, SETS_LABEL_MAX, SETS_TEXT_MAX = 5, 24, 12
+DAYS_MIN, DAYS_MAX, DAY_LABEL_MAX, DAY_MARK_TEXT_MAX = 3, 7, 6, 14
+DAY_TEMP_MIN, DAY_TEMP_MAX = -99, 150
+DAYS_SKY = ("sunny", "mostly-sunny", "partly-sunny", "cloudy", "rain", "snow", "storms", "fog",
+            "ice")
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -430,6 +458,76 @@ class Columns:
     x_start: str | None = None
     notes: tuple | None = None
     type: str = "columns"
+
+
+@dataclass(frozen=True)
+class DotsRow:
+    label: str
+    values: tuple
+
+
+@dataclass(frozen=True)
+class DotsNow:
+    row: int
+    value: float
+    text: str
+
+
+@dataclass(frozen=True)
+class DotsSet:
+    label: str
+    value: float
+    count: int
+    text: str
+    done: bool = False
+
+
+@dataclass(frozen=True)
+class Dots:
+    title: str
+    unit: str
+    rows: tuple
+    sub: str | None = None
+    shape: str = "round"
+    now: DotsNow | None = None
+    sets: tuple = ()
+    note: str | None = None
+    type: str = "dots"
+
+
+@dataclass(frozen=True)
+class SetsItem:
+    label: str
+    count: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Sets:
+    items: tuple
+    type: str = "sets"
+
+
+@dataclass(frozen=True)
+class Day:
+    label: str
+    high: int
+    sky: str
+    low: int | None = None
+    chance: int | None = None
+
+
+@dataclass(frozen=True)
+class DayMark:
+    value: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Days:
+    items: tuple
+    mark: DayMark | None = None
+    type: str = "days"
 
 
 @dataclass(frozen=True)
@@ -741,6 +839,88 @@ def _columns(raw, where):
                    notes)
 
 
+def _dots(raw, where):
+    rows = []
+    for i, it in enumerate(_count(raw["rows"], f"{where}.rows", 0, DOTS_ROWS_MAX)):
+        w = f"{where}.rows[{i}]"
+        _obj(it, w, {"label", "values"})
+        vals = tuple(_num(v, f"{w}.values[{k}]") for k, v in enumerate(
+            _count(it["values"], f"{w}.values", 1, DOTS_VALUES_MAX)))
+        if min(vals) < 0:
+            _fail(f"{w}.values", "must not be negative")
+        rows.append(DotsRow(_str(it["label"], f"{w}.label", limit=DOTS_ROW_LABEL_MAX), vals))
+    sets = []
+    for i, it in enumerate(_count(raw.get("sets", []), f"{where}.sets", 0, DOTS_SETS_MAX)):
+        w = f"{where}.sets[{i}]"
+        _obj(it, w, {"label", "value", "count", "text"}, {"done"})
+        done = it.get("done", False)
+        if not isinstance(done, bool):
+            _fail(f"{w}.done", "must be true or false")
+        sets.append(DotsSet(_str(it["label"], f"{w}.label", required=False, limit=DOTS_SET_LABEL_MAX),
+                            _num(it["value"], f"{w}.value"),
+                            _int(it["count"], f"{w}.count", 1, DOTS_SET_COUNT_MAX),
+                            _str(it["text"], f"{w}.text", limit=DOTS_SET_TEXT_MAX), done))
+    if not rows and not sets:
+        _fail(where, "needs at least one row or one set")
+    now = None
+    if raw.get("now") is not None:
+        w = f"{where}.now"
+        _obj(raw["now"], w, {"row", "value", "text"})
+        r = _int(raw["now"]["row"], f"{w}.row", 0, max(len(rows) - 1, 0))
+        if not rows:
+            _fail(f"{w}.row", "needs a row")
+        value = _num(raw["now"]["value"], f"{w}.value")
+        if value not in rows[r].values:
+            _fail(f"{w}.value", "must be one of that row's values")
+        now = DotsNow(r, value, _str(raw["now"]["text"], f"{w}.text", limit=DOTS_NOW_TEXT_MAX))
+    shape = raw.get("shape", "round")
+    if shape not in DOTS_SHAPES:
+        _fail(f"{where}.shape", f"must be one of {', '.join(DOTS_SHAPES)}")
+    sub, note = raw.get("sub"), raw.get("note")
+    return Dots(_str(raw["title"], f"{where}.title", limit=DOTS_TITLE_MAX),
+                _str(raw["unit"], f"{where}.unit", limit=DOTS_UNIT_MAX), tuple(rows),
+                _str(sub, f"{where}.sub", limit=DOTS_SUB_MAX) if sub is not None else None,
+                shape, now, tuple(sets),
+                _str(note, f"{where}.note", limit=DOTS_NOTE_MAX) if note is not None else None)
+
+
+def _sets(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, SETS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "count", "text"})
+        out.append(SetsItem(_str(it["label"], f"{w}.label", limit=SETS_LABEL_MAX),
+                            _int(it["count"], f"{w}.count", 1, DOTS_SET_COUNT_MAX),
+                            _str(it["text"], f"{w}.text", limit=SETS_TEXT_MAX)))
+    return Sets(tuple(out))
+
+
+def _days(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", DAYS_MIN, DAYS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "high", "sky"}, {"low", "chance"})
+        high = _int(it["high"], f"{w}.high", DAY_TEMP_MIN, DAY_TEMP_MAX)
+        low, chance = it.get("low"), it.get("chance")
+        if low is not None:
+            _int(low, f"{w}.low", DAY_TEMP_MIN, DAY_TEMP_MAX)
+            if low > high:
+                _fail(f"{w}.low", "must not be above the high")
+        if chance is not None:
+            _int(chance, f"{w}.chance", 0, 100)
+        if it["sky"] not in DAYS_SKY:
+            _fail(f"{w}.sky", f"must be one of {', '.join(DAYS_SKY)}")
+        out.append(Day(_str(it["label"], f"{w}.label", limit=DAY_LABEL_MAX), high, it["sky"],
+                       low, chance))
+    mark = None
+    if raw.get("mark") is not None:
+        w = f"{where}.mark"
+        _obj(raw["mark"], w, {"value", "text"})
+        mark = DayMark(_int(raw["mark"]["value"], f"{w}.value", DAY_TEMP_MIN, DAY_TEMP_MAX),
+                       _str(raw["mark"]["text"], f"{w}.text", limit=DAY_MARK_TEXT_MAX))
+    return Days(tuple(out), mark)
+
+
 def _text(raw, where):
     """A paragraph and its optional marks: a role opens a part; a figure, a caption or a
     mark needs one; a caption needs a figure; a figure is for a part, not a mark."""
@@ -817,6 +997,12 @@ def _block(raw, where):
         return _counts(raw, where)
     if kind == "columns":
         return _columns(raw, where)
+    if kind == "dots":
+        return _dots(raw, where)
+    if kind == "sets":
+        return _sets(raw, where)
+    if kind == "days":
+        return _days(raw, where)
     if kind == "list":
         items = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
@@ -968,6 +1154,15 @@ def _size(block) -> int:
     if isinstance(block, Columns):
         return (len(block.label) + len(block.highlight_label or "") + len(block.x_start or "")
                 + sum(len(n.title) + len(n.text or "") for n in block.notes or ()))
+    if isinstance(block, Dots):
+        return (len(block.title) + len(block.sub or "") + len(block.unit) + len(block.note or "")
+                + sum(len(r.label) for r in block.rows)
+                + (len(block.now.text) if block.now else 0)
+                + sum(len(s.label) + len(s.text) for s in block.sets))
+    if isinstance(block, Sets):
+        return sum(len(i.label) + len(i.text) for i in block.items)
+    if isinstance(block, Days):
+        return sum(len(i.label) for i in block.items) + (len(block.mark.text) if block.mark else 0)
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
 
