@@ -3567,7 +3567,7 @@ class TestCli(EditionCase):
         self.assertEqual(self.run_cli("check")[0], 0)
         rc, out, _ = self.run_cli("build", "--date", "2026-01-05")
         self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(out)["ok"], ["almanac", "reading", "numbers"])
+        self.assertEqual(json.loads(out)["ok"], ["almanac", "reading", "numbers", "trail"])
         site_dir = self.state / "edition" / "site"
         self.assertTrue((site_dir / "index.html").is_file())
         self.assertTrue((site_dir / "almanac-2.html").is_file())
