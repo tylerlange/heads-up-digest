@@ -38,6 +38,7 @@ because the stored file is read back from disk. Nothing from a card is ever
 emitted as markup.
 """
 import dataclasses
+import functools
 import hashlib
 import html
 import json
@@ -671,6 +672,442 @@ def _spark_block(b) -> str:
             f'{_spark_chart(b)}</figure>')
 
 
+# Marked text: a paragraph with a role is a "part" (the role, and a figure, in a margin
+# beside the prose), a key paragraph is a full-width field, a doubt a part with a striped
+# edge. The estimate below (_marked_geom) measures what the theme draws; the numbers
+# are in theme.css under "Marked text" and tests.test_edition_fit pins them.
+PART_MARGIN = {False: 84, True: 82}    # the role column, on a wide and on a narrow phone
+PART_GAP = {False: 10, True: 8}
+PART_PROSE = {False: 17, True: 16}     # a part's prose; a key is 19px bold, 18px narrow
+KEY_SIZE = {False: 19, True: 18}
+ROLE_PX = 16
+ROLE_LINE_PX = 19.2                    # 16px at line-height 1.2
+DOUBT_INSET_PX = 20                    # the doubt's striped edge and its clearance, left of the role
+FIGURE_SIZES = (28, 22, 20, 16)
+
+
+def _marked(b) -> bool:
+    return isinstance(b, cardmod.Text) and b.role is not None
+
+
+def _role_word_px(word) -> float:
+    return _tw(word, ROLE_PX, True)
+
+
+def _role_lines(role, width) -> int:
+    """Lines the role takes in `width`px; a word wider than that does not fit
+    (the theme then puts the role on a line of its own, above the prose)."""
+    space = _tw(" ", ROLE_PX, True)
+    lines, x = 1, 0.0
+    for word in role.split():
+        w = _role_word_px(word)
+        if x and x + space + w > width:
+            lines, x = lines + 1, 0.0
+        x += (space if x else 0) + w
+    return lines
+
+
+def _role_wide(b, narrow) -> bool:
+    """The role has a word wider than its column, so it goes above the prose."""
+    room = PART_MARGIN[narrow] - (DOUBT_INSET_PX if b.mark == "doubt" else 0)
+    return any(_role_word_px(w) > room for w in b.role.split())
+
+
+def _figure_size(figure, narrow) -> int:
+    """The largest size, from 28px (22px over five characters), at which the figure
+    fits the column on one line."""
+    sizes = FIGURE_SIZES[(1 if len(figure) > 5 else 0):]
+    return next((s for s in sizes if 1.05 * _tw(figure, s, True) <= PART_MARGIN[narrow]),
+                sizes[-1])
+
+
+def _marked_text(b, marks) -> str:
+    sup = "".join(f'<sup class="src-mark">[{int(n)}]</sup>' for n in marks)
+    prose = f'<p class="b-text">{_lines(b.text)}{sup}</p>'
+    role = f'<h2 class="part-role">{_e(b.role)}</h2>'
+    if b.mark == "key":
+        return f'<section class="b-key">{role}{prose}</section>'
+    num = ""
+    if b.figure:
+        num += (f'<span class="part-fig fig-{_figure_size(b.figure, False)} '
+                f'fig-n{_figure_size(b.figure, True)}">{_e(b.figure)}</span>')
+    if b.caption:
+        num += f'<span class="part-cap">{_e(b.caption)}</span>'
+    cls = "b-part" + (" b-doubt" if b.mark == "doubt" else "")
+    cls += "".join(f" role-wide{s}" for s, n in (("", False), ("-n", True)) if _role_wide(b, n))
+    cls += "" if num else " part-solo"
+    return (f'<section class="{cls}"><div class="part-side">{role}'
+            + (f'<div class="part-num">{num}</div>' if num else "") + f'</div>{prose}</section>')
+
+
+# Counts: one row a count, blocks done and to go against a target line every row shares.
+# The plot (blocks and the line) is stretched to the page width with non-scaling strokes;
+# the text is an overlay positioned in percent, like the spark. Row heights are fixed in
+# px, so the estimate (_counts_px) is exact.
+COUNT_VW = 368                  # the plot's viewBox width; a 412px page is 368px of content
+COUNT_TOP_PX = 22               # the first row's "target" label
+COUNT_ROW_PX = 80               # a row: the header line, then the blocks
+COUNT_STACK_PX = 22             # a stretch label that does not fit beside the count has a line
+COUNT_HEAD_Y, COUNT_BLOCK_Y, COUNT_BLOCK_H = 25, 36, 36
+COUNT_ZONE, COUNT_PITCH, COUNT_MIN_PITCH = 92, 21.4, 7.5   # past the line: width, block pitch, narrowest pitch
+COUNT_TIGHT_PX = 324            # the narrowest content width, for deciding what fits beside what
+
+
+def _count_beyond(it) -> int:
+    """Blocks drawn past the line: the stretch, or with none the blocks done above the target
+    (as many as the default zone holds; the number says the rest)."""
+    if it.stretch:
+        return it.stretch - it.target
+    return min(max(it.count - it.target, 0), int((COUNT_ZONE - 6) / COUNT_PITCH))
+
+
+def _count_stacked(it) -> bool:
+    """The stretch label does not fit on the count's line (at the narrowest page)."""
+    if not it.stretch:
+        return False
+    left = (_tw(it.label, 19, True) + 12 + 1.04 * _tw(str(it.count), 30, True) + 6
+            + _tw(f"of {it.target}", 19, True))
+    return left + 14 + _tw(f"stretch {it.stretch}", 16) > COUNT_TIGHT_PX
+
+
+def _count_row_px(b, i) -> float:
+    return ((COUNT_TOP_PX if i == 0 else 0) + COUNT_STACK_PX * _count_stacked(b.items[i])
+            + COUNT_ROW_PX)
+
+
+def _counts_px(b) -> float:
+    return sum(_count_row_px(b, i) for i in range(len(b.items)))
+
+
+def _count_line_x(b) -> tuple:
+    """(the target line's x, the pitch of the blocks past it), in plot units. The line
+    leaves room for the most blocks any row draws past it, at a pitch of at most 21.4 and,
+    past four blocks, at least 7.5 where the widest target allows (never a zone under the
+    default: the "stretch n" label sits in it)."""
+    most = max(_count_beyond(it) for it in b.items)
+    if not most:
+        return COUNT_VW - 14, COUNT_PITCH
+    zone = COUNT_ZONE
+    if most > (COUNT_ZONE - 6) / COUNT_PITCH:
+        zone = max(min(COUNT_MIN_PITCH * most + 6,
+                       COUNT_VW - 7 * max(it.target for it in b.items) - 10), COUNT_ZONE)
+    return COUNT_VW - zone, min(COUNT_PITCH, (zone - 6) / most)
+
+
+def _counts_block(b) -> str:
+    line, beyond_pitch = _count_line_x(b)
+    rows = []
+    for i, it in enumerate(b.items):
+        top = COUNT_TOP_PX if i == 0 else 0
+        stacked = _count_stacked(it)
+        y0 = top + COUNT_STACK_PX * stacked
+        h = _count_row_px(b, i)
+        by = y0 + COUNT_BLOCK_Y
+        pitch = (line - 6) / it.target
+        gap = 3 if pitch >= 7 else 1.5
+        plot = []
+        for k in range(it.target):
+            x = 1 + k * pitch
+            if k < it.count:
+                plot.append(f'<rect class="count-done" x="{_n(x)}" y="{by}" width="{_n(pitch - gap)}" '
+                            f'height="{COUNT_BLOCK_H}"/>')
+            else:   # the 2px outline is drawn inside the block's box
+                plot.append(f'<rect class="count-todo" x="{_n(x + 1)}" y="{by + 1}" '
+                            f'width="{_n(pitch - gap - 2)}" height="{COUNT_BLOCK_H - 2}"/>')
+        n_beyond = _count_beyond(it)
+        done_beyond = min(it.count, it.stretch or it.count) - it.target
+        for k in range(n_beyond):
+            x = line + 6 + k * beyond_pitch
+            gap_b = 3 if beyond_pitch >= 7 else 1.5
+            if k < done_beyond:
+                plot.append(f'<rect class="count-done" x="{_n(x)}" y="{by}" '
+                            f'width="{_n(beyond_pitch - gap_b)}" height="{COUNT_BLOCK_H}"/>')
+            else:   # blocks too narrow for a dashed outline have a fine solid one
+                fine = " count-fine" if beyond_pitch < 9 else ""
+                plot.append(f'<rect class="count-more{fine}" x="{_n(x + 1)}" y="{by + 1}" '
+                            f'width="{_n(beyond_pitch - gap_b - 2)}" height="{COUNT_BLOCK_H - 2}"/>')
+        plot.append(f'<line class="count-line" x1="{_n(line)}" y1="{21 if i == 0 else 0}" '
+                    f'x2="{_n(line)}" y2="{h}"/>')
+        base = y0 + COUNT_HEAD_Y
+        over = (f'<text class="count-head" x="0" y="{base}"><tspan class="count-label">'
+                f'{_e(it.label)}</tspan><tspan class="count-n" dx="12">{it.count}</tspan>'
+                f'<tspan class="count-of" dx="6">of {it.target}</tspan></text>')
+        if it.stretch:
+            over += (f'<text class="count-stretch" x="100%" y="{base - 22 if stacked else base}" '
+                     f'text-anchor="end">stretch {it.stretch}</text>')
+        if i == 0:
+            lx = line / COUNT_VW * 100
+            edge = line + 26 > COUNT_VW   # "target" would leave the page
+            over += (f'<text class="count-target" x="{_n(100 if edge else lx)}%" y="15" '
+                     f'text-anchor="{"end" if edge else "middle"}">target</text>')
+        aria = f"{it.label}: {it.count} of {it.target}" + (f", stretch {it.stretch}" if it.stretch else "")
+        rows.append(
+            f'<div class="count-row" role="img" aria-label="{_e(aria)}">'
+            f'<svg class="count-plot" height="{h}" viewBox="0 0 {COUNT_VW} {h}" '
+            f'preserveAspectRatio="none" aria-hidden="true" focusable="false">{"".join(plot)}</svg>'
+            f'<svg class="count-over" height="{h}" aria-hidden="true" focusable="false">{over}</svg></div>')
+    return f'<div class="b-counts">{"".join(rows)}</div>'
+
+
+# Columns: a column chart (one column a value) with value labels on the largest and the last
+# column, a dashed "usual" line, a strip right of the columns and up to two notes: a rule
+# at a position with a title and a line of text beside it. One note may stand on a column
+# and one ahead of the last, in the strip. Everything is laid out here, in px at the
+# narrowest page (COLUMNS_W) and drawn in percent, so a wider page only gains room, never
+# loses it. The page's own grid is: a top row (notes and the value labels' room, fixed px),
+# the plot (96px at least, growing into spare height to 300px), an x row (fixed px).
+COLUMNS_W = 324                 # content width of a 360px page, the narrowest the theme is built for
+COLUMNS_NOTE_LINE = 19          # a note's line, px
+COLUMNS_LABEL_ZONE = 22         # room above the plot for the value labels
+COLUMNS_PLOT_MIN = 96
+COLUMNS_XROW = 22
+COLUMNS_PLOT_PX = 150           # the budgeted plot height (as the spark's); the theme lets it grow
+COLUMNS_PLOT_TIGHT_PX = 104     # the same on a tight page: a chart keeps the counts it explains on its page
+COLUMNS_BAR_MAX = 40            # px, the widest column (two columns are not two slabs)
+
+
+@dataclasses.dataclass(frozen=True)
+class _ColumnsLayout:
+    n_pitch: float              # one column's width, px at COLUMNS_W
+    right: float                # where the columns end, px at COLUMNS_W
+    top_px: int                 # height of the row above the plot
+    xrow_px: int                # height of the x row, 0 for none
+    notes: tuple                # ("title"|"text", lines, x, anchor, y baselines...) see below
+    rules: tuple                # (x px, y top px in the top row, at value) per note
+    labels: tuple               # (text, anchor, x px, y %, dy px)
+    xlabels: tuple              # (text, anchor, x px, y px, bold)
+    usual: tuple | None         # (y %, label x px, label above the line)
+    ahead_x: float | None
+
+
+def _break_lines(text, width, size, bold=False) -> list:
+    """`text` as the lines it breaks into in `width`px: at spaces, a word wider than a line
+    broken between characters."""
+    lines, cur = [], ""
+    for word in text.split():
+        while _tw(word, size, bold) > width:
+            k = 1
+            while k < len(word) and _tw(word[:k + 1], size, bold) <= width:
+                k += 1
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word[:k])
+            word = word[k:]
+        probe = f"{cur} {word}" if cur else word
+        if cur and _tw(probe, size, bold) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = probe
+    return lines + [cur] if cur else lines
+
+
+def _note_lines(note, width) -> list:
+    """(text, bold) lines of a note: its title in bold, then its text."""
+    return ([(t, True) for t in _break_lines(note.title, width, 16, True)]
+            + [(t, False) for t in _break_lines(note.text or "", width, 16)])
+
+
+def _note_px(lines) -> float:
+    return max((_tw(t, 16, bold) for t, bold in lines), default=0.0)
+
+
+def _note_column(at) -> int:
+    """The column a note at a position along the values stands on: the nearest one."""
+    return int(at + 0.5)
+
+
+@functools.lru_cache(maxsize=512)
+def _columns_layout(b) -> _ColumnsLayout:
+    vals, n, W = b.values, len(b.values), float(COLUMNS_W)
+    vmax = max(max(vals), b.usual or 0) or 1.0
+    pct = lambda v: 100 * (1 - v / vmax)                  # a value's top edge, % down the plot
+    notes = b.notes or ()
+    ahead = next((k for k in notes if k.at > n - 1), None)
+    past = next((k for k in notes if k.at <= n - 1), None)
+    ulabel = _label_num(b.usual) if b.usual is not None else None
+    usual_w = max(_tw("usual", 16, True), _tw(ulabel, 16, True)) if ulabel else 0.0
+    strip = (usual_w + 12 if ulabel else 6) + (26 if ahead else 0)
+    right, x0 = W - strip, 2.0
+    pitch = (right - x0) / n
+    cx = lambda at: x0 + (at + 0.5) * pitch
+    # The notes: lines, side, rows. A note ahead is right-aligned above its rule in the
+    # strip; a past one sits beside its rule, on the side where its text takes fewer lines.
+    a_x = a_lines = None
+    if ahead:
+        a_lines = _note_lines(ahead, W - 8)
+        lo = right + (usual_w + 14 if ulabel else 10)
+        a_x = min(max(cx(n - 1) + (ahead.at - (n - 1)) * pitch, lo), W - 3)
+    p_x = p_lines = p_side = None
+    if past:
+        p_x = cx(_note_column(past.at))
+        room_r = (a_x - 8 if a_x is not None else W) - (p_x + 7)
+        room_l = p_x - 7
+        opts = [(len(_note_lines(past, max(r, 30))), s, r, _note_lines(past, max(r, 30)))
+                for s, r in (("r", room_r), ("l", room_l))]
+        _, p_side, _, p_lines = min(opts, key=lambda o: (o[0], o[1] != "r"))
+    la, lp = len(a_lines or ()), len(p_lines or ())
+    a_w = _note_px(a_lines) if a_lines else 0.0
+    side_by_side = False
+    if past and ahead:
+        p_end = p_x + 7 + _note_px(p_lines) if p_side == "r" else p_x - 7
+        side_by_side = p_end + 8 <= min(W - a_w, a_x - 3)
+    if past and ahead and not side_by_side:
+        rows_h, a_top, p_top = (la + lp) * COLUMNS_NOTE_LINE, 3, 3 + la * COLUMNS_NOTE_LINE
+    else:
+        rows_h, a_top, p_top = max(la, lp) * COLUMNS_NOTE_LINE, 3, 3
+    band = rows_h + 8 if (past or ahead) else 0
+    note_out, rules = [], []
+    if past:
+        base = p_top + 14
+        for t, bold in p_lines:
+            note_out.append((t, bold, p_x, "start" if p_side == "r" else "end", base))
+            base += COLUMNS_NOTE_LINE
+        rules.append((p_x, p_top, past.at))
+    if ahead:
+        base = a_top + 14
+        for t, bold in a_lines:
+            note_out.append((t, bold, W, "end", base))
+            base += COLUMNS_NOTE_LINE
+        rules.append((a_x, a_top + la * COLUMNS_NOTE_LINE + 2, ahead.at))
+    # Value labels: the largest (the last, on a tie) and the last column, above their column.
+    # Each tries a few places beside its column and keeps the one that needs the least lift:
+    # clear of the rules, the other label, the usual label and the usual line, and above
+    # any taller column under it. Positions are (anchor % down the plot, dy px) so a label
+    # keeps its offset as the plot grows; they are judged at the plot's minimum height.
+    big = max(range(n), key=lambda k: (vals[k], k))
+    pc = [pct(v) for v in vals]
+    k_px = COLUMNS_PLOT_MIN / 100
+    uy = pct(b.usual) if b.usual is not None else None
+    placed, labels = [], []
+    obstacles = [(x - 4, x + 4) for x, _, _ in rules]       # a rule is a full-height obstacle
+    for k in sorted({big, n - 1}):
+        text = _label_num(vals[k])
+        w = _tw(text, 16, True)
+        c = cx(k)
+        spans = (("middle", c, c - w / 2, c + w / 2), ("start", c - 8, c - 8, c - 8 + w),
+                 ("end", c + 8, c + 8 - w, c + 8), ("start", c + 4, c + 4, c + 4 + w),
+                 ("end", c - 4, c - 4 - w, c - 4), ("start", c + 12, c + 12, c + 12 + w),
+                 ("end", c - 12, c - 12 - w, c - 12))
+        best = None
+        for order, (anchor, x, lo, hi) in enumerate(spans):
+            if (lo < 0 or hi > W or lo >= c + pitch / 2 or hi <= c - pitch / 2   # stays over its column
+                    or any(lo < o_hi and hi > o_lo for o_lo, o_hi in obstacles)):
+                continue
+            under = [j for j in range(n) if x0 + j * pitch < hi and x0 + (j + 1) * pitch > lo]
+            at, dy = min((pc[j] for j in under), default=pc[k]), -6   # above the tallest column under it
+            for _ in range(3):                               # then up past what it would touch
+                lines = [(a, d - 19) for p_lo, p_hi, a, d in placed
+                         if lo < p_hi + 6 and hi > p_lo - 6 and abs(at * k_px + dy - (a * k_px + d)) < 18]
+                if uy is not None and at * k_px + dy - 20 <= uy * k_px <= at * k_px + dy + 4:
+                    lines.append((uy, -6))                   # not on the dashed line: above it
+                up = [m for m in lines if m[0] * k_px + m[1] < at * k_px + dy]
+                if not up:
+                    break
+                at, dy = min(up, key=lambda m: m[0] * k_px + m[1])
+            base = at * k_px + dy
+            if ulabel and hi > right + 4 and abs(base - uy * k_px) < 30:
+                continue                                      # not on the usual label
+            if any(lo < p_hi + 6 and hi > p_lo - 6 and abs(base - (a * k_px + d)) < 18
+                   for p_lo, p_hi, a, d in placed):
+                continue
+            lift = pc[k] * k_px - 6 - base
+            if best is None or (lift, order) < best[0]:
+                best = ((lift, order), anchor, x, lo, hi, at, dy)
+        _, anchor, x, lo, hi, at, dy = best or (None, *spans[0], pc[k], -6)
+        placed.append((lo, hi, at, dy))
+        labels.append((text, anchor, x, at, dy))
+    top_px = band + max(COLUMNS_LABEL_ZONE, int(16 - min(d + a * k_px for _, _, a, d in placed)))
+    # The x row: the first label at the left edge, the highlight's under its columns; they
+    # take two lines when they would touch.
+    xl, xrow = [], 0
+    hl = b.highlight_label
+    if b.x_start:
+        xl.append((b.x_start, "start", 0.0, 17, False))
+        xrow = COLUMNS_XROW
+    if hl:
+        first = n - (b.highlight or n)
+        centre = (x0 + first * pitch + right) / 2
+        half = _tw(hl, 16, True) / 2
+        centre = min(max(centre, half), W - half)
+        touch = b.x_start and centre - half < _tw(b.x_start, 16) + 10
+        xl.append((hl, "middle", centre, 39 if touch else 17, True))
+        xrow = max(xrow, COLUMNS_XROW * (2 if touch else 1))
+    usual = None
+    if ulabel:
+        usual = (pct(b.usual), right + 6, pct(b.usual) > 70)
+    return _ColumnsLayout(pitch, right, top_px, xrow, tuple(note_out), tuple(rules),
+                          tuple(labels), tuple(xl), usual, a_x)
+
+
+def _columns_px(b, tight=False) -> float:
+    """The chart's height budget: the plot at COLUMNS_PLOT_PX (less on a tight page), the rows
+    around it exact."""
+    lay = _columns_layout(b)
+    return lay.top_px + (COLUMNS_PLOT_TIGHT_PX if tight else COLUMNS_PLOT_PX) + lay.xrow_px
+
+
+def _columns_block(b) -> str:
+    lay = _columns_layout(b)
+    vals, n, W = b.values, len(b.values), float(COLUMNS_W)
+    vmax = max(max(vals), b.usual or 0) or 1.0
+    x = lambda px: _n(px / W * 100)                       # a layout x as percent of the width
+    y = lambda v: _n(100 * (1 - v / vmax))
+    plot = []
+    bar_w = min(lay.n_pitch * 0.74, COLUMNS_BAR_MAX)
+    first_hi = n - (b.highlight or n)
+    for k, v in enumerate(vals):
+        cxk = 2.0 + (k + 0.5) * lay.n_pitch
+        cls = "col-bar col-hi" if k >= first_hi else "col-bar"
+        plot.append(f'<rect class="{cls}" x="{x(cxk - bar_w / 2)}%" y="{y(v)}%" '
+                    f'width="{_n(bar_w / W * 100)}%" height="{_n(100 - float(y(v)))}%"/>')
+    plot.append('<line class="col-axis" x1="0" y1="100%" x2="100%" y2="100%"/>')
+    over = []
+    if b.usual is not None:
+        uy, lx, above = lay.usual
+        plot.append(f'<line class="col-usual" x1="0" y1="{_n(uy)}%" x2="{x(lay.right)}%" '
+                    f'y2="{_n(uy)}%"/>')
+        d1, d2 = (-23, -5) if above else (5, 23)
+        over.append(f'<text class="col-note" x="{x(lx)}%" y="{_n(uy)}%" dy="{d1}">usual</text>')
+        over.append(f'<text class="col-note" x="{x(lx)}%" y="{_n(uy)}%" dy="{d2}">'
+                    f'{_e(_label_num(b.usual))}</text>')
+    notes = b.notes or ()
+    for (rx, top, at) in lay.rules:
+        end = 0.0 if at > n - 1 else float(y(vals[_note_column(at)]))
+        plot.append(f'<line class="col-rule" x1="{x(rx)}%" y1="0" x2="{x(rx)}%" y2="{_n(end)}%"/>'
+                    if at <= n - 1 else
+                    f'<line class="col-rule" x1="{x(rx)}%" y1="0" x2="{x(rx)}%" y2="100%"/>')
+    for text, anchor, lx, ly, dy in lay.labels:
+        over.append(f'<text class="col-value" x="{x(lx)}%" y="{_n(ly)}%" dy="{dy}" '
+                    f'text-anchor="{anchor}">{_e(text)}</text>')
+    top = []
+    for text, bold, tx, anchor, base in lay.notes:
+        dx = ' dx="7"' if anchor == "start" and tx < W - 1 else ' dx="-7"' if tx < W - 1 else ""
+        top.append(f'<text class="col-note{" col-note-title" if bold else ""}" x="{x(tx)}%" '
+                   f'y="{base}"{dx} text-anchor="{anchor}">{_e(text)}</text>')
+    for (rx, ry, at) in lay.rules:
+        top.append(f'<line class="col-rule" x1="{x(rx)}%" y1="{ry}" x2="{x(rx)}%" y2="{lay.top_px}"/>')
+    xrow = ""
+    if lay.xrow_px:
+        xs = "".join(
+            f'<text class="col-x{" col-x-bold" if bold else ""}" x="{x(lx)}%" y="{ly}" '
+            f'text-anchor="{anchor}">{_e(text)}</text>' for text, anchor, lx, ly, bold in lay.xlabels)
+        xrow = (f'<svg class="columns-xrow" height="{lay.xrow_px}" aria-hidden="true" '
+                f'focusable="false">{xs}</svg>')
+    aria = (f"{b.label}: {n} columns, from {_label_num(vals[0])} to {_label_num(vals[-1])}, "
+            f"largest {_label_num(max(vals))}"
+            + (f", usual {_label_num(b.usual)}" if b.usual is not None else "")
+            + "".join(f", {k.title}" + (f", {k.text}" if k.text else "") for k in notes))
+    return (f'<figure class="b-columns"><figcaption class="spark-head">'
+            f'<span class="spark-label">{_e(b.label)}</span></figcaption>'
+            f'<div class="columns-big" role="img" aria-label="{_e(aria)}">'
+            f'<svg class="columns-top" height="{lay.top_px}" aria-hidden="true" focusable="false">'
+            f'{"".join(top)}</svg>'
+            f'<svg class="columns-plot" aria-hidden="true" focusable="false">'
+            f'{"".join(plot)}{"".join(over)}</svg>{xrow}</div></figure>')
+
+
 CHOSEN_GLYPH = "\u2713"     # A check means "chosen", nothing else
 MARKED_GLYPH = "\u2717"     # The end page's marked button
 NBSP = "\u00a0"
@@ -997,6 +1434,8 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
     if isinstance(b, cardmod.Heading):
         return f'<h2 class="b-heading">{_e(b.text)}</h2>'
     if isinstance(b, cardmod.Text):
+        if b.role is not None:
+            return _marked_text(b, marks)
         mark = "".join(f'<sup class="src-mark">[{int(n)}]</sup>' for n in marks)
         return f'<p class="b-text">{_lines(b.text)}{mark}</p>'
     if isinstance(b, cardmod.ListBlock):
@@ -1054,6 +1493,10 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
         return _spark_block(b)
     if isinstance(b, cardmod.Rows):
         return _rows_block(b)
+    if isinstance(b, cardmod.Counts):
+        return _counts_block(b)
+    if isinstance(b, cardmod.Columns):
+        return _columns_block(b)
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -1281,7 +1724,8 @@ def _accent(e) -> str:
 READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
 # Fields that are not read aloud: structure, and what only the close page says.
-_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react", "react_then", "recap", "then"})
+_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react", "react_then", "recap", "then",
+                       "mark"})
 SHOW_MINUTES_FROM = 3   # A shorter read shows no minutes (a column of "1 m" says nothing)
 STAMPS = {"warn": "!", "bad": "\u00d7"}   # The attention stamp; a good tone gets none (a boxed "+" read as an expand button)
 
@@ -1586,8 +2030,8 @@ NOTICE_PX = 52.8             # a stale channel's notice: 2px borders, 8px paddin
 NAV_BORDER_PX = 4 + 56       # 2px borders, --pager-height (56, the tap target)
 TIGHT_MAX_OVER_PX = 32       # a page this far over, or less, may take the tight tier (fit-tight)
 # The tiers, in px: the gap under a block, the pager's margin, the clear space under
-# the pager. A chart is 150px (the plot's own default height) in both: it grows into spare
-# height, it is never capped.
+# the pager. A chart is 150px (the plot's own default height) in both, a columns chart
+# COLUMNS_PLOT_TIGHT_PX in the tight one: it grows into spare height, it is never capped.
 TIERS = {False: {"gap": 11, "nav": 10, "bottom": 24},
          True: {"gap": 6, "nav": 4, "bottom": 16}}
 
@@ -1832,7 +2276,46 @@ def _layers_px(b, vw, w, tight=False) -> float:
     return 2 + sum(closed) + max(_layer_open_px(it, vw, w, tight) - c for it, c in zip(b.items, closed))
 
 
-def _geom(b, vw, *, answers, marks=0, tight=False, layers=False):
+def _is_part(b) -> bool:
+    return _marked(b) and b.mark != "key"
+
+
+def _part_after(blocks, kept, i) -> bool:
+    """Block `i` is a part directly under another part (the theme rules them apart)."""
+    k = kept.index(i)
+    return k > 0 and _is_part(blocks[i]) and _is_part(blocks[kept[k - 1]])
+
+
+def _marked_geom(b, vw, w, marks, gap, after_part):
+    """(margin above, height, margin below) of a marked paragraph at a viewport `vw` wide:
+    a key is a full-width field; a part is a role column beside the prose, as tall as the
+    taller of the two, a doubt the same; a part under a part has a rule and 9px padding."""
+    narrow = vw <= NARROW_PX
+    text = b.text + "[1]" * marks
+    if b.mark == "key":
+        size = KEY_SIZE[narrow]
+        return 0, (2 + 7 + ROLE_LINE_PX * _role_lines(b.role, w) + 3
+                   + size * 1.25 * _wrap(text, w, size, True) + 9 + 2), gap
+    margin, size = PART_MARGIN[narrow], PART_PROSE[narrow]
+    room = margin - (DOUBT_INSET_PX if b.mark == "doubt" else 0)
+    wide = _role_wide(b, narrow)
+    num = 0.0
+    if b.figure:
+        num += 5 + 1.1 * _figure_size(b.figure, narrow)
+    if b.caption:
+        num += 2 + 18.4 * _wrap(b.caption, margin, 16)
+    prose_w = w - margin - PART_GAP[narrow]
+    if wide:   # the role above, then the figure beside the prose (or the prose across)
+        across = w - DOUBT_INSET_PX * (b.mark == "doubt")
+        top = 6 + ROLE_LINE_PX * _role_lines(b.role, across)
+        h = top + max(num, size * 1.35 * _wrap(text, prose_w if num else across, size))
+    else:
+        h = max(3 + ROLE_LINE_PX * _role_lines(b.role, room) + num,
+                size * 1.35 * _wrap(text, prose_w, size))
+    return 0, h + (8 if after_part else 0), gap
+
+
+def _geom(b, vw, *, answers, marks=0, tight=False, layers=False, after_part=False):
     """(margin above, height, margin below) of one block at a viewport `vw` wide."""
     w = vw - 2 * _side(vw)
     size, tier = _prose(vw), TIERS[tight]
@@ -1840,6 +2323,8 @@ def _geom(b, vw, *, answers, marks=0, tight=False, layers=False):
     if isinstance(b, cardmod.Heading):
         return 4, 22.8 * _wrap(b.text, w, 19, True), gap
     if isinstance(b, cardmod.Text):
+        if b.role is not None:
+            return _marked_geom(b, vw, w, marks, gap, after_part)
         return 0, line * _wrap(b.text + "[1]" * marks, w, size), gap
     if isinstance(b, cardmod.ListBlock):
         rows = sum(max(56.0, 24 + 23.4 * _wrap(("! " if i.tone in ("warn", "bad") else "") + i.text,
@@ -1892,6 +2377,10 @@ def _geom(b, vw, *, answers, marks=0, tight=False, layers=False):
         chip = _tw(f"{ARROWS.get(b.dir, '')} {b.text}", 16, True) + 10 if b.text else 0
         x_row = 22 if (b.x_start or b.x_end or b.x_ticks) else 0
         return 0, 26 * _wrap(b.label, w - chip, 20, True) + 4 + SPARK_PX + x_row, gap
+    if isinstance(b, cardmod.Counts):
+        return 0, _counts_px(b), gap
+    if isinstance(b, cardmod.Columns):
+        return 0, 26 * _wrap(b.label, w, 20, True) + 4 + _columns_px(b, tight), gap
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -1910,10 +2399,11 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
             items.append(strip)
             strip = None
         items.append(_geom(b, vw, answers=answers, tight=tight, layers=has_layers,
-                           marks=len(attach.get(i, ())) if multi else 0))
+                           marks=len(attach.get(i, ())) if multi else 0,
+                           after_part=_part_after(blocks, kept, i)))
     if strip:
         items.append(strip)
-    flex = any(isinstance(blocks[i], cardmod.Spark) for i in kept)   # a flex column: margins add
+    flex = any(isinstance(blocks[i], (cardmod.Spark, cardmod.Columns)) for i in kept)   # a flex column: margins add
     main, prev = 0.0, None
     for mt, h, mb in items:
         main += (mt if prev is None else mt + prev if flex else max(mt, prev)) + h
@@ -1938,7 +2428,8 @@ def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
         return False
     # A layers page takes the tight tier whenever that is enough, however far over it is
     # (the text is trimmed only after this); any other page only for a small overage.
-    limit = float("inf") if any(isinstance(b, cardmod.Layers) for b in blocks) else TIGHT_MAX_OVER_PX
+    give = sum(COLUMNS_PLOT_PX - COLUMNS_PLOT_TIGHT_PX for b in blocks if isinstance(b, cardmod.Columns))
+    limit = float("inf") if any(isinstance(b, cardmod.Layers) for b in blocks) else TIGHT_MAX_OVER_PX + give
     if normal <= limit and over(True) <= 0:
         return True
     return None
@@ -1954,7 +2445,8 @@ def page_fits(channel_title, screen, closing=True, *, answers=False, stale=False
 
 SENTENCE_RE = re.compile(r"(?<=[.!?])(\s+)")
 MAX_PAGES = 99    # per screen and per card: the page file name takes two digits (serve.SLUG_PATTERN)
-CHARTS = (cardmod.Spark, cardmod.Bars, cardmod.Quotes, cardmod.Figures)
+CHARTS = (cardmod.Spark, cardmod.Bars, cardmod.Quotes, cardmod.Figures, cardmod.Counts,
+          cardmod.Columns)
 CAPTION_LINES = 3   # a paragraph this short under a chart stays with it
 
 
@@ -2001,7 +2493,7 @@ def _units(blocks, closing):
     joined = []
     for u in out:
         prev = joined[-1] if joined else None
-        short = (isinstance(u[0], cardmod.Text)
+        short = (isinstance(u[0], cardmod.Text) and not _marked(u[0])
                  and _wrap(u[0].text, 360 - 2 * _side(360), 17) <= CAPTION_LINES)
         if (prev and isinstance(prev[0], CHARTS) and short
                 and not any(isinstance(x, cardmod.Text) for x in prev)):
@@ -2074,16 +2566,18 @@ def _split_unit(unit, fits):
             return [lead + [head]] + ([tail] if fits(tail) else _split_unit(tail, fits))
         return [lead + unit]
     if isinstance(head, cardmod.Text):
-        mk, cut, probe = cardmod.Text, _cut_text, lambda t: t.split()[0]
+        mk = lambda t, first=True: (dataclasses.replace(head, text=t) if first else
+                                    dataclasses.replace(head, text=t, figure=None, caption=None))
+        cut, probe = _cut_text, lambda t: t.split()[0]
         src = head.text
     elif isinstance(head, cardmod.ListBlock):
-        mk, cut, probe = (lambda r: cardmod.ListBlock(tuple(r))), _cut_rows, lambda r: r[:1]
+        mk, cut, probe = (lambda r, first=True: cardmod.ListBlock(tuple(r))), _cut_rows, lambda r: r[:1]
         src = list(head.items)
     elif isinstance(head, cardmod.Table):
-        mk, cut, probe = (lambda r: cardmod.Table(head.columns, tuple(r))), _cut_rows, lambda r: r[:1]
+        mk, cut, probe = (lambda r, first=True: cardmod.Table(head.columns, tuple(r))), _cut_rows, lambda r: r[:1]
         src = list(head.rows)
     elif isinstance(head, cardmod.Rows):
-        mk, cut, probe = (lambda r: cardmod.Rows(tuple(r), dated=head.dated)), _cut_rows, lambda r: r[:1]
+        mk, cut, probe = (lambda r, first=True: cardmod.Rows(tuple(r), dated=head.dated)), _cut_rows, lambda r: r[:1]
         src = list(head.items)
     else:
         return [lead + unit]
@@ -2093,7 +2587,7 @@ def _split_unit(unit, fits):
         before = len(pieces) - 1       # the last piece is re-cut with the tail it carries
         pieces[-1:] = cut(pieces[-1], lambda p, first: fits(
             (lead if first and not before else []) + [mk(p)] + tail))
-    subs = [[mk(p)] for p in pieces]
+    subs = [[mk(p, k == 0)] for k, p in enumerate(pieces)]   # a figure stays on the first piece
     subs[0] = lead + subs[0]
     subs[-1] = subs[-1] + tail                       # sources and the closing button go last
     return subs

@@ -22,8 +22,9 @@ is from this build (within 26 hours before it, 10 minutes after), so an old
 sit-out replayed by a stuck writer is a failure, not a quiet day (R36).
 
 Blocks: heading, text, list, figures, table, quote, link, ask, quotes, bars,
-spark, layers, rows (BLOCK_KEYS below is the whole schema). `quotes`, `bars` and `spark`
-are data graphics (an instrument panel, bars, one trend line). Like `ask` they
+spark, layers, rows, counts, columns (BLOCK_KEYS below is the whole schema). `quotes`,
+`bars`, `spark`, `counts` and `columns` are data graphics (an instrument panel, bars, one
+trend line, rows of counts against a target, a column chart). Like `ask` they
 are never accepted from a model (NOT_MODEL_BLOCKS): a deterministic writer
 computes them. `rows` is a short stack of status lines, 1 to ROWS_MAX of
 `{"label": <str>, "text": <str>, "tag": <optional str>, "tone": <optional
@@ -55,6 +56,22 @@ set in motion". A screen's `react` may carry the same for its two answers:
 `{"id": ..., "then": {"more": {...}, "less": {...}}}`. All three are
 deterministic-writer only: ask blocks are never accepted from a model, and a model
 reply that carries `recap` or `then` anywhere is refused by name (model_writer).
+
+A `text` may add `role` (what the paragraph is, at most ROLE_MAX characters), and with
+a role `figure` (one number, at most FIGURE_MAX), `caption` (what it is a figure
+of, needs a figure, at most CAPTION_MAX) or `mark`: "key" (the paragraph the page
+turns on, a full-width field) or "doubt" (a caveat, a striped edge); a mark takes no
+figure. All four are optional and a model may write them; a text with none of them
+is drawn and stored as it always was. All are one line.
+
+A `counts` is 1 to COUNTS_MAX rows `{"label": <str>, "count": <int 0..999>, "target":
+<int 1..40>, "stretch": <optional int, target < stretch <= 60>}`: blocks done and to
+go against one shared target line. A `columns` is a column chart: `label`, `values` (2 to
+COLUMNS_MAX numbers, none negative), and optionally `highlight` (the last n columns in
+the accent), `highlight_label`, `usual` (a dashed reference), `x_start` and `notes`
+(1 or 2 `{"at": <position along values, 0 the first column's centre>, "title",
+"text"?}`; one at most inside the chart and one at most ahead of it, `at` past the last
+column).
 
 A `spark` may add `x_ticks` (1 to 4 `{"at": <index>, "label": <str>}`),
 `band` (`{"from": <index>, "to": <index>, "label": <optional str>}`, from < to) and
@@ -105,7 +122,7 @@ REACT_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,47}")
 # type -> (required keys, optional keys). Closed: anything else is rejected.
 BLOCK_KEYS = {
     "heading": ({"text"}, set()),
-    "text": ({"text"}, set()),
+    "text": ({"text"}, {"role", "figure", "caption", "mark"}),
     "list": ({"items"}, set()),
     "figures": ({"items"}, set()),
     "table": ({"columns", "rows"}, set()),
@@ -118,11 +135,14 @@ BLOCK_KEYS = {
     "spark": ({"label", "values"}, {"text", "dir", "tone", "usual", "x_start", "x_end",
               "x_ticks", "band", "mark"}),
     "rows": ({"items"}, {"dated"}),
+    "counts": ({"items"}, set()),
+    "columns": ({"label", "values"}, {"highlight", "highlight_label", "usual", "x_start",
+                                      "notes"}),
 }
 # Keys a model reply may not carry anywhere (model_writer.check_reply).
 MODEL_REFUSED_KEYS = ("recap", "then")
 # Blocks a model writer may not emit (model_writer.check_reply).
-NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark", "rows")
+NOT_MODEL_BLOCKS = ("ask", "quotes", "bars", "spark", "rows", "counts", "columns")
 
 # The `rows` block: short status lines, each a small-caps label over a sentence,
 # with an optional tag at the right. Capped at six so a stack of them still fits
@@ -157,6 +177,13 @@ RECAP_MAX = 60    # An ask's standalone one-line question, for the close page's 
 THEN_MAX = 90     # What an answer sets in motion, one line on the close page
 THEN_WHEN = ("today", "tonight", "tomorrow")   # In the order the close page groups them
 REACT_ANSWER_IDS = ("more", "less")            # The two answers a reaction row mints (answers.REACT_ANSWERS)
+# A text's marks: the role is a margin tag, so it stays short; the figure is one number
+# that must not leave a 96px column.
+ROLE_MAX, FIGURE_MAX, CAPTION_MAX = 14, 9, 28
+TEXT_MARKS = ("key", "doubt")
+COUNTS_MAX, COUNT_LABEL_MAX, COUNT_MAX, COUNT_TARGET_MAX, COUNT_STRETCH_MAX = 4, 12, 999, 40, 60
+COLUMNS_MIN, COLUMNS_MAX = 2, 26
+NOTE_TITLE_MAX, NOTE_TEXT_MAX, HIGHLIGHT_LABEL_MAX = 28, 34, 14
 
 
 # What a line means, never how it looks: the theme decides the colour. Meaning
@@ -190,6 +217,10 @@ class Heading:
 @dataclass(frozen=True)
 class Text:
     text: str
+    role: str | None = None      # What the paragraph is; opens a two-column part
+    figure: str | None = None    # One number in the margin under the role
+    caption: str | None = None   # What the figure is of
+    mark: str | None = None      # "key" or "doubt" (see TEXT_MARKS)
     type: str = "text"
 
 
@@ -366,6 +397,39 @@ class Rows:
     items: tuple
     type: str = "rows"
     dated: bool = False   # the label is "Day date" and is drawn as a left column, day over date
+
+
+@dataclass(frozen=True)
+class CountItem:
+    label: str
+    count: int
+    target: int
+    stretch: int | None = None
+
+
+@dataclass(frozen=True)
+class Counts:
+    items: tuple
+    type: str = "counts"
+
+
+@dataclass(frozen=True)
+class Note:
+    at: float                    # A position along the columns; 0 is the first one's centre
+    title: str
+    text: str | None = None
+
+
+@dataclass(frozen=True)
+class Columns:
+    label: str
+    values: tuple
+    highlight: int | None = None          # The last n columns take the accent
+    highlight_label: str | None = None
+    usual: float | None = None
+    x_start: str | None = None
+    notes: tuple | None = None
+    type: str = "columns"
 
 
 @dataclass(frozen=True)
@@ -619,6 +683,89 @@ def _layers(raw, where):
     return Layers(tuple(out))
 
 
+def _int(value, where, lo, hi):
+    if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+        _fail(where, f"must be an integer from {lo} to {hi}")
+    return value
+
+
+def _counts(raw, where):
+    out = []
+    for i, it in enumerate(_count(raw["items"], f"{where}.items", 1, COUNTS_MAX)):
+        w = f"{where}.items[{i}]"
+        _obj(it, w, {"label", "count", "target"}, {"stretch"})
+        target = _int(it["target"], f"{w}.target", 1, COUNT_TARGET_MAX)
+        stretch = it.get("stretch")
+        if stretch is not None:
+            _int(stretch, f"{w}.stretch", target + 1, COUNT_STRETCH_MAX)
+        out.append(CountItem(_str(it["label"], f"{w}.label", limit=COUNT_LABEL_MAX),
+                             _int(it["count"], f"{w}.count", 0, COUNT_MAX), target, stretch))
+    return Counts(tuple(out))
+
+
+def _columns(raw, where):
+    vals = tuple(_num(v, f"{where}.values[{k}]") for k, v in enumerate(
+        _count(raw["values"], f"{where}.values", COLUMNS_MIN, COLUMNS_MAX)))
+    if min(vals) < 0:
+        _fail(f"{where}.values", "must not be negative")
+    n = len(vals)
+    hl, hl_label = raw.get("highlight"), raw.get("highlight_label")
+    if hl is not None:
+        _int(hl, f"{where}.highlight", 1, n)
+    if hl_label is not None:
+        if hl is None:
+            _fail(f"{where}.highlight_label", "needs a highlight")
+        _str(hl_label, f"{where}.highlight_label", limit=HIGHLIGHT_LABEL_MAX)
+    usual, xs, raw_notes = raw.get("usual"), raw.get("x_start"), raw.get("notes")
+    if usual is not None and _num(usual, f"{where}.usual") < 0:
+        _fail(f"{where}.usual", "must not be negative")
+    notes = None
+    if raw_notes is not None:
+        out = []
+        for k, nt in enumerate(_count(raw_notes, f"{where}.notes", 1, 2)):
+            w = f"{where}.notes[{k}]"
+            _obj(nt, w, {"at", "title"}, {"text"})
+            at = _num(nt["at"], f"{w}.at")
+            if at < 0:
+                _fail(f"{w}.at", "must not be before the first column")
+            text = nt.get("text")
+            out.append(Note(at, _str(nt["title"], f"{w}.title", limit=NOTE_TITLE_MAX),
+                            _str(text, f"{w}.text", limit=NOTE_TEXT_MAX)
+                            if text is not None else None))
+        if len(out) == 2 and (out[0].at > n - 1) == (out[1].at > n - 1):
+            _fail(f"{where}.notes", "at most one note inside the chart and one ahead of it")
+        notes = tuple(out)
+    return Columns(_str(raw["label"], f"{where}.label", limit=NAME_MAX), vals, hl, hl_label,
+                   _num(usual, f"{where}.usual") if usual is not None else None,
+                   _str(xs, f"{where}.x_start", limit=XLABEL_MAX) if xs is not None else None,
+                   notes)
+
+
+def _text(raw, where):
+    """A paragraph and its optional marks: a role opens a part; a figure, a caption or a
+    mark needs one; a caption needs a figure; a figure is for a part, not a mark."""
+    role, figure, caption, mark = (raw.get(k) for k in ("role", "figure", "caption", "mark"))
+    s = _str(raw["text"], f"{where}.text", multiline=True)
+    if role is None:
+        for k, v in (("figure", figure), ("caption", caption), ("mark", mark)):
+            if v is not None:
+                _fail(f"{where}.{k}", "needs a role")
+        return Text(s)
+    _str(role, f"{where}.role", limit=ROLE_MAX)
+    if figure is not None:
+        _str(figure, f"{where}.figure", limit=FIGURE_MAX)
+    if caption is not None:
+        if figure is None:
+            _fail(f"{where}.caption", "needs a figure")
+        _str(caption, f"{where}.caption", limit=CAPTION_MAX)
+    if mark is not None:
+        if mark not in TEXT_MARKS:
+            _fail(f"{where}.mark", f"must be one of {', '.join(TEXT_MARKS)}")
+        if figure is not None:
+            _fail(f"{where}.figure", "not allowed with a mark")
+    return Text(s, role, figure, caption, mark)
+
+
 def _url(value, where):
     _str(value, where, limit=2000)
     if not URL_RE.fullmatch(value):
@@ -643,9 +790,10 @@ def _block(raw, where):
     required, optional = BLOCK_KEYS[kind]
     _obj(raw, where, required | {"type"}, optional)
 
-    if kind in ("heading", "text"):
-        s = _str(raw["text"], f"{where}.text", multiline=kind == "text")
-        return Heading(s) if kind == "heading" else Text(s)
+    if kind == "text":
+        return _text(raw, where)
+    if kind == "heading":
+        return Heading(_str(raw["text"], f"{where}.text"))
     if kind == "quote":
         src = raw.get("source")
         if src is not None:
@@ -665,6 +813,10 @@ def _block(raw, where):
         return _layers(raw, where)
     if kind == "rows":
         return _rows(raw, where)
+    if kind == "counts":
+        return _counts(raw, where)
+    if kind == "columns":
+        return _columns(raw, where)
     if kind == "list":
         items = []
         for i, it in enumerate(_list(raw["items"], f"{where}.items")):
@@ -781,7 +933,10 @@ def external_ask(raw, where="asks[0]") -> Ask:
 
 def _size(block) -> int:
     """Characters a block puts on the screen, for the per-screen budget."""
-    if isinstance(block, (Heading, Text, Link)):
+    if isinstance(block, Text):
+        return len(block.text) + len(block.role or "") + len(block.figure or "") \
+            + len(block.caption or "")
+    if isinstance(block, (Heading, Link)):
         return len(block.text)
     if isinstance(block, Quote):
         return len(block.text) + len(block.source or "")
@@ -808,6 +963,11 @@ def _size(block) -> int:
                 + len(block.x_start or "") + len(block.x_end or "")
                 + sum(len(t["label"]) for t in block.x_ticks or ())
                 + len((block.band or {}).get("label", "")) + len((block.mark or {}).get("label", "")))
+    if isinstance(block, Counts):
+        return sum(len(i.label) for i in block.items)
+    if isinstance(block, Columns):
+        return (len(block.label) + len(block.highlight_label or "") + len(block.x_start or "")
+                + sum(len(n.title) + len(n.text or "") for n in block.notes or ()))
     return (sum(len(c) for c in block.columns)
             + sum(len(c) for r in block.rows for c in r))
 

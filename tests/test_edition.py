@@ -1607,9 +1607,9 @@ class TestSite(EditionCase):
         css = re.sub(r"/\*.*?\*/", "", files["theme.css"], flags=re.S)
         for banned in ("transition", "animation", "shadow", ":hover"):
             self.assertNotIn(banned, css)
-        # No smooth gradient; the figure bars' warn and bad stripes are hard-edged
-        # repeating ones (each stop pair meets at the same length)
-        self.assertEqual(sorted(re.findall(r"[\w-]*gradient", css)), ["repeating-linear-gradient"] * 2)
+        # No smooth gradient; the figure bars' warn and bad stripes and the doubt's edge
+        # are hard-edged repeating ones (each stop pair meets at the same length)
+        self.assertEqual(sorted(re.findall(r"[\w-]*gradient", css)), ["repeating-linear-gradient"] * 3)
 
 
     # The device rules of the default theme (a 412px portrait colour
