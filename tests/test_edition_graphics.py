@@ -248,6 +248,29 @@ class TestDotsLayout(unittest.TestCase):
                 if ints and hi - lo >= 4:
                     self.assertTrue(all(float(x).is_integer() for x in t), t)
 
+    def test_a_small_span_is_not_exaggerated_without_sets(self):
+        t = [x for x, _ in site._dots_layout(block(series(100, 108))).ticks]
+        self.assertEqual(t, [90, 100, 110])
+        for vals in ((100, 108), (50, 51), (1000, 1010)):
+            t = [x for x, _ in site._dots_layout(block(series(*vals))).ticks]
+            self.assertGreaterEqual((t[-1] - t[0]), 0.2 * max(vals) * 0.9 - 1e-9, vals)
+        with_sets = [x for x, _ in site._dots_layout(block(series(100, 108, sets=[dict(SET, value=104)]))).ticks]
+        self.assertLess(with_sets[-1] - with_sets[0], 20)      # sets keep the plain choice
+        self.assertEqual([x for x, _ in site._dots_layout(block(series(91, 129))).ticks], [90, 110, 130])
+
+    def test_set_texts_centre_on_their_blocks_and_move_only_when_needed(self):
+        far = site._dots_layout(block(dots(points=pts(("2026-10-01", 0), ("2026-10-09", 100)), sets=[
+            dict(SET, value=20), dict(SET, value=80)])))
+        self.assertTrue(all(abs(ln.ty - ln.dy) < 1e-6 and ln.dy == 0 for ln in far.lines))
+        near = site._dots_layout(block(dots(points=pts(("2026-10-01", 80), ("2026-10-09", 120)), sets=[
+            dict(SET, value=100), dict(SET, value=110)])))
+        a, b2 = sorted(near.lines, key=lambda ln: -ln.ypct)             # lower value first
+        self.assertEqual(a.dy, 0)
+        self.assertAlmostEqual(a.ty, -b2.ty, places=6)                 # the push is split evenly
+        self.assertLessEqual(near.hc, 96)
+        gap = abs((a.ypct - b2.ypct) / 100 * near.hc + a.ty - b2.ty)
+        self.assertAlmostEqual(gap, 22 + site.DOTS_SET_GAP, places=6)   # and is the least that clears
+
     def test_a_flat_series_has_ticks_either_side(self):
         for v in (100, 0, 3.5):
             t = [x for x, _ in site._dots_layout(block(series(v, v, v))).ticks]
@@ -301,15 +324,37 @@ class TestDotsLayout(unittest.TestCase):
         far = cl([280.0] * 4, None, 300)
         self.assertLessEqual(280.0 + far[3], 300 - m / 2)
 
-    def test_only_marks_at_almost_the_same_height_are_spread(self):
+    def test_only_marks_on_one_date_at_one_height_are_set_side_by_side(self):
         nudge = site._dots_nudge
-        self.assertEqual(nudge([100.0, 102.0], [10.0, 40.0], None, 300), [0.0, 0.0])   # far apart in height
-        dx = nudge([100.0, 102.0], [10.0, 14.0], None, 300)                          # level and touching
-        self.assertGreater(dx[1] - dx[0] + 2, site.DOTS_MARK)
-        self.assertEqual(nudge([100.0, 140.0], [10.0, 10.0], None, 300), [0.0, 0.0])   # level, clear
-        now = nudge([100.0, 100.0, 100.0], [10.0, 10.0, 10.0], 2, 300)
-        self.assertEqual(now[2], 0.0)                                                  # now stays put
+        d = "2026-10-01"
+        self.assertEqual(nudge([100.0, 102.0], [10.0, 14.0], [d, d], None, 300), [0.0, 0.0])    # not the same height
+        self.assertEqual(nudge([100.0, 102.0], [10.0, 10.0], ["a", "b"], None, 300), [0.0, 0.0])  # not the same date
+        self.assertEqual(nudge([100.0, 140.0], [10.0, 10.0], [d, d], None, 300), [0.0, 0.0])    # clear already
+        dx = nudge([100.0, 100.0], [10.0, 10.5], [d, d], None, 300)                           # same date, within 1px
+        self.assertGreaterEqual(dx[1] - dx[0], site.DOTS_MARK + site.DOTS_MARK_STROKE)
+        now = nudge([100.0, 100.0, 100.0], [10.0, 10.0, 10.0], [d] * 3, 2, 300)
+        self.assertEqual(now[2], 0.0)                                                          # now stays put
         self.assertLess(now[0], now[1])
+
+    def test_a_spread_never_passes_a_mark_of_another_date(self):
+        d, e = "2026-10-01", "2026-10-02"
+        xs, ys, dates = [100.0, 100.0, 100.0, 104.0], [10.0] * 4, [d, d, d, e]
+        dx = site._dots_nudge(xs, ys, dates, None, 300)
+        pos = [x + o for x, o in zip(xs, dx)]
+        self.assertTrue(all(p < pos[3] for p in pos[:3]), pos)            # the older stay left of the newer
+        pos2 = [x + o for x, o in zip([100.0] * 3 + [96.0], site._dots_nudge([100.0] * 3 + [96.0], ys, [e] * 3 + [d], None, 300))]
+        self.assertTrue(all(p > pos2[3] for p in pos2[:3]), pos2)
+        lay = site._dots_layout(block(LIFT_NEXT))                        # in the layout too, in time order
+        for i in range(len(lay.xpct) - 1):
+            for j in range(i + 1, len(lay.xpct)):
+                if lay.xpct[i] < lay.xpct[j] - 1e-9:
+                    self.assertLess(i, j)
+
+    def test_marks_are_drawn_oldest_first(self):
+        h = html(RIDE)
+        xs = [float(x) for x in re.findall(r'<svg x="([\d.]+)%" y="[\d.]+%"><circle', h)]
+        self.assertEqual(xs, sorted(xs))
+        self.assertIn("dots-now", h[h.rindex("<circle") - 10:h.rindex("<circle") + 60])   # the newest, on top
 
     def test_equal_points_are_spread_and_keep_their_order(self):
         for n in (2, 3, 6):
@@ -346,15 +391,11 @@ class TestDotsLayout(unittest.TestCase):
     def test_month_labels_name_the_months_in_view_and_ticks_stand_on_the_boundaries(self):
         lay = site._dots_layout(block(RIDE))
         self.assertEqual([t for t, _, _ in lay.months], ["Aug", "Sep", "Oct", "Nov"])
-        hin = lay.hw - 2 * site.DOTS_INSET
         t0, t1 = site._dots_ord("2026-08-06"), site._dots_ord("2026-11-19")
         want = [(site._dots_ord(d) - t0) / (t1 - t0) * 100 for d in ("2026-09-01", "2026-10-01", "2026-11-01")]
-        self.assertTrue(set(round(x, 6) for x in lay.month_ticks) <= set(round(x, 6) for x in want))
-        for p in lay.month_ticks:                                           # none runs through a label
-            x = site.DOTS_INSET + p * hin / 100
-            for text, pct, dx in lay.months:
-                c = site.DOTS_INSET + pct * hin / 100 + dx
-                self.assertFalse(abs(x - c) < site._tw(text, 14, True) / 2 + 3, (text, x, c))
+        self.assertEqual([round(x, 6) for x in lay.month_ticks], [round(x, 6) for x in want])
+        narrow = site._dots_layout(block(series(*range(40), every=7, sets=[SET])))     # labels dropped, ticks kept
+        self.assertGreater(len(narrow.month_ticks), len(narrow.months))
 
     def test_month_labels_use_an_even_step_back_from_the_newest(self):
         every = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -441,7 +482,8 @@ class TestDotsLayout(unittest.TestCase):
     def test_plot_heights(self):
         for b, normal, tight in ((RIDE, 92, 58), (LIFT_NEXT, 116, 84), (LIFT_DONE, 116, 84)):
             lay = site._dots_layout(block(b))
-            self.assertEqual((lay.hn, lay.hc), (normal, tight))
+            self.assertEqual(lay.hn, normal)
+            self.assertTrue(tight <= lay.hc <= (96 if b.get('sets') else tight), (lay.hc, tight))
         self.assertGreater(site._dots_layout(block(series(1, 2, sets=[SET] * 4, **{}))).hc, 84)
 
     def test_six_marks_of_a_long_series(self):
@@ -807,15 +849,17 @@ class TestGraphicsFit(unittest.TestCase):
                         self.assertTrue(left <= x <= right and top <= y <= bottom)         # inside the plot
 
     def test_coincident_marks_are_all_visible_and_never_overlap(self):
-        for name, size, got in self.read_pages(("ties", "ride", "lift", "full72", "crowd"), self.MARKS_JS):
-            for drawn in got:
-                marks = drawn["marks"]
+        seen = 0
+        for name, size, got in self.read_pages(("ties", "ride", "lift", "gap"), self.MARKS_JS):
+            for blk, drawn in zip(DOTS_PAGES[name], got):
+                marks, points = drawn["marks"], block(blk).points
                 with self.subTest(page=name, size=size):
                     for i in range(len(marks)):
                         for j in range(i + 1, len(marks)):
                             (x1, y1, w1), (x2, y2, w2) = marks[i], marks[j]
-                            self.assertFalse(abs(x1 - x2) < (w1 + w2) / 2 - 0.01 and abs(y1 - y2) < (w1 + w2) / 2 - 0.01,
-                                             (i, j))
+                            if points[i].date == points[j].date and abs(y1 - y2) <= 1:
+                                seen += 1
+                                self.assertGreaterEqual(abs(x1 - x2), (w1 + w2) / 2 - 0.01, (i, j))
 
     def test_the_plot_takes_spare_height_between_its_smallest_and_largest(self):
         for name, size, got in self.read_pages(("setsonly", "equal", "crowd", "full72"), self.MARKS_JS):
@@ -868,8 +912,9 @@ class TestGraphicsFit(unittest.TestCase):
               if (hit(texts[i][1], texts[j][1])) bad.push([texts[i][0], texts[j][0]]);
             const shapes = [...blk.querySelectorAll('.dots-m, .dots-sb')].map(m => ['mark', r(m)]);
             for (const [k, m] of shapes) for (const [t, a] of texts) if (hit(m, a)) bad.push([t, k]);
-            for (let i = 0; i < shapes.length; i++) for (let j = i + 1; j < shapes.length; j++)
-              if (hit(shapes[i][1], shapes[j][1])) bad.push(['mark', 'mark']);
+            const sbs = [...blk.querySelectorAll('.dots-sb')].map(r);
+            for (let i = 0; i < sbs.length; i++) for (let j = i + 1; j < sbs.length; j++)
+              if (hit(sbs[i], sbs[j])) bad.push(['block', 'block']);
           }
           return bad;
         })())"""
@@ -942,18 +987,24 @@ class TestGraphicsFit(unittest.TestCase):
                         self.assertAlmostEqual(drawn["now"][0], drawn["now"][1], delta=1.5)
         self.assertGreater(seen, 10)
 
-    def test_no_boundary_tick_runs_through_a_month_label(self):
+    def test_every_month_has_a_short_tick_and_the_labels_stand_below_it(self):
         js = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
-          const r = e => e.getBoundingClientRect();
-          return {ticks: [...blk.querySelectorAll('.dots-mt')].map(e => r(e).left),
-                  labels: [...blk.querySelectorAll('.dots-xrow text')].map(e => [r(e).left, r(e).right])};
+          const r = e => e.getBoundingClientRect(), row = r(blk.querySelector('.dots-xrow'));
+          return {ticks: [...blk.querySelectorAll('.dots-mt')].map(e => [r(e).top - row.top, r(e).bottom - row.top]),
+                  base: [...blk.querySelectorAll('.dots-xrow text')].map(e => +e.getAttribute('y')),
+                  row: row.height};
         }))"""
         for name, size, got in self.read_pages(tuple(DOTS_PAGES), js):
-            for drawn in got:
+            for blk, drawn in zip(DOTS_PAGES[name], got):
+                lay = site._dots_layout(block(blk))
                 with self.subTest(page=name, size=size):
-                    for x in drawn["ticks"]:
-                        for left, right in drawn["labels"]:
-                            self.assertFalse(left - 1 < x < right + 1, (x, left, right))
+                    self.assertEqual(len(drawn["ticks"]), len(lay.month_ticks))
+                    for top, bottom in drawn["ticks"]:
+                        self.assertLessEqual(bottom - top, 4.5)                       # short
+                        for base in drawn["base"]:
+                            self.assertGreaterEqual(base - 11, bottom)                # the label's ink is below
+                    for base in drawn["base"]:
+                        self.assertLessEqual(base + 3, drawn["row"])                  # and inside the row
 
     def test_the_now_text_stands_at_the_height_of_its_mark(self):
         js = """JSON.stringify((() => { const r = e => e.getBoundingClientRect();

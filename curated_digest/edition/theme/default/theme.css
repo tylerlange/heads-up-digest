@@ -956,8 +956,8 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .dots-hist { flex: 1 1 0; min-width: 0; position: relative; }
 .dots-full, .dots-in { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .dots-in { left: 8px; width: calc(100% - 16px); }
-.dots-xrow { display: flex; flex: none; height: 20px; }
-.fit-tight .dots-xrow { height: 18px; }
+.dots-xrow { display: flex; flex: none; height: 22px; }
+.fit-tight .dots-xrow { height: 21px; }
 .fit-tight .dots-note { margin-top: 2px; }
 .fit-tight .b-sets { line-height: 19px; }
 .gfx-mask { fill: var(--paper); stroke: none; }

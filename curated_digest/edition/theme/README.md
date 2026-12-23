@@ -110,7 +110,7 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   gridlines, the dashed `dots-vs` rule (set lines only), the now text `dots-t` or one line per set:
   `dots-tl` label, `dots-sb` blocks (10px squares, 6px wide past four; `dots-done` when filled), `dots-t`
   text, each on a `gfx-mask` box. `div.dots-xrow` is two spacers round a `dots-hist` holding the 2px baseline `dots-ax`, the
-  month ticks `dots-mt` and the labels `dots-tl`; it is 20px, 18px under `fit-tight`.
+  month ticks `dots-mt` and the labels `dots-tl`; it is 22px, 21px under `fit-tight`: the baseline, a 4px tick at every month start, the labels below the ticks.
 - Sets: `div.b-sets` (`sets-wide` as a grid, else `div.sets-it` with `sets-l`, `sets-r`),
   `svg.sets-k` blocks and `sets-t` text; `role="img"` with one `aria-label` on the block.
 - Days: `div.b-days` (`days-compact`, `days-wet` when a chance column shows, `days-dl-*` for the

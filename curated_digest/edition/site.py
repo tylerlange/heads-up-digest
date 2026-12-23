@@ -40,6 +40,7 @@ emitted as markup.
 import dataclasses
 import functools
 import hashlib
+import itertools
 import html
 import json
 import math
@@ -1127,14 +1128,16 @@ def _columns_block(b) -> str:
 # tests.test_edition_graphics.
 DOTS_W = 324                    # content width of a 360px page, the narrowest the theme is built for
 DOTS_PLOT_MIN = {False: 92, True: 58}         # the history's height before it grows, normal and tight page
-DOTS_PLOT_MIN_SETS = {False: 116, True: 84}   # the same with set lines
+DOTS_PLOT_MIN_SETS = {False: 116, True: 84}   # the same with set lines (a tight plot may take 90 or 96 to spare their texts a push)
+DOTS_SETS_TRY = (90, 96)
+DOTS_PUSH_OK = 2                # a set text pushed less than this (px) is not worth a taller plot
 DOTS_MARK, DOTS_NOW = 10, 12    # mark and now-mark diameter, px; with its outline (the two
 DOTS_MARK_STROKE, DOTS_NOW_STROKE = 1.5, 2   # strokes, theme.css) a mark is 14px at most
 DOTS_INSET = 8                  # the time axis runs this far inside the plot: a whole end mark, clear of the column rule
 DOTS_SB_W, DOTS_SB_H = 24, 9    # a block of the standalone sets graphic
 DOTS_SET_BLOCK, DOTS_SET_BLOCK_NARROW, DOTS_SET_GAP = 10, 6, 2   # a set line's blocks, px
 DOTS_COL_MAX = 0.64             # the right column's share of the room right of the value labels
-DOTS_AXIS_PX = {False: 20, True: 18}    # the month row, normal and tight page
+DOTS_AXIS_PX = {False: 22, True: 21}    # the month row, normal and tight page: 2px baseline, 4px ticks, labels below
 DOTS_LINE_PX = 19               # a line of 16px text in a note or a set's text
 DOTS_TEXT_PAD = 3               # the browser's box round a run of 16px text is this much taller than its lines
 DOTS_TITLE_PX, DOTS_SUB_PX = 22.8, 20
@@ -1142,36 +1145,43 @@ DOTS_PLOT_TOP = {False: 4, True: 2}   # the plot's margin above
 DOTS_NOTE_GAP = {False: 4, True: 2}   # the note under the plot, margin above
 DOTS_AFTER_PX = {False: 2 + 5, True: 2 + 3}   # a dots block under another: a 2px rule and padding
 DOTS_TICKS_MAX, DOTS_TICK_GAP = 4, 18   # value ticks: at most, and the least px between two
+DOTS_MIN_SPAN = 0.2             # without set lines the ticks span at least this share of the largest value
 DOTS_COVER = 0.75               # 3 or 4 ticks are preferred while they cover this share of their range
 DOTS_TICK_LABEL = 10            # the room (px) a tick label needs above and below the ticks: its half height
-DOTS_NEAR = 6                   # marks closer in height than this (px) and touching are spread sideways
+DOTS_SAME_PX = 1                # marks on one date this close in height (px) are set side by side
 DOTS_LABEL_GAP = 6              # px kept between two month labels
 DOTS_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def _dots_ticks(vmin, vmax, usable) -> tuple:
+def _dots_ticks(vmin, vmax, usable, want=0.0) -> tuple:
     """Evenly spaced ticks t0..t1 that enclose [vmin, vmax]: every one a multiple of a base
     b (1, 2 or 5 times a power of ten; below 1 only for a span under 2), the step 1, 2, 3 or 4
     times b, 2 to 4 of them, at least DOTS_TICK_GAP px apart when t0..t1 fills `usable` px.
     The one that covers the data best ((vmax - vmin) / (t1 - t0)) wins, but 3 or 4 ticks that
-    cover at least DOTS_COVER of it come first; a larger base breaks a tie."""
+    cover at least DOTS_COVER of it come first; a larger base breaks a tie. `want` is a span
+    the ticks should reach (a small span would exaggerate): those under 0.9 of it only win when
+    nothing reaches it, and it counts as the data's span for the coverage."""
     span = max(vmax - vmin, 1e-9)
     top = math.ceil(math.log10(max(abs(vmax), span))) + 1
     bases = [m * 10.0 ** e for e in range(-2, top + 1) for m in (1, 2, 5)
              if m * 10.0 ** e >= 1 or span < 2]
     found = []
     for base in bases:
-        t0 = math.floor(vmin / base + 1e-9) * base
-        for k in (1, 2, 3, 4):
+        for k, back in itertools.product((1, 2, 3, 4), range(4)):
             step = k * base
+            t0 = math.floor(vmin / base + 1e-9) * base - back * base   # at or below the data
+            if t0 < 0 <= vmin:
+                continue
             n = max(2, math.ceil((vmax - t0) / step - 1e-9) + 1)
             if n > DOTS_TICKS_MAX:
                 continue
             t1 = t0 + (n - 1) * step
-            found.append(((vmax - vmin) / (t1 - t0), n, base, step * usable / (t1 - t0), t0, step))
+            found.append((min(1.0, max(vmax - vmin, want) / (t1 - t0)), n, base,
+                          step * usable / (t1 - t0), t0, step, t1 - t0 >= 0.9 * want))
+    found = [f for f in found if f[6]] or found
     ok = [f for f in found if f[3] >= DOTS_TICK_GAP - 1e-9] or found
     good = [f for f in ok if f[1] >= 3 and f[0] >= DOTS_COVER - 1e-9]
-    cov, n, base, _, t0, step = max(good or ok, key=lambda f: (f[0], f[2], f[1]))
+    cov, n, base, _, t0, step, _ = max(good or ok, key=lambda f: (f[0], f[2], f[1]))
     return tuple(round(t0 + i * step, 9) for i in range(n))
 
 
@@ -1190,7 +1200,8 @@ def _dots_axis(b, hc, pad_px=0.0) -> tuple:
         vmax = vmin + 0.04
     room = min(max(pad_px, (DOTS_NOW + DOTS_NOW_STROKE) / 2 + 1, DOTS_TICK_LABEL), 0.3 * hc)
     # the ticks do not depend on the room more than through the px a gap has
-    ticks = _dots_ticks(vmin, vmax, hc - 2 * room)
+    want = 0.0 if b.sets else DOTS_MIN_SPAN * vmax      # without set lines a small span would exaggerate
+    ticks = _dots_ticks(vmin, vmax, hc - 2 * room, want)
     span = ticks[-1] - ticks[0]
     pad = span * room / (hc - 2 * room)
     return ticks[0] - pad, ticks[-1] + pad, ticks
@@ -1244,40 +1255,33 @@ def _dots_pack(members, need) -> list:
     return offs
 
 
-def _dots_nudge(xs, ys, now, width) -> list:
-    """The sideways offset of every mark (px). Marks at almost the same height (under
-    DOTS_NEAR px apart) that touch are one group and are spread by _dots_cluster; spreading can
-    bring a group against a neighbour, so it repeats until nothing touches."""
+def _dots_nudge(xs, ys, dates, now, width) -> list:
+    """The sideways offset of every mark (px). A mark stands on its date and value; only marks
+    on one date at the same height (within DOTS_SAME_PX) are set side by side by _dots_cluster,
+    by the least that stops their outlines touching and never past a mark of another date."""
     n = len(xs)
-    full = lambda k: (DOTS_NOW + DOTS_NOW_STROKE if k == now else DOTS_MARK + DOTS_MARK_STROKE)
     dx = [0.0] * n
-    for _ in range(8):
-        cur = [x + d for x, d in zip(xs, dx)]
-        group = list(range(n))
-
-        def find(i):
-            while group[i] != i:
-                group[i] = group[group[i]]
-                i = group[i]
-            return i
-        for i in range(n):
-            for j in range(i + 1, n):
-                if abs(ys[i] - ys[j]) < DOTS_NEAR and abs(cur[i] - cur[j]) < (full(i) + full(j)) / 2 + 1 - 1e-9:
-                    group[find(j)] = find(i)
-        groups = {}
-        for i in range(n):
-            groups.setdefault(find(i), []).append(i)
-        moved = False
-        for members in groups.values():
-            if len(members) < 2:
-                continue
-            k = members.index(now) if now in members else None
-            for m, d in zip(members, _dots_cluster([cur[m] for m in members], k, width)):
-                if abs(d) > 1e-9:
-                    dx[m] += d
-                    moved = True
-        if not moved:
-            break
+    seen = set()
+    for i in range(n):
+        if i in seen:
+            continue
+        grp = [j for j in range(i, n) if dates[j] == dates[i] and abs(ys[j] - ys[i]) <= DOTS_SAME_PX]
+        seen.update(grp)
+        if len(grp) < 2:
+            continue
+        k = grp.index(now) if now in grp else None
+        offs = _dots_cluster([xs[j] for j in grp], k, width)
+        if k is None:     # one block, moved as a whole to stay between its neighbours
+            pos = [xs[j] + o for j, o in zip(grp, offs)]
+            near = [xs[m] for m in range(n) if m not in grp and dates[m] != dates[i]
+                    and abs(ys[m] - ys[i]) < DOTS_NOW + DOTS_NOW_STROKE]
+            left = max([x for x in near if x < xs[i]], default=-math.inf)
+            right = min([x for x in near if x > xs[i]], default=math.inf)
+            if max(pos) - min(pos) < right - left - 0.02:
+                shift = max(left + 0.01 - min(pos), 0.0) or min(right - 0.01 - max(pos), 0.0)
+                offs = [o + shift for o in offs]
+        for j, o in zip(grp, offs):
+            dx[j] = o
     return dx
 
 
@@ -1377,6 +1381,16 @@ def _dots_set_lines(b, lw) -> tuple:
                  max(DOTS_SET_BLOCK, len(tx) * DOTS_LINE_PX + DOTS_TEXT_PAD)) for s, bw, lab, fixed, tx in lines)
 
 
+def _dots_place(b, lines, hc, lo, hi) -> list:
+    """Per set: (true centre, blocks' centre, text's centre) in px at the compact height. Blocks
+    stand at their value and move only where they would touch; each text centres on its blocks
+    and moves, split evenly, only where texts would touch."""
+    cs = [(hi - s.value) / (hi - lo) * hc for s in b.sets]
+    blocks = _dots_spread(cs, [19 if ln.label else DOTS_SET_BLOCK for ln in lines], 0, hc, 1)
+    texts = _dots_spread(blocks, [ln.h for ln in lines], 0, hc, DOTS_SET_GAP)
+    return list(zip(cs, blocks, texts))
+
+
 @functools.lru_cache(maxsize=512)
 def _dots_layout(b) -> _DotsLayout:
     lw, lines, rw = 30, (), 0
@@ -1387,9 +1401,16 @@ def _dots_layout(b) -> _DotsLayout:
             rw = math.ceil(_tw(b.now.text, 16, True)) + 14
         need = sum(ln.h for ln in lines) + DOTS_SET_GAP * max(len(lines) - 1, 0) + 8
         base = DOTS_PLOT_MIN_SETS if b.sets else DOTS_PLOT_MIN
-        hc, hn = max(base[True], need), max(base[False], need)
         pad = max([(DOTS_LINE_PX + DOTS_TEXT_PAD) / 2 + 1 if b.now else 0] + [ln.h / 2 + 1 for ln in lines])
-        lo, hi, ticks = _dots_axis(b, hc, pad)
+        tries = [max(base[True], need)] + [max(c, need) for c in DOTS_SETS_TRY if b.sets]
+        for hc in dict.fromkeys(sorted(tries)):    # the smallest compact height that needs no push
+            lo, hi, ticks = _dots_axis(b, hc, pad)
+            if not lines or max(abs(t - c) for c, _, t in _dots_place(b, lines, hc, lo, hi)) < DOTS_PUSH_OK:
+                break
+        else:
+            hc = tries[0]
+            lo, hi, ticks = _dots_axis(b, hc, pad)
+        hn = max(base[False], need, hc)
         texts = [_label_num(t) + (f" {b.unit}" if k == len(ticks) - 1 else "") for k, t in enumerate(ticks)]
         want = math.ceil(max(_tw(t, 14, True) for t in texts)) + 12
         if want == lw:
@@ -1405,7 +1426,7 @@ def _dots_layout(b) -> _DotsLayout:
     ypct = tuple(Y(p.value) for p in b.points)
     n = len(ts)
     nudge = tuple(_dots_nudge([DOTS_INSET + x * hin / 100 for x in xpct], [y * hc / 100 for y in ypct],
-                              n - 1 if b.now else None, hw))
+                              [p.date for p in b.points], n - 1 if b.now else None, hw))
     months, mticks = _dots_months(b, t0, t1, X, hw, hin)
     now_dy = 0.0
     if b.now:
@@ -1413,11 +1434,8 @@ def _dots_layout(b) -> _DotsLayout:
         half = (DOTS_LINE_PX + DOTS_TEXT_PAD) / 2
         now_dy = min(max(c, half), hc - half) - c
     if lines:
-        cs = [Y(s.value) * hc / 100 for s in b.sets]
-        blocks = _dots_spread(cs, [19 if ln.label else DOTS_SET_BLOCK for ln in lines], 0, hc, 1)   # only touching ones move
-        tpos = _dots_spread(blocks, [ln.h for ln in lines], 0, hc, DOTS_SET_GAP)
         lines = tuple(dataclasses.replace(ln, ypct=Y(s.value), dy=m - c, ty=t - c)
-                      for ln, s, c, m, t in zip(lines, b.sets, cs, blocks, tpos))
+                      for ln, s, (c, m, t) in zip(lines, b.sets, _dots_place(b, lines, hc, lo, hi)))
     return _DotsLayout(lw, rw, hw, hc, hn, lo, hi,
                        tuple((t, tx) for t, tx in zip(ticks, texts)), xpct, ypct, nudge, months, mticks,
                        now_dy, lines)
@@ -1427,7 +1445,7 @@ def _dots_months(b, t0, t1, X, hw, hin) -> tuple:
     """(labels, ticks): a label ("Oct") centred on a month's visible span of the time axis and
     kept inside the plot, on every month, every 2nd or every 3rd and so on counted back from
     the newest, by the smallest step whose labels all stay clear of each other; a tick at each
-    month boundary inside that no label covers. With fewer than two labels the two ends of the
+    month boundary inside, kept short so no label is crossed. With fewer than two labels the two ends of the
     axis are labelled with their dates instead."""
     d0, d1 = _date.fromordinal(t0), _date.fromordinal(t1)
     spans, bounds = [], []
@@ -1467,9 +1485,7 @@ def _dots_months(b, t0, t1, X, hw, hin) -> tuple:
                 labels, taken = tuple(reversed(got[0])), got[1]
                 break
             cands = cands[:1]
-    ticks = tuple(p for p in bounds
-                  if not any(a_ - 3 < DOTS_INSET + p * hin / 100 < b_ + 3 for a_, b_ in taken))
-    return labels, ticks
+    return labels, tuple(bounds)
 
 
 def _dots_px(b, vw, tight=False, after_dots=False) -> float:
@@ -1557,8 +1573,8 @@ def _dots_block(b) -> str:
                                 "dots-m dots-now"))
     yl = "".join(f'<text class="dots-tl" x="{lay.lw - 8}" y="{_n(ypos(t))}%" dy="5" text-anchor="end">{_e(tx)}</text>'
                  for t, tx in lay.ticks)
-    mt = "".join(f'<line class="dots-mt" x1="{_n(p)}%" y1="2" x2="{_n(p)}%" y2="7"/>' for p in lay.month_ticks)
-    ml = "".join(f'<text class="dots-tl" x="{_n(p)}%" dx="{_n(dx)}" y="100%" dy="-3" text-anchor="middle">'
+    mt = "".join(f'<line class="dots-mt" x1="{_n(p)}%" y1="2" x2="{_n(p)}%" y2="6"/>' for p in lay.month_ticks)
+    ml = "".join(f'<text class="dots-tl" x="{_n(p)}%" dx="{_n(dx)}" y="18" text-anchor="middle">'
                  f'{_e(t)}</text>' for t, p, dx in lay.months)
     hidden = 'aria-hidden="true" focusable="false"'
     spacer = lambda w: f'<svg class="dots-sp" width="{w}" height="0" {hidden}></svg>'
