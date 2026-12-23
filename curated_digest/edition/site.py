@@ -1142,7 +1142,8 @@ DOTS_PLOT_TOP = {False: 4, True: 2}   # the plot's margin above
 DOTS_NOTE_GAP = {False: 4, True: 2}   # the note under the plot, margin above
 DOTS_AFTER_PX = {False: 2 + 5, True: 2 + 3}   # a dots block under another: a 2px rule and padding
 DOTS_TICKS_MAX, DOTS_TICK_GAP = 4, 18   # value ticks: at most, and the least px between two
-DOTS_TICK_LABEL = 10            # a tick stays this far (px) from the plot's top and bottom: its label's half height
+DOTS_COVER = 0.75               # 3 or 4 ticks are preferred while they cover this share of their range
+DOTS_TICK_LABEL = 10            # the room (px) a tick label needs above and below the ticks: its half height
 DOTS_NEAR = 6                   # marks closer in height than this (px) and touching are spread sideways
 DOTS_LABEL_GAP = 6              # px kept between two month labels
 DOTS_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -1162,29 +1163,51 @@ def _nice_ticks(lo, hi, most) -> list:
     return [round((lo + hi) / 2, 9)]
 
 
+def _dots_ticks(vmin, vmax, usable) -> tuple:
+    """Evenly spaced ticks t0..t1 that enclose [vmin, vmax]: every one a multiple of a base
+    b (1, 2 or 5 times a power of ten; below 1 only for a span under 2), the step 1, 2, 3 or 4
+    times b, 2 to 4 of them, at least DOTS_TICK_GAP px apart when t0..t1 fills `usable` px.
+    The one that covers the data best ((vmax - vmin) / (t1 - t0)) wins, but 3 or 4 ticks that
+    cover at least DOTS_COVER of it come first; a larger base breaks a tie."""
+    span = max(vmax - vmin, 1e-9)
+    top = math.ceil(math.log10(max(abs(vmax), span))) + 1
+    bases = [m * 10.0 ** e for e in range(-2, top + 1) for m in (1, 2, 5)
+             if m * 10.0 ** e >= 1 or span < 2]
+    found = []
+    for base in bases:
+        t0 = math.floor(vmin / base + 1e-9) * base
+        for k in (1, 2, 3, 4):
+            step = k * base
+            n = max(2, math.ceil((vmax - t0) / step - 1e-9) + 1)
+            if n > DOTS_TICKS_MAX:
+                continue
+            t1 = t0 + (n - 1) * step
+            found.append(((vmax - vmin) / (t1 - t0), n, base, step * usable / (t1 - t0), t0, step))
+    ok = [f for f in found if f[3] >= DOTS_TICK_GAP - 1e-9] or found
+    good = [f for f in ok if f[1] >= 3 and f[0] >= DOTS_COVER - 1e-9]
+    cov, n, base, _, t0, step = max(good or ok, key=lambda f: (f[0], f[2], f[1]))
+    return tuple(round(t0 + i * step, 9) for i in range(n))
+
+
 def _dots_axis(b, hc, pad_px=0.0) -> tuple:
-    """(lo, hi, ticks): the range of every point and set value with room either side, at least
-    `pad_px` at the compact height `hc` (a whole end mark, a text centred on an end value; never
-    below zero), and round ticks inside the plot by their label's half height, at most
-    DOTS_TICKS_MAX, at least DOTS_TICK_GAP px apart."""
+    """(lo, hi, ticks): round ticks (_dots_ticks) that enclose every point and set value, and
+    a range of those plus only the room, in px at the compact height `hc`, that an end mark or
+    a text centred on an end value (`pad_px`) or a tick label needs. The room is outside the
+    ticks."""
     vals = [p.value for p in b.points] + [s.value for s in b.sets]
-    lo, hi = min(vals), max(vals)
-    if hi - lo < 1e-6:  # one value, or too close for ticks to tell apart
-        half = max(abs(hi) * 0.1, 1.0)
-        lo, hi = lo - half, hi + half
-    span = hi - lo
-    room = min(max(pad_px, (DOTS_NOW + DOTS_NOW_STROKE) / 2 + 1), 0.4 * hc)
-    pad = span * max(0.10, (room / hc) / (1 - 2 * room / hc))
-    lo, hi = max(lo - pad, 0.0), hi + pad
-    inner = DOTS_TICK_LABEL / hc * (hi - lo)
-    tlo, thi = lo + inner, hi - inner
-    ticks = []
-    for most in range(DOTS_TICKS_MAX, 1, -1):
-        ticks = sorted({_label_num(t): t for t in _nice_ticks(tlo, thi, most)
-                        if tlo - 1e-9 <= t <= thi + 1e-9}.values())   # one tick a label
-        if len(ticks) < 2 or all((y - x) / (hi - lo) * hc >= DOTS_TICK_GAP for x, y in zip(ticks, ticks[1:])):
-            return lo, hi, tuple(ticks)
-    return lo, hi, tuple(ticks[-1:])
+    vmin, vmax = min(vals), max(vals)
+    if vmax - vmin < 1e-6:  # one value, or too close for ticks to tell apart
+        half = max(abs(vmax) * 0.1, 1.0)
+        vmin, vmax = max(vmin - half, 0.0), vmax + half
+    elif vmax - vmin < 0.04:
+        vmin = max((vmin + vmax) / 2 - 0.02, 0.0)
+        vmax = vmin + 0.04
+    room = min(max(pad_px, (DOTS_NOW + DOTS_NOW_STROKE) / 2 + 1, DOTS_TICK_LABEL), 0.3 * hc)
+    # the ticks do not depend on the room more than through the px a gap has
+    ticks = _dots_ticks(vmin, vmax, hc - 2 * room)
+    span = ticks[-1] - ticks[0]
+    pad = span * room / (hc - 2 * room)
+    return ticks[0] - pad, ticks[-1] + pad, ticks
 
 
 def _dots_cluster(xs, now, width=None) -> list:

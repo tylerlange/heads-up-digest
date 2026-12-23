@@ -6,6 +6,7 @@ no script, all text escaped) and the rules worked out in Python (axis, ticks, sp
 note stands, which In brief items draw their days). Browser tests (skipped without Chrome) load
 fictional pages at 412 x 714 and 360 x 740: none scrolls, the estimate is never below Chrome."""
 import json
+import random
 import re
 import sys
 import tempfile
@@ -201,13 +202,16 @@ class TestDotsLayout(unittest.TestCase):
             blk = block(b)
             lay = site._dots_layout(blk)
             with self.subTest(blk.title):
-                self.assertGreaterEqual(lay.lo, 0)
                 vals = [t for t, _ in lay.ticks]
+                self.assertGreaterEqual(vals[0], 0)                  # ticks never go below zero
+                self.assertGreaterEqual(len(vals), 2)
                 self.assertLessEqual(len(vals), site.DOTS_TICKS_MAX)
                 self.assertTrue(all(lay.lo <= t <= lay.hi for t in vals))
                 self.assertEqual(vals, sorted(vals))
                 steps = {round(y - x, 6) for x, y in zip(vals, vals[1:])}
-                self.assertLessEqual(len(steps), 1)
+                self.assertEqual(len(steps), 1)
+                self.assertLessEqual(vals[0], min(p.value for p in blk.points))   # the ticks enclose the data
+                self.assertGreaterEqual(vals[-1], max(p.value for p in blk.points))
                 for x, y in zip(vals, vals[1:]):
                     self.assertGreaterEqual((y - x) / (lay.hi - lay.lo) * lay.hc, site.DOTS_TICK_GAP)
                 self.assertTrue(lay.ticks[-1][1].endswith(f" {blk.unit}"))
@@ -215,6 +219,43 @@ class TestDotsLayout(unittest.TestCase):
                 for p in blk.points:                        # every value is inside the range
                     self.assertTrue(lay.lo <= p.value <= lay.hi)
                 self.assertLessEqual(max(tx and site._tw(tx, 14, True) for _, tx in lay.ticks) + 4, lay.lw)
+
+    def test_ticks_enclose_the_data_evenly_and_round(self):
+        tk = site._dots_ticks
+        for lo, hi, want in ((91, 129, (90, 110, 130)), (100, 108, (100, 104, 108)),
+                             (85, 120, (80, 100, 120)), (70, 96, (70, 85, 100))):
+            self.assertEqual(tk(lo, hi, 36), want, (lo, hi))
+        t = tk(135, 180, 36)
+        self.assertGreaterEqual(len(t), 3)
+        self.assertGreaterEqual((180 - 135) / (t[-1] - t[0]), 0.75)
+        two = tk(70, 96, 22)                                   # no room for 3 ticks 18px apart
+        self.assertEqual(len(two), 2)
+        rnd = random.Random(7)
+        for _ in range(400):
+            lo = rnd.choice([0, rnd.randint(0, 300), rnd.uniform(0, 300)])
+            ints = rnd.random() < 0.6
+            hi = lo + (rnd.randint(4, 200) if ints else rnd.uniform(0.05, 150))
+            lo, hi = (int(lo), int(hi)) if ints else (lo, hi)
+            usable = rnd.choice([22, 34, 42, 60])
+            t = tk(lo, hi, usable)
+            with self.subTest(lo=lo, hi=hi, usable=usable):
+                self.assertTrue(2 <= len(t) <= 4)
+                self.assertLessEqual(t[0], lo + 1e-9)
+                self.assertGreaterEqual(t[-1], hi - 1e-9)
+                self.assertGreaterEqual(t[0], 0)
+                steps = [round(y - x, 6) for x, y in zip(t, t[1:])]
+                self.assertEqual(len(set(steps)), 1)
+                if ints and hi - lo >= 4:
+                    self.assertTrue(all(float(x).is_integer() for x in t), t)
+
+    def test_a_flat_series_has_ticks_either_side(self):
+        for v in (100, 0, 3.5):
+            t = [x for x, _ in site._dots_layout(block(series(v, v, v))).ticks]
+            self.assertGreaterEqual(len(t), 2)
+            self.assertLess(t[0], v + 1e-9)
+            self.assertGreater(t[-1], v - 1e-9)
+            self.assertGreaterEqual(t[0], 0)
+            self.assertTrue(t[0] < v < t[-1] or v == 0 and t[-1] > 0)
 
     def test_values_almost_equal_never_repeat_a_tick_label(self):
         for pair in ((150, 150.0000001), (1.0, 1.00001), (0.001, 0.002), (10, 10.1)):
@@ -231,7 +272,8 @@ class TestDotsLayout(unittest.TestCase):
             self.assertGreaterEqual(len(lay.ticks), 1)
 
     def test_a_small_value_does_not_go_below_zero(self):
-        self.assertEqual(site._dots_layout(block(series(0, 1))).lo, 0)
+        self.assertEqual(site._dots_layout(block(series(0, 1))).ticks[0][0], 0)
+        self.assertGreaterEqual(site._dots_layout(block(series(3, 4, 3.5))).ticks[0][0], 0)
 
     def test_set_values_are_part_of_the_range(self):
         lay = site._dots_layout(block(series(10, 12, sets=[dict(SET, value=90)])))
