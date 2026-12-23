@@ -2181,8 +2181,11 @@ class TestSite(EditionCase):
     def test_theme_css_device_rules(self):
         css = re.sub(r"/\*.*?\*/", "", self.make()["theme.css"], flags=re.S)
         # Nothing under 16px, in any rule or variable.
+        # (the two exceptions are a dots plot's row labels and its axis labels, 14px)
+        small = [r for r in re.findall(r"([^{}]+)\{[^{}]*font-size:\s*(\d+)px", css) if int(r[1]) < 16]
+        self.assertEqual(sorted(sel.strip() for sel, _ in small), [".dots-rl", ".dots-tl"])
         for px in re.findall(r"font-size:\s*(\d+)px", css):
-            self.assertGreaterEqual(int(px), 16)
+            self.assertTrue(int(px) >= 16 or int(px) == 14)
         for name, px in re.findall(r"(--size-[a-z]+):\s*(\d+)px", css):
             self.assertGreaterEqual(int(px), 16, name)
         self.assertIn("--bottom-safe: 24px", css)

@@ -1108,6 +1108,553 @@ def _columns_block(b) -> str:
             f'{"".join(plot)}{"".join(over)}</svg>{xrow}</div></figure>')
 
 
+# Dots, sets and days: three data graphics for a deterministic writer (never a model).
+#
+# dots is a plot of marks along one shared axis (one row a period, one mark a value) with an
+# optional accent mark for "now", stacked outlined blocks at a value (sets) and a note. sets
+# is a label, some small outlined blocks and a text, a row each. days is one bar a day, low to
+# high, white below a mark and the accent above it, with a sky glyph and a chance.
+#
+# All of it is server-side SVG and HTML with no script. Positions along an axis are percents
+# of the plot, sizes are px, so a wider page only gains room. What cannot be left to the page
+# (the axis range and ticks, which marks coincide, where a note and a text stand) is worked out
+# here once, for the narrowest page (DOTS_W), and a wider page never loses room. Rows shrink
+# from a comfortable height to a compact one on a tight page (fit-tight) and grow into spare
+# height; every other height is fixed px, so the estimates (_dots_px, _sets_px, _days_px) are
+# measured against Chrome by tests.test_edition_graphics.
+DOTS_W = 324                    # content width of a 360px page, the narrowest the theme is built for
+DOTS_LABS = (30, 40, 52, 64, 76)    # the row label column, px: classes dots-lab-<n> (0: none)
+DOTS_RH = {False: 18, True: 14}     # a period row's height before it grows, normal and tight page
+DOTS_RH_MAX = 34                # a row grows no taller than this
+DOTS_MARK, DOTS_NOW = 13, 20    # mark and now-mark diameter, px
+DOTS_SB_W, DOTS_SB_H = 24, 9    # a set's block
+DOTS_HEAD_PX = 22
+DOTS_AXIS_PX = {False: 20, True: 18}    # the axis row, normal and tight page
+DOTS_LINE_PX = 19               # a line of 16px text in a note or a set's text
+DOTS_TITLE_PX, DOTS_SUB_PX = 22.8, 20
+DOTS_PLOT_TOP = {False: 4, True: 2}   # the plot's margin above
+DOTS_SROW_MIN = 14
+DOTS_NOTE_GAP = {False: 4, True: 2}   # the note under the plot, margin above
+DOTS_AFTER_PX = {False: 2 + 5, True: 2 + 3}   # a dots block under another: a 2px rule and padding
+
+
+def _dots_lab(b) -> int:
+    """The row label column's class width: the widest row or set label, at 14px bold, and room."""
+    labels = [r.label for r in b.rows] + [s.label for s in b.sets]
+    w = max((_tw(t, 14, True) for t in labels), default=0.0)
+    if w <= 0:
+        return 0
+    return next((c for c in DOTS_LABS if c >= w + 8), DOTS_LABS[-1])
+
+
+def _nice_ticks(lo, hi, most) -> list:
+    """Round tick values inside [lo, hi]: the smallest step of 1, 2, 2.5 or 5 times a power of ten
+    that leaves at most `most` of them (and at least two)."""
+    span = hi - lo
+    exp = math.floor(math.log10(span / most)) - 1
+    for e in range(exp, exp + 5):
+        for m in (1, 2, 2.5, 5):
+            step = m * 10.0 ** e
+            i0, i1 = math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9)
+            if 2 <= i1 - i0 + 1 <= most:
+                return [round(i * step, 9) for i in range(i0, i1 + 1)]
+    return [round((lo + hi) / 2, 9)]
+
+
+def _dots_axis(b, wn) -> tuple:
+    """(lo, hi, ticks): the range of every value on the plot with a little room either side
+    (never forced to zero, though a series of non-negative values does not go below it) and
+    round ticks that are far enough apart for their labels at `wn` px."""
+    vals = [v for r in b.rows for v in r.values] + [s.value for s in b.sets]
+    lo, hi = min(vals), max(vals)
+    if hi == lo:
+        half = max(abs(hi) * 0.1, 1.0)
+        lo, hi = lo - half, hi + half
+    pad = (hi - lo) * 0.08
+    lo, hi = lo - pad, hi + pad
+    if min(vals) >= 0 and lo < 0:
+        lo = 0.0
+    widest = _tw(f"{int(max(abs(lo), abs(hi)))} {b.unit}", 14, True)
+    most = max(2, min(6, int(wn // (widest + 14))))
+    return lo, hi, _nice_ticks(lo, hi, most)
+
+
+def _dots_cluster(xs, now) -> list:
+    """The vertical nudge of each mark of a row (px), so marks that coincide stack: two sit 8px
+    apart, more spread over 12px; the now mark stays on the row's middle and the others step
+    away from it."""
+    n = len(xs)
+    dy = [0.0] * n
+    rad = lambda k: (DOTS_NOW if k == now else DOTS_MARK) / 2
+    order = sorted(range(n), key=lambda k: xs[k])
+    groups, cur = [], [order[0]]
+    for k in order[1:]:
+        if xs[k] - xs[cur[-1]] < rad(k) + rad(cur[-1]):
+            cur.append(k)
+        else:
+            groups.append(cur)
+            cur = [k]
+    groups.append(cur)
+    for g in groups:
+        if len(g) == 1:
+            continue
+        if now in g:
+            rest = [k for k in g if k != now]
+            for j, k in enumerate(rest):
+                dy[k] = (-7 - 4 * (j // 2)) if j % 2 == 0 else (7 + 4 * (j // 2))
+        elif len(g) == 2:
+            dy[g[0]], dy[g[1]] = -4.0, 4.0
+        else:
+            for j, k in enumerate(g):
+                dy[k] = -6 + 12 * j / (len(g) - 1)
+    return dy
+
+
+@dataclasses.dataclass(frozen=True)
+class _DotsLayout:
+    lab: int                    # row label column, px
+    wn: float                   # plot width at the narrowest page, px
+    lo: float
+    hi: float
+    ticks: tuple
+    nudge: tuple                # per row: dy of each mark, px
+    sets: tuple                 # per set: (x percent, side "r"|"l", text lines, row px at a normal page)
+    note: tuple | None          # ("in", side, first row, x edge, lines) or ("below",)
+    now_x: float | None         # percent
+    now_anchor: str
+
+
+def _dots_x(layout_lo, layout_hi, v) -> float:
+    return (v - layout_lo) / (layout_hi - layout_lo) * 100
+
+
+@functools.lru_cache(maxsize=512)
+def _dots_layout(b) -> _DotsLayout:
+    lab = _dots_lab(b)
+    wn = DOTS_W - lab
+    lo, hi, ticks = _dots_axis(b, wn)
+    X = lambda v: _dots_x(lo, hi, v)
+    now = b.now
+    nudge = []
+    for ri, r in enumerate(b.rows):
+        xs = [X(v) * wn / 100 for v in r.values]
+        k = None
+        if now and now.row == ri:
+            k = r.values.index(now.value)
+        nudge.append(tuple(_dots_cluster(xs, k)))
+    sets = []
+    for s in b.sets:
+        px = X(s.value) * wn / 100
+        text_w = _tw(s.text, 16, True)
+        right, left = wn - (px + DOTS_SB_W / 2 + 8) - 2, px - DOTS_SB_W / 2 - 8 - 2
+        if text_w <= right:
+            side, room = "r", right
+        elif text_w <= left:
+            side, room = "l", left
+        else:
+            side, room = ("r", right) if right >= left else ("l", left)
+        lines = _break_lines(s.text, max(room, 40), 16, True) if text_w > room else [s.text]
+        sets.append((X(s.value), side, tuple(lines)))
+    note = _dots_note(b, wn, X) if b.note else None
+    now_x = X(now.value) if now else None
+    anchor = "middle"
+    if now:
+        half = _tw(now.text, 16, True) / 2
+        x = now_x * wn / 100
+        anchor = "start" if x - half < 0 else "end" if x + half > wn else "middle"
+    return _DotsLayout(lab, wn, lo, hi, tuple(ticks), tuple(nudge), tuple(sets), note, now_x, anchor)
+
+
+def _dots_note(b, wn, X) -> tuple:
+    """Where the note stands: in the free corner of the rows (the first place, top down, right
+    then left, where no mark or the dashed line is under its text, judged at the compact row
+    height so a taller row only frees room), else on a line of its own under the plot."""
+    n = len(b.rows)
+    marks = []     # per row: x px intervals the marks and the dashed line take
+    for ri, r in enumerate(b.rows):
+        spans = []
+        for k, v in enumerate(r.values):
+            half = (DOTS_NOW if b.now and b.now.row == ri and v == b.now.value else DOTS_MARK) / 2
+            spans.append((X(v) * wn / 100 - half - 3, X(v) * wn / 100 + half + 3))
+        marks.append(spans)
+    if b.now:
+        nx = X(b.now.value) * wn / 100
+        for ri in range(b.now.row + 1):
+            marks[ri].append((nx - 3, nx + 3))
+    for width in (0.5 * wn, 0.62 * wn, 0.76 * wn):
+        lines = _break_lines(b.note, width, 16)
+        text_w = max(_tw(t, 16) for t in lines)
+        rows_needed = -(-(len(lines) * DOTS_LINE_PX + 6) // DOTS_RH[True])
+        for r0 in range(0, n - rows_needed + 1):
+            for side in ("r", "l"):
+                x0, x1 = (wn - 6 - text_w, wn - 6) if side == "r" else (6, 6 + text_w)
+                if not any(lo_ < x1 + 3 and hi_ > x0 - 3 for ri in range(r0, r0 + rows_needed)
+                           for lo_, hi_ in marks[ri]):
+                    return ("in", side, r0, tuple(lines))
+    return ("below",)
+
+
+def _dots_set_px(b, i) -> float:
+    """A set's row: its stack of blocks or its text, whichever is taller. The same on a normal
+    and a tight page (the row is drawn at this height)."""
+    lay = _dots_layout(b)
+    return max(b.sets[i].count * (DOTS_SB_H + 1) + 3, len(lay.sets[i][2]) * DOTS_LINE_PX + 3,
+               DOTS_SROW_MIN)
+
+
+def _dots_px(b, vw, tight=False, after_dots=False) -> float:
+    """A dots block's height: the title and line, the head (the now text), a row each at
+    DOTS_RH, a taller row for each set, the axis and a note that has no free corner."""
+    lay = _dots_layout(b)
+    w = vw - 2 * _side(vw)
+    h = DOTS_TITLE_PX * _wrap(b.title, w, 19, True)
+    if b.sub:
+        h += DOTS_SUB_PX * _wrap(b.sub, w, 16)
+    h += DOTS_PLOT_TOP[tight] + (DOTS_HEAD_PX if b.now else 0) + DOTS_RH[tight] * len(b.rows)
+    h += sum(_dots_set_px(b, i) for i in range(len(b.sets))) + DOTS_AXIS_PX[tight]
+    if lay.note and lay.note[0] == "below":
+        h += DOTS_NOTE_GAP[tight] + DOTS_LINE_PX * _wrap(b.note, w, 16)
+    return h + (DOTS_AFTER_PX[tight] if after_dots else 0)
+
+
+def _dots_aria(b) -> str:
+    out = [f"{b.title} ({b.unit})"]
+    for r in b.rows:
+        out.append(f"{r.label}: " + ", ".join(_label_num(v) for v in r.values))
+    if b.now:
+        out.append(f"now {_label_num(b.now.value)}, {b.now.text}, in {b.rows[b.now.row].label}")
+    for s in b.sets:
+        out.append(f"{s.label + ': ' if s.label else ''}{s.count} block{'s' * (s.count != 1)} at "
+                   f"{_label_num(s.value)}{', done' if s.done else ''}, {s.text}")
+    if b.note:
+        out.append(b.note)
+    return ". ".join(out)
+
+
+def _dots_mark(shape, x, dy, d, cls) -> str:
+    """One mark: a nested svg at x percent of the row and its middle, so the offset in px
+    stays in px as the row grows."""
+    r = d / 2
+    if shape == "square":
+        m = f'<rect class="{cls}" x="{_n(-r)}" y="{_n(dy - r)}" width="{d}" height="{d}"/>'
+    else:
+        m = f'<circle class="{cls}" cx="0" cy="{_n(dy)}" r="{_n(r)}"/>'
+    return f'<svg x="{_n(x)}%" y="50%">{m}</svg>'
+
+
+def _dots_grid(lay) -> str:
+    return "".join(f'<line class="dots-g" x1="{_n(_dots_x(lay.lo, lay.hi, t))}%" y1="0" '
+                   f'x2="{_n(_dots_x(lay.lo, lay.hi, t))}%" y2="100%"/>' for t in lay.ticks)
+
+
+def _gfx_text(lines, anchor, dx, y, *, cls, centred=True, bold=False) -> str:
+    """Lines of 16px text on a white box that hides what runs under them (a gridline, the
+    dashed line): a nested svg at `y` (px or percent, the box's middle or, not `centred`, its
+    top), the text `dx` px from its left edge (`anchor` "start") or right edge ("end")."""
+    w = max(_tw(t, 16, bold) for t in lines) + 8
+    h = len(lines) * DOTS_LINE_PX + 2
+    x0 = dx - 4 if anchor == "start" else dx - w + 4
+    top = -h / 2 if centred else 0
+    spans = "".join(f'<tspan x="{dx}" y="{_n(top + 14.5 + k * DOTS_LINE_PX + 1)}">{_e(t)}</tspan>'
+                    for k, t in enumerate(lines))
+    return (f'<svg y="{y}"><rect class="gfx-mask" x="{_n(x0)}" y="{_n(top)}" width="{_n(w)}" '
+            f'height="{h}"/><text class="{cls}" text-anchor="{anchor}">{spans}</text></svg>')
+
+
+def _dots_block(b) -> str:
+    lay = _dots_layout(b)
+    X = lambda v: _dots_x(lay.lo, lay.hi, v)
+    grid = _dots_grid(lay)
+    rows = []
+    for ri, r in enumerate(b.rows):
+        marks, now_mark = [], ""
+        for k, v in enumerate(r.values):
+            if b.now and b.now.row == ri and v == b.now.value and not now_mark:
+                now_mark = _dots_mark(b.shape, X(v), lay.nudge[ri][k], DOTS_NOW, "dots-m dots-now")
+            else:
+                marks.append(_dots_mark(b.shape, X(v), lay.nudge[ri][k], DOTS_MARK, "dots-m"))
+        rows.append(f'<div class="dots-row"><b class="dots-rl">{_e(r.label)}</b>'
+                    f'<svg class="dots-pl" aria-hidden="true" focusable="false">'
+                    f'{"".join(marks)}{now_mark}</svg></div>')
+    n = len(b.rows)
+    over = [grid]
+    if b.now and n:
+        over.append(f'<line class="dots-ref" x1="{_n(lay.now_x)}%" y1="0" x2="{_n(lay.now_x)}%" '
+                    f'y2="{_n((b.now.row + 0.5) / n * 100)}%"/>')
+    below = ""
+    if b.note:
+        if lay.note[0] == "in":
+            _, side, r0, lines = lay.note
+            x, anchor, dx = ("100%", "end", -6) if side == "r" else ("0", "start", 6)
+            over.append(f'<svg x="{x}" y="{_n(r0 / n * 100)}%">'
+                        f'{_gfx_text(lines, anchor, dx, 0, cls="dots-note-t", centred=False)}</svg>')
+        else:
+            below = f'<p class="dots-note">{_e(b.note)}</p>'
+    head = ""
+    if b.now:
+        x = _n(lay.now_x)
+        dx = {"start": 6, "end": -6, "middle": 0}[lay.now_anchor]
+        head = (f'<div class="dots-head"><svg class="dots-pl" aria-hidden="true" focusable="false">'
+                f'<text class="dots-t" x="{x}%" y="16" dx="{dx}" text-anchor="{lay.now_anchor}">'
+                f'{_e(b.now.text)}</text></svg></div>')
+    srows = []
+    for i, s in enumerate(b.sets):
+        x, side, lines = lay.sets[i]
+        px = _dots_set_px(b, i)
+        stack = s.count * (DOTS_SB_H + 1) - 1
+        top = (px - stack) / 2
+        blocks = "".join(
+            f'<rect class="dots-sb{" dots-done" if s.done else ""}" x="{-DOTS_SB_W // 2 + 1}" '
+            f'y="{_n(top + j * (DOTS_SB_H + 1) + 1)}" width="{DOTS_SB_W - 2}" '
+            f'height="{DOTS_SB_H - 2}"/>' for j in range(s.count))
+        anchor, dx = ("start", DOTS_SB_W // 2 + 8) if side == "r" else ("end", -(DOTS_SB_W // 2 + 8))
+        txt = (f'<svg x="{_n(x)}%">{_gfx_text(lines, anchor, dx, _n(px / 2), cls="dots-t", bold=True)}</svg>')
+        srows.append(f'<div class="dots-row dots-srow"><b class="dots-rl">{_e(s.label)}</b>'
+                     f'<svg class="dots-pl" height="{_n(px)}" aria-hidden="true" focusable="false">'
+                     f'{grid}<svg x="{_n(x)}%" y="0">{blocks}</svg>{txt}</svg></div>')
+    ticks = []
+    for k, t in enumerate(lay.ticks):
+        text = _label_num(t) + (f" {b.unit}" if k == len(lay.ticks) - 1 else "")
+        x = X(t)
+        half = _tw(text, 14, True) / 2
+        px = x * lay.wn / 100
+        anchor, ax = ("end", "100%") if px + half > lay.wn else ("middle", f"{_n(x)}%")
+        ticks.append(f'<text class="dots-tl" x="{ax}" y="100%" dy="-3" text-anchor="{anchor}">{_e(text)}</text>')
+    axis = (f'<div class="dots-axis"><svg class="dots-pl" aria-hidden="true" focusable="false">'
+            f'<line class="dots-ax" x1="0" y1="1" x2="100%" y2="1"/>{"".join(ticks)}</svg></div>')
+    cls = f"b-dots dots-lab-{lay.lab} dots-n{len(b.rows)}"
+    return (f'<section class="{cls}"><h2 class="dots-title">{_e(b.title)}</h2>'
+            + (f'<p class="dots-sub">{_e(b.sub)}</p>' if b.sub else "")
+            + f'<div class="dots-plot" role="img" aria-label="{_e(_dots_aria(b))}">{head}'
+            + (f'<div class="dots-rows"><svg class="dots-over" aria-hidden="true" focusable="false">'
+               f'{"".join(over)}</svg>{"".join(rows)}</div>' if rows else "")
+            + f'{"".join(srows)}{axis}</div>{below}</section>')
+
+
+# Sets: a label, count small outlined blocks and a text, a row each. When the widest label, the
+# widest run of blocks and the widest text fit one line at the narrowest page they stand in three
+# aligned columns; otherwise each item takes two lines (the label, then the blocks with the text
+# at the right, the blocks narrowed to fit).
+SETS_LINE_PX, SETS_GAP_PX, SETS_COL_GAP = {False: 20, True: 19}, 1, 10
+SETS_BLOCK_GAP = 3
+
+
+def _sets_wide(b) -> bool:
+    """Every item on one line at the narrowest page."""
+    lab = max(_tw(i.label, 16) for i in b.items)
+    blk = max(i.count for i in b.items) * (DOTS_SB_W + SETS_BLOCK_GAP) - SETS_BLOCK_GAP
+    txt = max(_tw(i.text, 16, True) for i in b.items)
+    return lab + blk + txt + 2 * SETS_COL_GAP <= DOTS_W
+
+
+def _sets_block_w(item, text_w) -> int:
+    """A block's width in the two-line form: as wide as the line left of the text allows."""
+    room = DOTS_W - text_w - SETS_COL_GAP
+    return int(max(10, min(DOTS_SB_W, (room - (item.count - 1) * SETS_BLOCK_GAP) / item.count)))
+
+
+def _sets_px(b, vw, tight=False) -> float:
+    line = SETS_LINE_PX[tight]
+    if _sets_wide(b):
+        return line * len(b.items) + SETS_GAP_PX * (len(b.items) - 1)
+    w = vw - 2 * _side(vw)
+    return sum(line * _wrap(i.label, w, 16) + line for i in b.items) + 6 * (len(b.items) - 1)
+
+
+def _sets_svg(count, width) -> str:
+    rects = "".join(f'<rect class="dots-sb" x="{k * (width + SETS_BLOCK_GAP) + 1}" y="1" '
+                    f'width="{width - 2}" height="{DOTS_SB_H - 2}"/>' for k in range(count))
+    return (f'<svg class="sets-k" width="{count * (width + SETS_BLOCK_GAP) - SETS_BLOCK_GAP}" '
+            f'height="{DOTS_SB_H}" aria-hidden="true" focusable="false">{rects}</svg>')
+
+
+def _sets_block(b) -> str:
+    aria = "; ".join(f"{i.label}: {i.count} block{'s' * (i.count != 1)}, {i.text}" for i in b.items)
+    if _sets_wide(b):
+        cells = "".join(f'<span class="sets-l">{_e(i.label)}</span>{_sets_svg(i.count, DOTS_SB_W)}'
+                        f'<span class="sets-t">{_e(i.text)}</span>' for i in b.items)
+        return f'<div class="b-sets sets-wide" role="img" aria-label="{_e(aria)}">{cells}</div>'
+    rows = "".join(
+        f'<div class="sets-it"><span class="sets-l">{_e(i.label)}</span><div class="sets-r">'
+        f'{_sets_svg(i.count, _sets_block_w(i, _tw(i.text, 16, True)))}'
+        f'<span class="sets-t">{_e(i.text)}</span></div></div>' for i in b.items)
+    return f'<div class="b-sets" role="img" aria-label="{_e(aria)}">{rows}</div>'
+
+
+# Days: a row a day. A glyph for the sky, the day, an optional chance (a column when any day
+# has one of 20 or more) and a bar from low to high on one scale: white under the mark, the
+# accent over it, the mark a dashed line drawn only when it lies inside the range the days
+# span. A day with no low is a tick at the high. The numbers stand outside the bar's ends and
+# the scale keeps room for them. Two forms: full (a 44px row, a 36px glyph, a 24px bar) and
+# compact (30px, 28px, 18px), used where days share the page with other items.
+DAYS_DH = {"full": 44, "tight": 34, "compact": 30}
+DAYS_SKY_PX = {"full": 40, "tight": 40, "compact": 32}
+DAYS_DLS = (40, 48, 56, 64, 72)
+DAYS_CHANCE_PX = 46
+DAYS_GAP_PX = 4
+DAYS_KEY_PX = 20
+DAYS_BORDER_PX = 2
+DAYS_FONT = {"full": (18, 20, 18), "compact": (17, 17, 17)}    # day, high, low/chance
+
+
+def _day_ink(form) -> tuple:
+    return DAYS_FONT["compact" if form == "compact" else "full"]
+
+
+@dataclasses.dataclass(frozen=True)
+class _DaysLayout:
+    dl: int
+    wet: bool
+    wn: float
+    lo: int
+    hi: int
+    pl: float                   # percent of the plot kept clear left and right of the scale
+    pr: float
+    mark_in: bool               # the mark lies inside the range: its line and key are drawn
+
+
+def _days_layout(b, form) -> _DaysLayout:
+    f_day, f_hi, f_lo = _day_ink(form)
+    dl = next((c for c in DAYS_DLS if c >= max(_tw(i.label, f_day, True) for i in b.items) + 6),
+              DAYS_DLS[-1])
+    wet = any((i.chance or 0) >= 20 for i in b.items)
+    cols = 3 + wet
+    wn = DOTS_W - dl - DAYS_SKY_PX[form if form == "compact" else "full"] \
+        - (DAYS_CHANCE_PX if wet else 0) - DAYS_GAP_PX * (cols - 1)
+    vals = [i.high for i in b.items] + [i.low for i in b.items if i.low is not None]
+    lo, hi = min(vals), max(vals)
+    lm = max((_tw(str(i.low), f_lo) + 9 for i in b.items if i.low is not None), default=4.0)
+    rm = max(_tw(str(i.high), f_hi, True) + 10 for i in b.items)
+    return _DaysLayout(dl, wet, wn, lo, hi, lm / wn * 100, rm / wn * 100,
+                       bool(b.mark and lo < b.mark.value < hi))
+
+
+def _days_x(lay, t) -> float:
+    span = (lay.hi - lay.lo) or 1
+    return lay.pl + (t - lay.lo) / span * (100 - lay.pl - lay.pr)
+
+
+def _days_key(b, lay) -> bool:
+    return lay.mark_in
+
+
+def _days_px(b, form="full", tight=False) -> float:
+    lay = _days_layout(b, form)
+    dh = DAYS_DH["compact" if form == "compact" else "tight" if tight else "full"]
+    return DAYS_BORDER_PX + dh * len(b.items) + (DAYS_KEY_PX if _days_key(b, lay) else 0)
+
+
+SKY_CLOUD = "#a8a8a8"
+
+
+def _sun(cx, cy, r) -> str:
+    rays = "".join(f'<path d="M{cx} {cy - r - 3}v-3.5" transform="rotate({a} {cx} {cy})"/>'
+                   for a in range(0, 360, 45))
+    return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#fff"/>{rays}'
+
+
+def _cloud(dy=0) -> str:
+    return (f'<path fill="{SKY_CLOUD}" d="M10 {29 + dy}a6 6 0 0 1 0-12 8 8 0 0 1 15-2 7 7 0 0 1 2 14z"/>')
+
+
+SKY_GLYPHS = {
+    "sunny": _sun(18, 18, 8),
+    "mostly-sunny": _sun(16, 15, 7) + f'<path fill="{SKY_CLOUD}" d="M19 32a4.5 4.5 0 0 1 0-9 6 6 0 0 1 11-1 5 5 0 0 1 1 10z"/>',
+    "partly-sunny": _sun(23, 12, 6) + _cloud(3),
+    "cloudy": _cloud(),
+    "rain": _cloud(-7) + '<path d="M11 26l-2 7M18 26l-2 7M25 26l-2 7"/>',
+    "snow": _cloud(-7) + '<path d="M11 25v9M7 27.25l8 4.5M15 27.25l-8 4.5M25 25v9M21 27.25l8 4.5M29 27.25l-8 4.5"/>',
+    "storms": _cloud(-8) + '<path fill="#000" d="M20 22l-6 8h5l-3 6 8-9h-5z"/>',
+    "fog": _cloud(-9) + '<path d="M6 24h24M9 29h18M6 34h24"/>',
+    "ice": _cloud(-7) + '<path d="M10 26l-2 7M26 26l-2 7M18 25v9M14 27.5l8 4M22 27.5l-8 4"/>',
+}
+
+
+def _sky_svg(sky, size) -> str:
+    return (f'<svg class="days-sky" width="{size}" height="{size}" viewBox="0 0 36 36" fill="none" '
+            f'stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" '
+            f'aria-hidden="true" focusable="false">{SKY_GLYPHS[sky]}</svg>')
+
+
+def _days_aria(b) -> str:
+    out = []
+    for i in b.items:
+        s = f"{i.label}: {i.sky.replace('-', ' ')}, high {i.high}"
+        if i.low is not None:
+            s += f", low {i.low}"
+        if i.chance is not None and i.chance >= 20:
+            s += f", {i.chance} percent chance"
+        out.append(s)
+    if b.mark:
+        out.append(f"{b.mark.text}: {b.mark.value}")
+    return ". ".join(out)
+
+
+def _day_num(lay, mark_x, x, value, cls, size, bold, anchor) -> str:
+    """A temperature beside its bar's end: `x` percent, 5px (6 for the high) clear of it. When the
+    mark's dashed line would run through it, it stands on a white box that hides the line."""
+    w = _tw(str(value), size, bold)
+    dx = 6 if anchor == "start" else -5
+    text = (f'<text class="{cls}" x="{dx}" y="0" text-anchor="{anchor}" '
+            f'dominant-baseline="central">{value}</text>')
+    span = (x * lay.wn / 100 + dx - 3, x * lay.wn / 100 + dx + w + 3) if anchor == "start" \
+        else (x * lay.wn / 100 + dx - w - 3, x * lay.wn / 100 + dx + 3)
+    hit = mark_x is not None and span[0] <= mark_x * lay.wn / 100 <= span[1]
+    mask = (f'<rect class="gfx-mask" x="{_n(dx - 3 if anchor == "start" else dx - w - 3)}" y="-12" '
+            f'width="{_n(w + 6)}" height="24"/>') if hit else ""
+    return f'<svg x="{_n(x)}%" y="50%">{mask}{text}</svg>'
+
+
+def _days_block(b, form="full") -> str:
+    lay = _days_layout(b, form)
+    mark_x = _days_x(lay, b.mark.value) if lay.mark_in else None
+    sky_px = 28 if form == "compact" else 36
+    f_hi, f_lo = _day_ink(form)[1:]
+    rows = []
+    for it in b.items:
+        hx = _days_x(lay, it.high)
+        parts = []
+        if mark_x is not None:
+            parts.append(f'<line class="days-fz" x1="{_n(mark_x)}%" y1="0" x2="{_n(mark_x)}%" y2="100%"/>')
+        bar_h = 18 if form == "compact" else 24
+        y = f'y="{-bar_h // 2}" height="{bar_h}"'
+        if it.low is None:
+            parts.append(f'<svg y="50%"><rect class="days-pin" x="{_n(hx)}%" {y} width="6" '
+                         f'transform="translate(-3 0)"/></svg>')
+        else:
+            lx = _days_x(lay, it.low)
+            m = b.mark.value if b.mark else None
+            cut = it.low if m is None else min(max(m, it.low), it.high)    # white up to here, accent after
+            cx = _days_x(lay, cut)
+            segs = ""
+            if cut > it.low:
+                segs += f'<rect class="days-w" x="{_n(lx)}%" {y} width="{_n(cx - lx)}%"/>'
+            if cut < it.high:
+                segs += f'<rect class="days-a" x="{_n(cx)}%" {y} width="{_n(hx - cx)}%"/>'
+            parts.append(f'<svg y="50%">{segs}<rect class="days-o" x="{_n(lx)}%" {y} '
+                         f'width="{_n(hx - lx)}%"/></svg>')
+            parts.append(_day_num(lay, mark_x, lx, it.low, "days-lo", f_lo, False, "end"))
+        parts.append(_day_num(lay, mark_x, hx, it.high, "days-hi", f_hi, True, "start"))
+        chance = (f'<em class="days-c">{it.chance}%</em>' if (it.chance or 0) >= 20 else
+                  '<em class="days-c"></em>') if lay.wet else ""
+        rows.append(f'<div class="days-row"><b class="days-d">{_e(it.label)}</b>'
+                    f'{_sky_svg(it.sky, sky_px)}{chance}'
+                    f'<div class="days-p"><svg class="days-pl" aria-hidden="true" focusable="false">'
+                    f'{"".join(parts)}</svg></div></div>')
+    key = ""
+    if mark_x is not None:
+        px = mark_x * lay.wn / 100
+        half = _tw(b.mark.text, 14, True) / 2
+        anchor, x = (("start", "0") if px - half < 0 else ("end", "100%") if px + half > lay.wn
+                     else ("middle", f"{_n(mark_x)}%"))
+        key = (f'<div class="days-key"><svg class="days-pl" aria-hidden="true" focusable="false">'
+               f'<text class="days-kt" x="{x}" y="15" text-anchor="{anchor}">{_e(b.mark.text)}</text>'
+               f'</svg></div>')
+    cls = f"b-days days-dl-{lay.dl}" + (" days-wet" if lay.wet else "") \
+        + (" days-compact" if form == "compact" else "")
+    return (f'<div class="{cls}" role="img" aria-label="{_e(_days_aria(b))}">{"".join(rows)}{key}</div>')
+
+
 CHOSEN_GLYPH = "\u2713"     # A check means "chosen", nothing else
 MARKED_GLYPH = "\u2717"     # The end page's marked button
 NBSP = "\u00a0"
@@ -1497,6 +2044,12 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
         return _counts_block(b)
     if isinstance(b, cardmod.Columns):
         return _columns_block(b)
+    if isinstance(b, cardmod.Dots):
+        return _dots_block(b)
+    if isinstance(b, cardmod.Sets):
+        return _sets_block(b)
+    if isinstance(b, cardmod.Days):
+        return _days_block(b)
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -1724,7 +2277,7 @@ def _accent(e) -> str:
 READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
 # Fields that are not read aloud: structure, and what only the close page says.
-_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react", "react_then", "recap", "then",
+_NOT_TEXT = frozenset({"sky", "shape", "type", "url", "tone", "dir", "id", "react", "react_then", "recap", "then",
                        "mark"})
 SHOW_MINUTES_FROM = 3   # A shorter read shows no minutes (a column of "1 m" says nothing)
 STAMPS = {"warn": "!", "bad": "\u00d7"}   # The attention stamp; a good tone gets none (a boxed "+" read as an expand button)
@@ -1973,8 +2526,17 @@ def _brief_item(e, cards) -> str:
             f'<span class="brief-body">{body}</span></a>')
 
 
-def _brief(briefed, cards) -> str:
-    return '<div class="brief">' + "".join(_brief_item(e, cards) for e in briefed) + "</div>"
+def _brief(briefed, cards, graphics=None) -> str:
+    """The In brief page's items; a channel in `graphics` (id -> "full" | "compact") has its
+    days block drawn under its item."""
+    out = []
+    for e in briefed:
+        out.append(_brief_item(e, cards))
+        form = (graphics or {}).get(e["id"])
+        if form:
+            out.append(f'<div class="brief-graphic tile-{_e(_accent(e))}">'
+                       f'{_days_block(_days_of(cards[e["id"]]), form)}</div>')
+    return '<div class="brief">' + "".join(out) + "</div>"
 
 
 GENERIC_TITLE_WORDS = ("today",)
@@ -2286,6 +2848,12 @@ def _part_after(blocks, kept, i) -> bool:
     return k > 0 and _is_part(blocks[i]) and _is_part(blocks[kept[k - 1]])
 
 
+def _dots_after(blocks, kept, i) -> bool:
+    """Block `i` is a dots block directly under another (the theme rules them apart)."""
+    k = kept.index(i)
+    return k > 0 and isinstance(blocks[i], cardmod.Dots) and isinstance(blocks[kept[k - 1]], cardmod.Dots)
+
+
 def _marked_geom(b, vw, w, marks, gap, after_part):
     """(margin above, height, margin below) of a marked paragraph at a viewport `vw` wide:
     a key is a full-width field; a part is a role column beside the prose, as tall as the
@@ -2315,7 +2883,8 @@ def _marked_geom(b, vw, w, marks, gap, after_part):
     return 0, h + (8 if after_part else 0), gap
 
 
-def _geom(b, vw, *, answers, marks=0, tight=False, layers=False, after_part=False):
+def _geom(b, vw, *, answers, marks=0, tight=False, layers=False, after_part=False,
+          after_dots=False):
     """(margin above, height, margin below) of one block at a viewport `vw` wide."""
     w = vw - 2 * _side(vw)
     size, tier = _prose(vw), TIERS[tight]
@@ -2381,6 +2950,12 @@ def _geom(b, vw, *, answers, marks=0, tight=False, layers=False, after_part=Fals
         return 0, _counts_px(b), gap
     if isinstance(b, cardmod.Columns):
         return 0, 26 * _wrap(b.label, w, 20, True) + 4 + _columns_px(b, tight), gap
+    if isinstance(b, cardmod.Dots):
+        return 0, _dots_px(b, vw, tight, after_dots), gap
+    if isinstance(b, cardmod.Sets):
+        return 0, _sets_px(b, vw, tight), gap
+    if isinstance(b, cardmod.Days):
+        return 0, _days_px(b, "full", tight), gap
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -2400,10 +2975,12 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
             strip = None
         items.append(_geom(b, vw, answers=answers, tight=tight, layers=has_layers,
                            marks=len(attach.get(i, ())) if multi else 0,
-                           after_part=_part_after(blocks, kept, i)))
+                           after_part=_part_after(blocks, kept, i),
+                           after_dots=_dots_after(blocks, kept, i)))
     if strip:
         items.append(strip)
-    flex = any(isinstance(blocks[i], (cardmod.Spark, cardmod.Columns)) for i in kept)   # a flex column: margins add
+    flex = any(isinstance(blocks[i], (cardmod.Spark, cardmod.Columns, cardmod.Dots, cardmod.Days))
+               for i in kept)   # a flex column: margins add
     main, prev = 0.0, None
     for mt, h, mb in items:
         main += (mt if prev is None else mt + prev if flex else max(mt, prev)) + h
@@ -2429,7 +3006,10 @@ def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
     # A layers page takes the tight tier whenever that is enough, however far over it is
     # (the text is trimmed only after this); any other page only for a small overage.
     give = sum(COLUMNS_PLOT_PX - COLUMNS_PLOT_TIGHT_PX for b in blocks if isinstance(b, cardmod.Columns))
-    limit = float("inf") if any(isinstance(b, cardmod.Layers) for b in blocks) else TIGHT_MAX_OVER_PX + give
+    # A page of dots or days blocks takes the tight tier the same way: their rows are built to
+    # shrink to the compact height, so only a page that tier cannot hold is split.
+    elastic = (cardmod.Layers, cardmod.Dots, cardmod.Days)
+    limit = float("inf") if any(isinstance(b, elastic) for b in blocks) else TIGHT_MAX_OVER_PX + give
     if normal <= limit and over(True) <= 0:
         return True
     return None
@@ -2446,7 +3026,7 @@ def page_fits(channel_title, screen, closing=True, *, answers=False, stale=False
 SENTENCE_RE = re.compile(r"(?<=[.!?])(\s+)")
 MAX_PAGES = 99    # per screen and per card: the page file name takes two digits (serve.SLUG_PATTERN)
 CHARTS = (cardmod.Spark, cardmod.Bars, cardmod.Quotes, cardmod.Figures, cardmod.Counts,
-          cardmod.Columns)
+          cardmod.Columns, cardmod.Dots, cardmod.Sets, cardmod.Days)
 CAPTION_LINES = 3   # a paragraph this short under a chart stays with it
 
 
@@ -2709,6 +3289,41 @@ def _brief_item_px(detail, vw, first) -> float:
     if detail:
         h += 18.4 * (1 if vw <= NARROW_PX else min(2, _wrap(detail, vw - 2 * _side(vw) - 18, 16)))
     return max(48.0, h + (0 if first else 1))
+
+
+def _days_of(card):
+    """The days block an In brief item draws under itself: its card has exactly one screen and
+    that screen exactly one days block. None for any other card."""
+    if len(card.screens) != 1:
+        return None
+    found = [b for b in card.screens[0].blocks if isinstance(b, cardmod.Days)]
+    return found[0] if len(found) == 1 else None
+
+
+def _brief_graphics(items, cards) -> dict:
+    """Which of one In brief page's items draw their days block, and in which form: id -> "full"
+    or "compact". Every one in the full form when that fits both phone sizes (the block then
+    takes the spare height), else in the compact one, else as many as fit in the compact form,
+    in order; an item left out is the plain item that links to its own page."""
+    cand = [e for e in items if _days_of(cards[e["id"]])]
+    if not cand:
+        return {}
+
+    def fits(forms):
+        return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile.detail, vw, k == 0)
+                                         for k, e in enumerate(items))
+                   + sum(_days_px(_days_of(cards[i]), f) for i, f in forms.items())
+                   <= vh - BRIEF_SLACK_PX for vw, vh in FIT_VIEWPORTS)
+    for form in ("full", "compact"):
+        forms = {e["id"]: form for e in cand}
+        if fits(forms):
+            return forms
+    out = {}
+    for e in cand:
+        trial = {**out, e["id"]: "compact"}
+        if fits(trial):
+            out = trial
+    return out
 
 
 def _brief_pages(briefed, cards):
@@ -3430,7 +4045,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 channel=_e(BRIEF_TITLE), screen=_e(BRIEF_TITLE),
                 heading=f'<h1 class="screen-title brief-title">{_e(BRIEF_TITLE)}</h1>',
                 doc_title=_e(_doc_title(BRIEF_TITLE, manifest["title"])),
-                accent=_e("accent-" + BRIEF_ACCENT), notice="", blocks=_brief(pg, cards),
+                accent=_e("accent-" + BRIEF_ACCENT), notice="",
+                blocks=_brief(pg, cards, _brief_graphics(pg, cards)),
                 nav=_nav(back, count, nxt, label), position=count, css=css_href)
 
     fbs = answersmod.feedback_asks(stored_channels) if (end_feedback and answers_base) else []

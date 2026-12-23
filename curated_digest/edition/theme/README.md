@@ -97,6 +97,19 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   `col-value`, `col-note`) and, with a label, `svg.columns-xrow` (`col-x`, `col-x-bold`).
   Positions are percentages of the plot, or a px offset from one; like the spark the
   chart takes the spare page height (96px at least).
+- Dots: `figure.b-dots` with classes `dots-lab-<px>` (row label column) and `dots-n<rows>`;
+  `div.dots-plot` holds `svg.dots-over` (gridlines, the dashed `dots-now-line`, the note
+  `dots-note`, masks `gfx-mask`), `div.dots-row` (`span.dots-rl`, `svg.dots-pl` with `dots-m`
+  marks, `dots-now` for the larger accent one), `div.dots-srow` for each set (`dots-sb`,
+  `dots-done`, `dots-st`) and the axis row (`dots-ax`). `role="img"` with an `aria-label`
+  on the block. Rows are 18px, 14px under `fit-tight`, and the plot takes the spare height.
+- Sets: `div.b-sets` (`sets-wide` as a grid, else `div.sets-it` with `sets-l`, `sets-r`),
+  `svg.sets-k` blocks and `sets-t` text; one `aria-label` per row.
+- Days: `figure.b-days` (`days-compact`, `days-wet` when a chance column shows) with
+  `div.days-row` rows of `days-d` label, sky `svg`, `div.days-p` (`days-bar` as `days-w` white
+  and `days-a` accent parts, `days-pin` for a null low, `days-fz` the mark line, `days-dl-*`
+  temperatures) and `days-kt` for the mark key. On In brief the graphic sits in
+  `div.brief-graphic` under its `brief-item`.
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen` (the close page adds `page-close`; the In brief and Not useful pages are `page-screen`).
@@ -207,7 +220,7 @@ instance's pages may scroll. Two more pieces of that geometry are in the CSS, an
 renderer assumes them:
 - a page that is a little over (at most 32px, 78px with a columns chart) gets `fit-tight` added to the `$accent`
   class list on the body: `--gap-block: 6px`, `--bottom-safe: 16px`, the pager's margin
-  4px, a columns plot 104px at least instead of 150px. A theme that does not define `.fit-tight` shows
+  4px, a columns plot 104px at least instead of 150px, dots rows 14px instead of 18px, a days row 34px instead of 44px. A theme that does not define `.fit-tight` shows
   that page as it is, and it scrolls by up to that much.
 - at 380px wide and under, `.page-screen` sets `--side: 18px` and `--size-prose: 17px`.
 A theme must give text blocks `overflow-wrap: anywhere` (a long token wraps instead of
