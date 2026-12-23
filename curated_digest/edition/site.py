@@ -1149,20 +1149,6 @@ DOTS_LABEL_GAP = 6              # px kept between two month labels
 DOTS_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def _nice_ticks(lo, hi, most) -> list:
-    """Round tick values inside [lo, hi]: the smallest step of 1, 2, 2.5 or 5 times a power of ten
-    that leaves at most `most` of them (and at least two)."""
-    span = hi - lo
-    exp = math.floor(math.log10(span / most)) - 1
-    for e in range(exp, exp + 5):
-        for m in (1, 2, 2.5, 5):
-            step = m * 10.0 ** e
-            i0, i1 = math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9)
-            if 2 <= i1 - i0 + 1 <= most:
-                return [round(i * step, 9) for i in range(i0, i1 + 1)]
-    return [round((lo + hi) / 2, 9)]
-
-
 def _dots_ticks(vmin, vmax, usable) -> tuple:
     """Evenly spaced ticks t0..t1 that enclose [vmin, vmax]: every one a multiple of a base
     b (1, 2 or 5 times a power of ten; below 1 only for a span under 2), the step 1, 2, 3 or 4
