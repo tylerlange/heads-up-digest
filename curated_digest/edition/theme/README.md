@@ -97,14 +97,20 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   `col-value`, `col-note`) and, with a label, `svg.columns-xrow` (`col-x`, `col-x-bold`).
   Positions are percentages of the plot, or a px offset from one; like the spark the
   chart takes the spare page height (96px at least).
-- Dots: `section.b-dots` with classes `dots-lab-<px>` (row label column) and `dots-n<rows>`:
-  `h2.dots-title`, `p.dots-sub`, then `div.dots-plot` (`role="img"` with the `aria-label`) holding
-  `div.dots-head` (`dots-t`, the text of the `now` mark), `div.dots-rows` and `div.dots-axis`
-  (`dots-ax` line, `dots-tl` tick labels). In `div.dots-rows`, `svg.dots-over` has the gridlines
-  `dots-g`, the dashed line `dots-ref` and a note in a free corner, `dots-note-t`; a note with no
-  free corner is `p.dots-note` under the axis, last in the plot. Each `div.dots-row` is `b.dots-rl` and `svg.dots-pl` with
-  `dots-m` marks (10px, outline included 12px, so a mark never leaves a 14px row; marks that coincide sit side by side, never stacked) and `dots-now` for the larger accent one (12px, 14px with its outline); a set adds `dots-srow`, with `dots-sb`
-  blocks (`dots-done` when filled). Rows are 18px, 14px under `fit-tight`, and take the spare height.
+- Dots: `section.b-dots` (`dots-sets` when it has set lines): `h2.dots-title`, `p.dots-sub`, then
+  `div.dots-plot` (`role="img"` with the `aria-label`) holding `div.dots-body`, `div.dots-xrow` and,
+  last, `p.dots-note`. A time series: dates left to right, the value up. `dots-body` is a flex row: two
+  zero-width spacers `svg.dots-min` (`dots-min-n`, `dots-min-t`: their `height` is the plot's smallest
+  height, normal and `fit-tight`; the plot grows to 150px, 190px with `dots-sets`), `div.dots-col`
+  with `svg.dots-yl` (value labels, `dots-tl`), `div.dots-hist` and, with a now text or set lines,
+  a second `div.dots-col` with `svg.dots-side`. A `dots-col` is as wide as its `svg.dots-sp` spacer (the `width` attribute) and its svg
+  fills it. In `dots-hist`, `svg.dots-full` has the gridlines `dots-g` and the dashed `dots-ref` at the
+  now value; `svg.dots-in` (8px inside either edge, so an end mark is whole) has the `dots-m` marks
+  (10px, outline included 12px) and `dots-now` (12px, 14px with its outline). `dots-side` has the
+  gridlines, the dashed `dots-vs` rule (set lines only), the now text `dots-t` or one line per set:
+  `dots-tl` label, `dots-sb` blocks (10px squares, 6px wide past four; `dots-done` when filled), `dots-t`
+  text, each on a `gfx-mask` box. `div.dots-xrow` is two spacers round a `dots-hist` holding the 2px baseline `dots-ax`, the
+  month ticks `dots-mt` and the labels `dots-tl`; it is 20px, 18px under `fit-tight`.
 - Sets: `div.b-sets` (`sets-wide` as a grid, else `div.sets-it` with `sets-l`, `sets-r`),
   `svg.sets-k` blocks and `sets-t` text; `role="img"` with one `aria-label` on the block.
 - Days: `div.b-days` (`days-compact`, `days-wet` when a chance column shows, `days-dl-*` for the
@@ -223,7 +229,7 @@ instance's pages may scroll. Two more pieces of that geometry are in the CSS, an
 renderer assumes them:
 - a page that is a little over (at most 32px, 78px with a columns chart) gets `fit-tight` added to the `$accent`
   class list on the body: `--gap-block: 6px`, `--bottom-safe: 16px`, the pager's margin
-  4px, a columns plot 104px at least instead of 150px, dots rows 14px instead of 18px, a days row 34px instead of 44px. A theme that does not define `.fit-tight` shows
+  4px, a columns plot 104px at least instead of 150px, a dots plot 58px at least instead of 92px (84 instead of 116 with set lines), a days row 34px instead of 44px. A theme that does not define `.fit-tight` shows
   that page as it is, and it scrolls by up to that much.
 - at 380px wide and under, `.page-screen` sets `--side: 18px` and `--size-prose: 17px`.
 A theme must give text blocks `overflow-wrap: anywhere` (a long token wraps instead of

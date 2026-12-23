@@ -442,13 +442,16 @@ requirements were added as it was built and keep their numbers.
   two dated notes, one of which may be ahead of the data). Both fit 412 x 714 and 360 x 740;
   `columns` takes spare height like `spark`, and each row of `counts` has an `aria-label`
   stating its numbers.
-- **R86.** Three more graphics, deterministic writers only: `dots` (rows of marks on a
-  computed axis, an accent mark for now and stacked set blocks; a page of three and a
-  `sets` block fits both phone sizes, the rows shrinking from comfortable to compact
+- **R86.** Three more graphics, deterministic writers only: `dots` (a time series: dated
+  points, dates left to right and the value going up, an accent mark for the last point
+  and its text, or set lines at a value in a column right of the history; a page of three
+  and a `sets` block fits both phone sizes, the plot shrinking from comfortable to compact
   height), `sets` (a label, a count of small blocks, a text) and `days` (a bar a day from
   low to high, white under a mark and accent above it, the sky as a glyph). Each has an
   `aria-label` stating its values. A `fyi` channel with one screen of one `days` block has
-  it drawn under its In brief item when it fits both sizes.
+  it drawn under its In brief item when it fits both sizes. Time always runs left to right
+  and the value up: every point carries its date, and only the renderer decides the axes,
+  so a writer cannot put time on the vertical one.
 
 ## 13. Deferred
 

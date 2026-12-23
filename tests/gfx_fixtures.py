@@ -1,12 +1,13 @@
 """Fictional data for the dots, sets and days tests: invented rides, lifts and places."""
 
 
-def row(label, *values):
-    return {"label": label, "values": list(values)}
+def pts(*pairs):
+    """Points from (date, value) pairs: pts(("2026-10-08", 108), ...)."""
+    return [{"date": d, "value": v} for d, v in pairs]
 
 
-def dots(title="Interval ride", unit="W", rows=(), **kw):
-    return {"type": "dots", "title": title, "unit": unit, "rows": list(rows), **kw}
+def dots(title="Interval ride", unit="W", points=(), **kw):
+    return {"type": "dots", "title": title, "unit": unit, "points": list(points), **kw}
 
 
 def sets_block(*items):
@@ -29,25 +30,29 @@ def days(*items, mark=None):
 FREEZE = {"value": 32, "text": "32F freezing"}
 
 # A rowing session: nine pieces over four months, the latest marked.
-RIDE = dots("Rowing, 12 min piece", "m/m", [
-    row("Aug", 152, 148), row("Sep", 155, 161, 147), row("Oct", 158, 150, 163),
-    row("Nov", 160, 154, 157)], sub="3rd best pace of 9 since Aug 6",
-    now={"row": 3, "value": 157, "text": "157 m/m"})
+RIDE = dots("Rowing, 12 min piece", "m/m", pts(
+    ("2026-08-06", 152), ("2026-08-20", 148), ("2026-09-03", 155), ("2026-09-17", 161),
+    ("2026-09-30", 147), ("2026-10-08", 158), ("2026-10-22", 150), ("2026-11-05", 163),
+    ("2026-11-19", 157)), sub="3rd best pace of 9 since Aug 6", now={"text": "157 m/m"})
 
-# A longer series, a note and equal neighbours.
-BIKE = dots("Easy row: 30 min", "m/m", [
-    row("Aug", 118, 141, 130, 136, 142, 124), row("Sep", 120, 140, 128), row("Oct", 131, 131, 126)],
-    sub="Lake loop 2 of 10", note="8 earlier rows, since Aug 20")
+# A longer series, a note, equal neighbours and an end date after the last point.
+BIKE = dots("Easy row: 30 min", "m/m", pts(
+    ("2026-08-04", 118), ("2026-08-09", 141), ("2026-08-15", 130), ("2026-08-22", 136),
+    ("2026-08-29", 142), ("2026-09-02", 124), ("2026-09-10", 120), ("2026-09-18", 140),
+    ("2026-09-27", 128), ("2026-10-06", 131), ("2026-10-06", 131), ("2026-10-14", 126)),
+    sub="Lake loop 2 of 10", note="8 earlier rows, since Aug 20", end="2026-10-21")
 
-LIFT_NEXT = dots("Next lift, Day 2: Sled push", "kg", [
-    row("May", 90, 95), row("Jun", 95), row("Jul", 90), row("Aug", 95, 95)],
+LIFT_NEXT = dots("Next lift, Day 2: Sled push", "kg", pts(
+    ("2026-05-06", 90), ("2026-05-20", 95), ("2026-06-10", 95), ("2026-07-08", 90),
+    ("2026-08-12", 95), ("2026-08-12", 95)),
     shape="square", note="Heaviest set on 4 days, 2 to 4 reps each",
     sets=[{"label": "Next", "value": 75, "count": 1, "text": "2-3 reps, first"},
           {"label": "", "value": 65, "count": 3, "text": "4-5 reps, after"}])
 
-LIFT_DONE = dots("Day 1: Kettle carry", "kg", [
-    row("Mar", 40), row("Apr", 44, 40, 48), row("May", 52, 54), row("Jun", 52),
-    row("Jul", 36)], sub="Restarted lighter after a break", shape="square",
+LIFT_DONE = dots("Day 1: Kettle carry", "kg", pts(
+    ("2026-03-04", 40), ("2026-04-01", 44), ("2026-04-15", 40), ("2026-04-29", 48),
+    ("2026-05-13", 52), ("2026-05-27", 54), ("2026-06-10", 52), ("2026-07-08", 36)),
+    sub="Restarted lighter after a break", shape="square",
     sets=[{"label": "Nov", "value": 56, "count": 4, "text": "56 kg, 5 steps a set", "done": True}])
 
 ACCESSORIES = sets_block(("Goblet squat", 4, "8-10"), ("Cable row", 3, "10-12"),

@@ -53,35 +53,51 @@ class TestSchema(unittest.TestCase):
             self.assertIn(k, cardmod.NOT_MODEL_BLOCKS)
 
     def test_dots_rejections(self):
-        r = row("Sep", 1, 2)
+        two = pts(("2026-10-01", 1), ("2026-10-02", 2))
+        one_set = {"label": "", "value": 1, "count": 1, "text": "t"}
         bad = {
-            "no rows and no sets": dots(rows=[]),
-            "seven rows": dots(rows=[r] * 7),
-            "empty values": dots(rows=[row("a")]),
-            "13 values": dots(rows=[row("a", *range(13))]),
-            "negative value": dots(rows=[row("a", -1)]),
-            "long row label": dots(rows=[row("x" * 7, 1)]),
-            "long title": dots("x" * 45, rows=[r]),
-            "empty title": dots("", rows=[r]),
-            "long unit": dots(unit="xxxxx", rows=[r]),
-            "long sub": dots(rows=[r], sub="x" * 61),
-            "long note": dots(rows=[r], note="x" * 61),
-            "note newline": dots(rows=[r], note="a\nb"),
-            "bad shape": dots(rows=[r], shape="star"),
-            "unknown key": dots(rows=[r], colour="red"),
-            "now row out of range": dots(rows=[r], now={"row": 1, "value": 1, "text": "t"}),
-            "now value not in row": dots(rows=[r], now={"row": 0, "value": 3, "text": "t"}),
-            "now long text": dots(rows=[r], now={"row": 0, "value": 1, "text": "x" * 11}),
-            "five sets": dots(sets=[{"label": "", "value": 1, "count": 1, "text": "t"}] * 5),
-            "set count 0": dots(sets=[{"label": "", "value": 1, "count": 0, "text": "t"}]),
-            "set count 9": dots(sets=[{"label": "", "value": 1, "count": 9, "text": "t"}]),
-            "set long text": dots(sets=[{"label": "", "value": 1, "count": 1, "text": "x" * 29}]),
-            "set long label": dots(sets=[{"label": "x" * 7, "value": 1, "count": 1, "text": "t"}]),
-            "set done not bool": dots(sets=[{"label": "", "value": 1, "count": 1, "text": "t",
-                                             "done": 1}]),
-            "set unknown key": dots(sets=[{"label": "", "value": 1, "count": 1, "text": "t",
-                                           "x": 1}]),
-            "bool value": dots(rows=[row("a", True)]),
+            "no points": dots(points=[]),
+            "one point": dots(points=two[:1]),
+            "73 points": dots(points=pts(*[("2026-10-01", i) for i in range(73)])),
+            "old rows": {"type": "dots", "title": "t", "unit": "W",
+                         "rows": [{"label": "a", "values": [1, 2]}]},
+            "rows and points": dots(points=two, rows=[]),
+            "negative value": dots(points=pts(("2026-10-01", 1), ("2026-10-02", -1))),
+            "bool value": dots(points=pts(("2026-10-01", 1), ("2026-10-02", True))),
+            "string value": dots(points=pts(("2026-10-01", 1), ("2026-10-02", "2"))),
+            "missing value": dots(points=[{"date": "2026-10-01"}, two[1]]),
+            "missing date": dots(points=[{"value": 1}, two[1]]),
+            "point unknown key": dots(points=[dict(two[0], x=1), two[1]]),
+            "date not iso": dots(points=pts(("2026-10-01", 1), ("10/02/2026", 2))),
+            "date short": dots(points=pts(("2026-10-01", 1), ("2026-1-2", 2))),
+            "date compact": dots(points=pts(("2026-10-01", 1), ("20261002", 2))),
+            "date with time": dots(points=pts(("2026-10-01", 1), ("2026-10-02T06:00", 2))),
+            "date not real": dots(points=pts(("2026-10-01", 1), ("2026-02-30", 2))),
+            "date a number": dots(points=pts(("2026-10-01", 1), (20261002, 2))),
+            "dates descending": dots(points=pts(("2026-10-02", 1), ("2026-10-01", 2))),
+            "end before last": dots(points=two, end="2026-10-01"),
+            "end not a date": dots(points=two, end="soon"),
+            "long title": dots("x" * 45, points=two),
+            "empty title": dots("", points=two),
+            "long unit": dots(unit="xxxxx", points=two),
+            "empty unit": dots(unit="", points=two),
+            "long sub": dots(points=two, sub="x" * 61),
+            "long note": dots(points=two, note="x" * 61),
+            "note newline": dots(points=two, note="a\nb"),
+            "bad shape": dots(points=two, shape="star"),
+            "unknown key": dots(points=two, colour="red"),
+            "now old shape": dots(points=two, now={"row": 0, "value": 2, "text": "t"}),
+            "now long text": dots(points=two, now={"text": "x" * 11}),
+            "now empty text": dots(points=two, now={"text": ""}),
+            "now not an object": dots(points=two, now="t"),
+            "now with sets": dots(points=two, now={"text": "t"}, sets=[one_set]),
+            "five sets": dots(points=two, sets=[one_set] * 5),
+            "set count 0": dots(points=two, sets=[dict(one_set, count=0)]),
+            "set count 9": dots(points=two, sets=[dict(one_set, count=9)]),
+            "set long text": dots(points=two, sets=[dict(one_set, text="x" * 29)]),
+            "set long label": dots(points=two, sets=[dict(one_set, label="x" * 7)]),
+            "set done not bool": dots(points=two, sets=[dict(one_set, done=1)]),
+            "set unknown key": dots(points=two, sets=[dict(one_set, x=1)]),
         }
         for why, b in bad.items():
             with self.subTest(why):
@@ -89,9 +105,18 @@ class TestSchema(unittest.TestCase):
                     load(b)
 
     def test_dots_limits_are_accepted(self):
-        load(dots("x" * 44, "xxxx", [row("x" * 6, *range(12))] * 6, sub="x" * 60, note="x" * 60,
-                  shape="square", now={"row": 0, "value": 11, "text": "x" * 10}))
-        load(dots(sets=[{"label": "", "value": 5, "count": 8, "text": "x" * 28, "done": True}] * 4))
+        days72 = [(f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", i) for i in range(72)]
+        load(dots("x" * 44, "xxxx", pts(*days72), sub="x" * 60, note="x" * 60, shape="square",
+                  end="2026-12-31", now={"text": "x" * 10}))
+        load(dots(points=pts(("2026-10-01", 0), ("2026-10-01", 0)), end="2026-10-01"))   # one date
+        one_set = {"label": "x" * 6, "value": 5, "count": 8, "text": "x" * 28, "done": True}
+        load(dots(points=pts(("2026-10-01", 1), ("2026-10-02", 2)), sets=[one_set] * 4))
+
+    def test_the_stored_form_keeps_points_and_end(self):
+        c = load(RIDE, BIKE)
+        back = cardmod.loads(cardmod.to_json(c), channel_id="a", max_screens=3)
+        self.assertEqual(back.screens[0].blocks[1].end, "2026-10-21")
+        self.assertEqual(len(back.screens[0].blocks[0].points), 9)
 
     def test_sets_rejections(self):
         ok = ("a", 1, "t")
@@ -136,33 +161,81 @@ class TestSchema(unittest.TestCase):
         load({"type": "days", "items": [dict(items[0], sky=s) for s in skies] [:3]})
 
 
+def series(*values, start="2026-10-01", every=3, **kw):
+    """A dots block of `values`, one every `every` days from `start`."""
+    from datetime import date, timedelta
+    d0 = date.fromisoformat(start)
+    return dots(points=pts(*[((d0 + timedelta(days=every * i)).isoformat(), v)
+                             for i, v in enumerate(values)]), **kw)
+
+
+SET = {"label": "", "value": 5, "count": 1, "text": "t"}
+
+
 class TestDotsLayout(unittest.TestCase):
-    def test_axis_is_never_from_zero_and_has_round_ticks(self):
-        lay = site._dots_layout(block(RIDE))
-        self.assertGreater(lay.lo, 80)
-        steps = {round(b - a, 6) for a, b in zip(lay.ticks, lay.ticks[1:])}
-        self.assertEqual(len(steps), 1)
-        self.assertTrue(all(lay.lo <= t <= lay.hi for t in lay.ticks))
-        self.assertGreaterEqual(len(lay.ticks), 2)
+    def test_time_runs_left_to_right_and_the_value_goes_up(self):
+        for name, b in (("ride", RIDE), ("bike", BIKE), ("lift", LIFT_DONE), ("next", LIFT_NEXT)):
+            blk = block(b)
+            lay = site._dots_layout(blk)
+            pts_ = blk.points
+            with self.subTest(name):
+                for i in range(len(pts_)):
+                    for j in range(i + 1, len(pts_)):
+                        self.assertLessEqual(lay.xpct[i], lay.xpct[j])          # later: right (or level)
+                        if pts_[j].date > pts_[i].date:
+                            self.assertLess(lay.xpct[i], lay.xpct[j])
+                        if pts_[i].value > pts_[j].value:                       # larger: higher up
+                            self.assertLess(lay.ypct[i], lay.ypct[j])
+                        elif pts_[i].value < pts_[j].value:
+                            self.assertGreater(lay.ypct[i], lay.ypct[j])
+
+    def test_x_is_proportional_to_the_date_and_end_sets_the_right_edge(self):
+        lay = site._dots_layout(block(series(1, 2, 3, every=10)))
+        self.assertEqual([round(x, 6) for x in lay.xpct], [0, 50, 100])
+        late = site._dots_layout(block(series(1, 2, 3, every=10, end="2026-11-10")))
+        self.assertEqual([round(x, 6) for x in late.xpct], [0, 25, 50])
+        self.assertEqual(site._dots_layout(block(series(5, 5, every=0))).xpct, (50.0, 50.0))   # one date
+
+    def test_axis_has_round_ticks_far_apart_and_the_unit_on_the_top_one(self):
+        for b in (RIDE, BIKE, LIFT_DONE, LIFT_NEXT, series(0, 1), series(0, 100000, 50000)):
+            blk = block(b)
+            lay = site._dots_layout(blk)
+            with self.subTest(blk.title):
+                self.assertGreaterEqual(lay.lo, 0)
+                vals = [t for t, _ in lay.ticks]
+                self.assertLessEqual(len(vals), site.DOTS_TICKS_MAX)
+                self.assertTrue(all(lay.lo <= t <= lay.hi for t in vals))
+                self.assertEqual(vals, sorted(vals))
+                steps = {round(y - x, 6) for x, y in zip(vals, vals[1:])}
+                self.assertLessEqual(len(steps), 1)
+                for x, y in zip(vals, vals[1:]):
+                    self.assertGreaterEqual((y - x) / (lay.hi - lay.lo) * lay.hc, site.DOTS_TICK_GAP)
+                self.assertTrue(lay.ticks[-1][1].endswith(f" {blk.unit}"))
+                self.assertFalse(any(tx.endswith(blk.unit) for _, tx in lay.ticks[:-1]))
+                for p in blk.points:                        # every value is inside the range
+                    self.assertTrue(lay.lo <= p.value <= lay.hi)
+                self.assertLessEqual(max(tx and site._tw(tx, 14, True) for _, tx in lay.ticks) + 4, lay.lw)
 
     def test_values_almost_equal_never_repeat_a_tick_label(self):
         for pair in ((150, 150.0000001), (1.0, 1.00001), (0.001, 0.002), (10, 10.1)):
-            lay = site._dots_layout(block(dots(rows=[row("a", *pair)])))
-            labels = [site._label_num(t) for t in lay.ticks]
+            lay = site._dots_layout(block(series(*pair)))
+            labels = [tx for _, tx in lay.ticks]
             self.assertEqual(len(labels), len(set(labels)), (pair, labels))
             self.assertGreaterEqual(len(labels), 1)
 
     def test_one_value_and_all_equal_values_have_a_range(self):
-        for rows in ([row("a", 100)], [row("a", 100, 100, 100), row("b", 100)]):
-            lay = site._dots_layout(block(dots(rows=rows)))
+        for vals in ((100, 100), (100, 100, 100, 100)):
+            lay = site._dots_layout(block(series(*vals)))
             self.assertLess(lay.lo, 100)
             self.assertGreater(lay.hi, 100)
             self.assertGreaterEqual(len(lay.ticks), 1)
-            html(dots(rows=rows))
 
     def test_a_small_value_does_not_go_below_zero(self):
-        lay = site._dots_layout(block(dots(rows=[row("a", 0, 1)])))
-        self.assertEqual(lay.lo, 0)
+        self.assertEqual(site._dots_layout(block(series(0, 1))).lo, 0)
+
+    def test_set_values_are_part_of_the_range(self):
+        lay = site._dots_layout(block(series(10, 12, sets=[dict(SET, value=90)])))
+        self.assertGreaterEqual(lay.hi, 90)
 
     def test_coinciding_marks_are_spread_sideways_by_the_least_that_stops_overlap(self):
         cl = site._dots_cluster
@@ -186,48 +259,144 @@ class TestDotsLayout(unittest.TestCase):
         far = cl([280.0] * 4, None, 300)
         self.assertLessEqual(280.0 + far[3], 300 - m / 2)
 
-    def test_a_mark_with_its_outline_fits_a_tight_row(self):
-        self.assertLessEqual(site.DOTS_NOW + site.DOTS_NOW_STROKE, site.DOTS_RH[True])
+    def test_only_marks_at_almost_the_same_height_are_spread(self):
+        nudge = site._dots_nudge
+        self.assertEqual(nudge([100.0, 102.0], [10.0, 40.0], None, 300), [0.0, 0.0])   # far apart in height
+        dx = nudge([100.0, 102.0], [10.0, 14.0], None, 300)                          # level and touching
+        self.assertGreater(dx[1] - dx[0] + 2, site.DOTS_MARK)
+        self.assertEqual(nudge([100.0, 140.0], [10.0, 10.0], None, 300), [0.0, 0.0])   # level, clear
+        now = nudge([100.0, 100.0, 100.0], [10.0, 10.0, 10.0], 2, 300)
+        self.assertEqual(now[2], 0.0)                                                  # now stays put
+        self.assertLess(now[0], now[1])
+
+    def test_equal_points_are_spread_and_keep_their_order(self):
+        for n in (2, 3, 6):
+            blk = block(dots(points=pts(*[("2026-10-01", 5)] * 2, *[("2026-10-09", 5)] * n)))
+            lay = site._dots_layout(blk)
+            xs = [site.DOTS_INSET + x * (lay.hw - 2 * site.DOTS_INSET) / 100 + d for x, d in zip(lay.xpct, lay.nudge)]
+            with self.subTest(n=n):
+                self.assertEqual(xs, sorted(xs))
+                for a, b in zip(xs, xs[1:]):
+                    self.assertGreaterEqual(b - a, site.DOTS_MARK + site.DOTS_MARK_STROKE - 1e-6)
+                self.assertTrue(all(site.DOTS_MARK / 2 <= x <= lay.hw - site.DOTS_MARK / 2 for x in xs))
+
+    def test_a_mark_with_its_outline_fits_the_inset(self):
+        self.assertLessEqual((site.DOTS_NOW + site.DOTS_NOW_STROKE) / 2, site.DOTS_INSET)
         self.assertLess(site.DOTS_MARK, site.DOTS_NOW)
 
-    def test_six_full_rows_of_twelve(self):
-        rows = [row(f"R{i}", *[100 + (i * 7 + k * 5) % 40 for k in range(12)]) for i in range(6)]
-        h = html(dots(rows=rows))
-        self.assertEqual(h.count('class="dots-row"'), 6)
+    def test_months_are_centred_clamped_and_never_touch(self):
+        for name, b in (("ride", RIDE), ("bike", BIKE), ("lift", LIFT_DONE), ("next", LIFT_NEXT),
+                        ("long", series(*range(30), every=11)), ("short", series(1, 2, 3, every=9))):
+            lay = site._dots_layout(block(b))
+            hin = lay.hw - 2 * site.DOTS_INSET
+            spans = []
+            for text, pct, dx in lay.months:
+                half = site._tw(text, 14, True) / 2
+                c = site.DOTS_INSET + pct * hin / 100 + dx
+                spans.append((c - half, c + half))
+                with self.subTest(name, label=text):
+                    self.assertGreaterEqual(c - half, -1e-6)                # inside the plot
+                    self.assertLessEqual(c + half, lay.hw + 1e-6)
+            spans.sort()
+            for (_, r), (l, _) in zip(spans, spans[1:]):
+                self.assertGreaterEqual(l - r, site.DOTS_LABEL_GAP - 1e-6, name)
+
+    def test_month_labels_name_the_months_in_view_and_ticks_stand_on_the_boundaries(self):
+        lay = site._dots_layout(block(RIDE))
+        self.assertEqual([t for t, _, _ in lay.months], ["Aug", "Sep", "Oct", "Nov"])
+        self.assertEqual(len(lay.month_ticks), 3)                          # Sep 1, Oct 1, Nov 1
+        t0, t1 = site._dots_ord("2026-08-06"), site._dots_ord("2026-11-19")
+        want = [(site._dots_ord(d) - t0) / (t1 - t0) * 100 for d in ("2026-09-01", "2026-10-01", "2026-11-01")]
+        self.assertEqual([round(x, 6) for x in lay.month_ticks], [round(x, 6) for x in want])
+
+    def test_with_under_two_months_the_two_ends_are_dated(self):
+        lay = site._dots_layout(block(dots(points=pts(("2026-12-03", 1), ("2026-12-20", 2)))))
+        self.assertEqual([t for t, _, _ in lay.months], ["Dec 3", "Dec 20"])
+        one = site._dots_layout(block(dots(points=pts(("2026-12-03", 1), ("2026-12-03", 2)))))
+        self.assertEqual([t for t, _, _ in one.months], ["Dec 3"])
+        ended = site._dots_layout(block(dots(points=pts(("2026-12-03", 1), ("2026-12-10", 2)), end="2026-12-24")))
+        self.assertEqual([t for t, _, _ in ended.months], ["Dec 3", "Dec 24"])
+        self.assertEqual(site._dots_layout(block(RIDE)).months[0][0], "Aug")   # a long series keeps months
+
+    def test_a_crowded_axis_skips_the_older_label(self):
+        lay = site._dots_layout(block(series(*range(40), every=3, sets=[dict(SET, value=5, count=8,
+                                                                            text="x" * 28)])))
+        names = [t for t, _, _ in lay.months]
+        self.assertGreaterEqual(len(names), 2)
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_sets_only_the_set_lines_take_a_right_column(self):
+        self.assertEqual(site._dots_layout(block(BIKE)).rw, 0)
+        self.assertGreater(site._dots_layout(block(RIDE)).rw, 0)             # the now text
+        lay = site._dots_layout(block(LIFT_DONE))
+        self.assertGreater(lay.rw, 0)
+        self.assertEqual(len(lay.lines), 1)
+
+    def test_set_lines_stay_inside_the_plot_and_apart_at_the_compact_height(self):
+        many = dots(points=pts(("2026-10-01", 50), ("2026-10-20", 60)), sets=[
+            {"label": "A", "value": 50, "count": 3, "text": "first"},
+            {"label": "", "value": 50.5, "count": 8, "text": "second", "done": True},
+            {"label": "B", "value": 51, "count": 2, "text": "x" * 8 + " " + "y" * 8 + " " + "z" * 9},
+            {"label": "", "value": 60, "count": 1, "text": "top"}])
+        for b in (many, LIFT_NEXT, LIFT_DONE):
+            blk = block(b)
+            lay = site._dots_layout(blk)
+            centres = [(ln.ypct * lay.hc / 100 + ln.dy, ln.h) for ln in lay.lines]
+            with self.subTest(blk.title):
+                for c, h in centres:
+                    self.assertGreaterEqual(c - h / 2, -1e-6)
+                    self.assertLessEqual(c + h / 2, lay.hc + 1e-6)
+                centres.sort()
+                for (c1, h1), (c2, h2) in zip(centres, centres[1:]):
+                    self.assertGreaterEqual(c2 - c1, (h1 + h2) / 2 - 1e-6)
+        lay = site._dots_layout(block(many))
+        self.assertGreaterEqual(lay.hc, sum(ln.h for ln in lay.lines))           # the plot grows for the lines
+
+    def test_a_push_is_the_least_and_keeps_the_order(self):
+        sp = site._dots_spread
+        self.assertEqual(sp([20.0], [19.0], 0, 100), [20.0])
+        self.assertEqual(sp([30.0, 70.0], [19.0, 19.0], 0, 100), [30.0, 70.0])      # apart already
+        cs = [50.0, 52.0, 51.0]
+        out = sp(cs, [19.0] * 3, 0, 200, 2)
+        ys = [out[i] for i in sorted(range(3), key=lambda i: (cs[i], i))]
+        self.assertEqual(ys, sorted(ys))                                             # order kept
+        self.assertAlmostEqual(ys[1] - ys[0], 21)                                    # 19 and a 2px gap
+        self.assertAlmostEqual(ys[2] - ys[1], 21)
+        self.assertAlmostEqual(sum(out) / 3, sum(cs) / 3, places=6)                  # centred on the true place
+        top = sp([1.0, 2.0], [19.0, 19.0], 0, 100, 2)
+        self.assertAlmostEqual(min(top) - 9.5, 0)                                    # held inside the plot
+        bottom = sp([99.0, 100.0], [19.0, 19.0], 0, 100, 2)
+        self.assertAlmostEqual(max(bottom) + 9.5, 100)
+
+    def test_a_set_column_over_64_percent_wraps_its_text(self):
+        long = "x" * 8 + " " + "y" * 8 + " " + "z" * 9
+        wrapped = site._dots_layout(block(series(1, 9, sets=[dict(SET, text=long, count=3)])))
+        self.assertGreater(len(wrapped.lines[0].text), 1)
+        self.assertLessEqual(wrapped.rw, 0.64 * (site.DOTS_W - wrapped.lw) + 1)
+        short = site._dots_layout(block(series(1, 9, sets=[dict(SET, text="2 reps")])))
+        self.assertEqual(len(short.lines[0].text), 1)
+        self.assertLessEqual(short.rw, 0.64 * (site.DOTS_W - short.lw))
+
+    def test_set_blocks_are_10px_and_6px_past_four(self):
+        lay = site._dots_layout(block(series(1, 9, sets=[dict(SET, count=4), dict(SET, value=6, count=5)])))
+        self.assertEqual([ln.bw for ln in lay.lines], [10, 6])
+
+    def test_plot_heights(self):
+        for b, normal, tight in ((RIDE, 92, 58), (LIFT_NEXT, 116, 84), (LIFT_DONE, 116, 84)):
+            lay = site._dots_layout(block(b))
+            self.assertEqual((lay.hn, lay.hc), (normal, tight))
+        self.assertGreater(site._dots_layout(block(series(1, 2, sets=[SET] * 4, **{}))).hc, 84)
+
+    def test_six_marks_of_a_long_series(self):
+        h = html(series(*[100 + (7 * k) % 40 for k in range(72)], every=2))
         self.assertEqual(h.count("<circle"), 72)
 
-    def test_a_note_stands_in_a_free_corner_or_under_the_plot(self):
-        free = dots(rows=[row("a", 10, 12), row("b", 11), row("c", 10), row("d", 90)], note="Short note")
-        self.assertEqual(site._dots_layout(block(free)).note[0], "in")
-        packed = dots(rows=[row("a", *range(0, 120, 10))] * 3, note="A longer note that cannot sit anywhere")
-        self.assertEqual(site._dots_layout(block(packed)).note, ("below",))
-        self.assertRegex(html(packed), r'<p class="dots-note">[^<]*</p></div></section>')  # under the axis
-
-    def test_a_note_never_covers_a_mark(self):
-        rows = [row("a", 10, 12), row("b", 11), row("c", 10), row("d", 90)]
-        b = block(dots(rows=rows, note="Short note"))
-        lay = site._dots_layout(b)
-        _, side, r0, lines = lay.note
-        w = max(site._tw(t, 16) for t in lines)
-        x0, x1 = (lay.wn - 6 - w, lay.wn - 6) if side == "r" else (6, 6 + w)
-        k = -(-(len(lines) * site.DOTS_LINE_PX + 6) // site.DOTS_RH[True])
-        for ri in range(r0, r0 + k):
-            for v in rows[ri]["values"]:
-                x = site._dots_x(lay.lo, lay.hi, v) * lay.wn / 100
-                self.assertFalse(x0 - 6 < x < x1 + 6, (ri, v))
-
-    def test_sets_only(self):
-        b = dots(title="Next sets", sets=[{"label": "Next", "value": 95, "count": 3, "text": "5 reps"}])
-        h = html(b)
-        self.assertNotIn("dots-rows", h)
-        self.assertIn("dots-srow", h)
+    def test_sets_only_markup_has_the_blocks(self):
+        h = html(dots(title="Next sets", points=pts(("2026-10-01", 90), ("2026-10-20", 95)),
+                      sets=[{"label": "Next", "value": 95, "count": 3, "text": "5 reps"}]))
         self.assertEqual(h.count('class="dots-sb'), 3)
-
-    def test_a_set_text_that_fits_neither_side_wraps(self):
-        b = block(dots(rows=[row("a", 0, 100)], sets=[
-            {"label": "", "value": 50, "count": 1, "text": "x" * 8 + " " + "y" * 8 + " " + "z" * 9}]))
-        self.assertGreater(len(site._dots_layout(b).sets[0][2]), 1)
-        self.assertGreater(site._dots_set_px(b, 0), site.DOTS_SROW_MIN)
+        self.assertIn("dots-vs", h)
+        self.assertNotIn("dots-vs", html(RIDE))
 
     def test_done_sets_take_the_accent_and_open_ones_do_not(self):
         h = html(LIFT_DONE)
@@ -237,10 +406,21 @@ class TestDotsLayout(unittest.TestCase):
     def test_the_now_mark_is_bigger_and_the_shape_follows(self):
         h = html(RIDE)
         self.assertEqual(h.count("dots-now"), 1)
-        self.assertEqual(h.count("<circle"), 11)
+        self.assertEqual(h.count("<circle"), 9)
+        self.assertEqual(h.count("dots-ref"), 1)                       # the dashed line at the now value
+        self.assertEqual(html(BIKE).count("dots-ref"), 0)
         self.assertIn("<rect", html(LIFT_NEXT))
         self.assertNotIn("<circle", html(LIFT_NEXT))
         self.assertGreater(site.DOTS_NOW, site.DOTS_MARK)
+
+    def test_the_dashed_line_is_drawn_under_the_marks(self):
+        h = html(RIDE)
+        self.assertLess(h.index("dots-ref"), h.index('<circle class="dots-m'))
+
+    def test_a_note_stands_under_the_axis(self):
+        h = html(BIKE)
+        self.assertRegex(h, r'</div><p class="dots-note">[^<]*</p></div></section>')
+        self.assertNotIn("dots-note", html(RIDE))
 
     def test_estimate_has_a_compact_height_below_the_comfortable_one(self):
         b = block(RIDE)
@@ -250,7 +430,13 @@ class TestDotsLayout(unittest.TestCase):
 class TestMarkup(unittest.TestCase):
     def test_aria_labels_carry_the_values(self):
         h = html(RIDE)
-        self.assertRegex(h, r'role="img" aria-label="[^"]*Aug: 152, 148[^"]*now 157, 157 m/m')
+        self.assertRegex(h, r'role="img" aria-label="[^"]*Rowing, 12 min piece \(m/m\)\. Aug 6: 152, Aug 20: 148, '
+                            r'Sep 3: 155[^"]*Nov 19: 157\. now 157, 157 m/m"')
+        self.assertIn("3rd best", h)
+        sets = html(LIFT_DONE)
+        self.assertRegex(sets, r'aria-label="[^"]*Nov: 4 blocks at 56, done, 56 kg, 5 steps a set')
+        self.assertIn("Heaviest set on 4 days", html(LIFT_NEXT))
+        self.assertRegex(html(LIFT_NEXT), r'aria-label="[^"]*Heaviest set on 4 days, 2 to 4 reps each"')
         h = html(days(*WEEK, mark=FREEZE))
         self.assertIn("Today: cloudy, high 18, low 4", h)
         self.assertIn("Fri: mostly sunny, high 44, low 29", h)
@@ -259,8 +445,9 @@ class TestMarkup(unittest.TestCase):
 
     def test_text_is_escaped_and_nothing_scripts(self):
         evil = "<img src=x onerror=alert(1)>"
-        h = html(dots(evil[:44], "<b>", [row("<i>", 1, 2)], sub=evil[:60], note=evil[:60],
-                      now={"row": 0, "value": 2, "text": "<u>"},
+        h = html(dots(evil[:44], "<b>", pts(("2026-10-01", 1), ("2026-10-09", 2)), sub=evil[:60],
+                      note=evil[:60], now={"text": "<u>"}),
+                 dots(evil[:44], "<b>", pts(("2026-10-01", 1), ("2026-10-09", 2)),
                       sets=[{"label": "<s>", "value": 1, "count": 1, "text": evil[:28]}]),
                  sets_block((evil[:24], 2, "<p>")),
                  days(day("<i>", 1, 0), day("b", 2), day("c", 3), mark={"value": 1, "text": evil[:14]}))
@@ -387,27 +574,39 @@ class TestBrief(unittest.TestCase):
         self.assertNotIn("brief-graphic", fit.render(brief_entries(8), tempfile.mkdtemp(), answers=False)[1]["brief.html"])
 
 
+CROWD = dots("Warm-up ladder", "kg", pts(("2026-10-01", 50), ("2026-10-20", 60)), sets=[
+    {"label": "A", "value": 50, "count": 3, "text": "first"},
+    {"label": "", "value": 50.5, "count": 8, "text": "second", "done": True},
+    {"label": "B", "value": 51, "count": 2, "text": "x" * 8 + " " + "y" * 8 + " " + "z" * 9},
+    {"label": "", "value": 60, "count": 1, "text": "top"}])
+TIES = dots("Ties", "W", pts(*[("2026-10-01", 100)] * 3, *[("2026-10-05", 100)] * 4,
+                            *[("2026-10-09", 100)] * 3, ("2026-10-09", 130)),
+            now={"text": "130"}, shape="square")
+FULL72 = series(*[100 + (7 * k) % 40 for k in range(72)], every=2, note="Seventy-two marks")
+GAP = dict(BIKE, points=pts(("2026-12-03", 100), ("2026-12-03", 100), ("2026-12-20", 94)),
+           note="3 earlier rides", end="2026-12-24")
+# the dots blocks of each page of pages_fixture, in order (the browser tests read them back)
+DOTS_PAGES = {"ride": [RIDE, BIKE, LIFT_NEXT], "lift": [LIFT_DONE, BIKE, LIFT_NEXT],
+              "gap": [GAP, LIFT_NEXT], "ties": [TIES, series(5, 5, 5, 5, every=0)],
+              "equal": [series(100, 100, 100, 100, now={"text": "100 W"})],
+              "setsonly": [dots(points=pts(("2026-10-01", 90), ("2026-10-20", 95)), sets=[
+                  {"label": "Next", "value": 95, "count": 3, "text": "5 reps, then 3 more"}])],
+              "full72": [FULL72], "crowd": [CROWD],
+              "edge": [dots(points=pts(("2026-10-01", 1e5), ("2026-11-01", 2e5)), now={"text": "200k"})]}
+
+
 def pages_fixture():
     """Fictional pages in every shape: the three fitness-like ones, edges and In brief."""
     out = [
         ("ride", card_of("ride", RIDE, BIKE, LIFT_NEXT, ACCESSORIES, title="Tuesday")),
         ("lift", card_of("lift", LIFT_DONE, BIKE, LIFT_NEXT, ACCESSORIES, title="Day 1")),
-        ("gap", card_of("gap", dict(BIKE, rows=[row("Dec", 100, 100, 94)], note="3 earlier rides"),
-                        LIFT_NEXT, ACCESSORIES, title="Today")),
-        ("ties", card_of("ties", dots(rows=[row("Two", 100, 100), row("Three", 100, 100, 100),
-                                             row("Four", 100, 100, 100, 100), row("Mix", 100, 100, 130)],
-                                      now={"row": 1, "value": 100, "text": "100"}, shape="square"),
-                         dots(rows=[row("Two", 5, 5), row("Three", 5, 5, 5), row("Four", 5, 5, 5, 5)]))),
-        ("one", card_of("one", dots(rows=[row("a", 100)]))),
-        ("equal", card_of("equal", dots(rows=[row("a", 100, 100, 100), row("b", 100)],
-                                        now={"row": 1, "value": 100, "text": "100 W"}))),
-        ("setsonly", card_of("setsonly", dots(sets=[
-            {"label": "Next", "value": 95, "count": 3, "text": "5 reps, then 3 more"}]), ACCESSORIES)),
-        ("full6", card_of("full6", dots(rows=[row(f"R{i}", *[100 + (i * 7 + k * 5) % 40
-                                                            for k in range(12)]) for i in range(6)],
-                                        shape="square", note="Six periods"))),
-        ("edge", card_of("edge", dots(rows=[row("a", 1e5, 2e5)], now={"row": 0, "value": 2e5, "text": "200k"}),
-                         sets_block(("x" * 24, 8, "y" * 12), ("a", 1, "b")))),
+        ("gap", card_of("gap", GAP, LIFT_NEXT, ACCESSORIES, title="Today")),
+        ("ties", card_of("ties", *DOTS_PAGES["ties"])),
+        ("equal", card_of("equal", *DOTS_PAGES["equal"])),
+        ("setsonly", card_of("setsonly", *DOTS_PAGES["setsonly"], ACCESSORIES)),
+        ("full72", card_of("full72", FULL72)),
+        ("crowd", card_of("crowd", CROWD)),
+        ("edge", card_of("edge", *DOTS_PAGES["edge"], sets_block(("x" * 24, 8, "y" * 12), ("a", 1, "b")))),
         ("wk", card_of("wk", days(*WEEK, mark=FREEZE), fit.text(120))),
         ("snow", card_of("snow", days(*SNOW, mark=FREEZE))),
         ("cold", card_of("cold", days(day("Mon", 20, 5, sky="ice"), day("Tue", 25, 8, sky="fog"),
@@ -505,25 +704,85 @@ class TestGraphicsFit(unittest.TestCase):
                 self.assertGreater(h, site._days_px(site._days_of(
                     TestBrief().cards(self.sets["brief1"])["wx"]), "full") + 40)
 
-    def test_equal_marks_stay_in_their_row_and_do_not_overlap_at_every_row_height(self):
-        js = """JSON.stringify((height => {
-          const bad = [], r = e => e.getBoundingClientRect();
-          for (const row of document.querySelectorAll('.dots-row')) {
-            row.style.cssText = 'flex:none!important;height:' + height + 'px!important;max-height:none!important';
-          }
-          for (const row of document.querySelectorAll('.dots-row')) {
-            const rr = r(row), ms = [...row.querySelectorAll('.dots-m')].map(r);
-            for (const m of ms) if (m.top < rr.top - 0.5 || m.bottom > rr.bottom + 0.5) bad.push(['out', m.top - rr.top, m.bottom - rr.bottom]);
-            for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++)
-              if (ms[i].left < ms[j].right - 0.01 && ms[j].left < ms[i].right - 0.01) bad.push(['overlap', i, j]);
-          }
-          return bad;
-        })(%d))"""
+    MARKS_JS = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
+      const r = e => e.getBoundingClientRect(), body = r(blk.querySelector('.dots-body'));
+      const hist = r(blk.querySelector('.dots-body .dots-hist'));
+      return {body: [body.top, body.bottom, body.height], hist: [hist.left, hist.right],
+        marks: [...blk.querySelectorAll('.dots-m')].map(m => { const b = r(m);
+          return [(b.left + b.right) / 2, (b.top + b.bottom) / 2, b.width]; })};
+    }))"""
+
+    def read_pages(self, names, js):
         for size, c, srv in self.sessions("pages"):
-            c.goto(srv.url("ties-1.html"))
-            for height in (14, 18):
-                with self.subTest(size=size, row=height):
-                    self.assertEqual(json.loads(c.eval(js % height)), [])
+            for name in names:
+                c.goto(srv.url(f"{name}-1.html"))
+                yield name, size, json.loads(c.eval(js))
+
+    def test_in_the_browser_time_runs_left_to_right_and_the_value_goes_up(self):
+        quiet = ("ride", "lift", "gap", "equal", "setsonly", "full72", "edge")
+        for name, size, got in self.read_pages(quiet, self.MARKS_JS):
+            for blk, drawn in zip(DOTS_PAGES[name], got):
+                points = block(blk).points
+                marks = drawn["marks"]
+                with self.subTest(page=name, size=size, title=blk["title"]):
+                    self.assertEqual(len(marks), len(points))
+                    for i in range(len(points)):
+                        for j in range(i + 1, len(points)):
+                            self.assertLessEqual(marks[i][0], marks[j][0] + 0.01)          # later: right
+                            if points[j].date > points[i].date:
+                                self.assertLess(marks[i][0], marks[j][0])
+                            if points[i].value > points[j].value:                          # larger: higher
+                                self.assertLess(marks[i][1], marks[j][1])
+                            elif points[i].value < points[j].value:
+                                self.assertGreater(marks[i][1], marks[j][1])
+                    left, right = drawn["hist"]
+                    top, bottom, _ = drawn["body"]
+                    for x, y, _ in marks:
+                        self.assertTrue(left <= x <= right and top <= y <= bottom)         # inside the plot
+
+    def test_coincident_marks_are_all_visible_and_never_overlap(self):
+        for name, size, got in self.read_pages(("ties", "ride", "lift", "full72", "crowd"), self.MARKS_JS):
+            for drawn in got:
+                marks = drawn["marks"]
+                with self.subTest(page=name, size=size):
+                    for i in range(len(marks)):
+                        for j in range(i + 1, len(marks)):
+                            (x1, y1, w1), (x2, y2, w2) = marks[i], marks[j]
+                            self.assertFalse(abs(x1 - x2) < (w1 + w2) / 2 - 0.01 and abs(y1 - y2) < (w1 + w2) / 2 - 0.01,
+                                             (i, j))
+
+    def test_the_plot_takes_spare_height_between_its_smallest_and_largest(self):
+        for name, size, got in self.read_pages(("setsonly", "equal", "crowd", "full72"), self.MARKS_JS):
+            for blk, drawn in zip(DOTS_PAGES[name], got):
+                lay = site._dots_layout(block(blk))
+                with self.subTest(page=name, size=size):
+                    h = drawn["body"][2]
+                    self.assertGreaterEqual(h, lay.hc - 0.5)
+                    self.assertLessEqual(h, (190 if blk.get("sets") else 150) + 0.5)
+        for size, c, srv in self.sessions("pages"):
+            c.goto(srv.url("equal-1.html"))
+            with self.subTest(size=size):
+                self.assertGreater(json.loads(c.eval(self.MARKS_JS))[0]["body"][2], 100)   # one block: it grows
+
+    def test_tick_labels_are_few_and_far_apart_and_the_months_stay_inside(self):
+        js = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
+          const r = e => e.getBoundingClientRect();
+          const ys = [...blk.querySelectorAll('.dots-yl text')].map(t => (r(t).top + r(t).bottom) / 2);
+          const h = r(blk.querySelector('.dots-xrow .dots-hist'));
+          return {ys, months: [...blk.querySelectorAll('.dots-xrow text')].map(t => [r(t).left, r(t).right]),
+                  hist: [h.left, h.right]};
+        }))"""
+        for name, size, got in self.read_pages(tuple(DOTS_PAGES), js):
+            for drawn in got:
+                with self.subTest(page=name, size=size):
+                    ys = sorted(drawn["ys"])
+                    self.assertLessEqual(len(ys), 4)
+                    for a, b in zip(ys, ys[1:]):
+                        self.assertGreaterEqual(b - a, 18 - 0.5)
+                    self.assertGreaterEqual(len(drawn["months"]), 1)
+                    for l, r in drawn["months"]:
+                        self.assertGreaterEqual(l, drawn["hist"][0] - 0.5)
+                        self.assertLessEqual(r, drawn["hist"][1] + 0.5)
 
     def test_the_mark_line_breaks_round_a_number_it_would_touch(self):
         near = html(days(day("a", 30, 10), day("b", 33, 20), day("c", 50, 40), mark=FREEZE))
@@ -531,32 +790,60 @@ class TestGraphicsFit(unittest.TestCase):
         self.assertEqual(near.count('y2="-15"'), 1 + near.count('y1="15"') - 1)
         self.assertNotIn("gfx-mask", near)
 
-    def test_text_boxes_do_not_overlap_each_other_or_the_marks(self):
+    def test_text_and_blocks_never_overlap_each_other_or_the_marks(self):
         js = """JSON.stringify((() => {
           const r = e => e.getBoundingClientRect();
-          const bad = [];
+          const bad = [], hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1
+                                      && a.top < b.bottom - 1 && b.top < a.bottom - 1;
           for (const blk of document.querySelectorAll('.b-dots, .b-days')) {
-            const texts = [...blk.querySelectorAll('text, tspan')].filter(t => t.tagName == 'text'
-                && t.textContent.trim() && !t.classList.contains('dots-tl'))
+            const texts = [...blk.querySelectorAll('text')].filter(t => t.textContent.trim())
               .map(t => [t.textContent.trim(), r(t)]);
-            for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) {
-              const a = texts[i][1], b = texts[j][1];
-              if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)
-                bad.push([texts[i][0], texts[j][0]]);
-            }
-            for (const m of blk.querySelectorAll('.dots-m')) for (const [t, a] of texts) {
-              const b = r(m);
-              if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)
-                bad.push([t, 'mark']);
-            }
+            for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++)
+              if (hit(texts[i][1], texts[j][1])) bad.push([texts[i][0], texts[j][0]]);
+            const shapes = [...blk.querySelectorAll('.dots-m, .dots-sb')].map(m => ['mark', r(m)]);
+            for (const [k, m] of shapes) for (const [t, a] of texts) if (hit(m, a)) bad.push([t, k]);
+            for (let i = 0; i < shapes.length; i++) for (let j = i + 1; j < shapes.length; j++)
+              if (hit(shapes[i][1], shapes[j][1])) bad.push(['mark', 'mark']);
           }
           return bad;
         })())"""
-        for size, c, srv in self.sessions("pages"):
-            for name in ("ride", "lift", "gap", "wk", "snow", "neg", "equal"):
-                c.goto(srv.url(f"{name}-1.html"))
+        for name, size, got in self.read_pages(
+                ("ride", "lift", "gap", "setsonly", "crowd", "edge", "equal", "full72", "wk", "snow", "neg"), js):
+            with self.subTest(page=name, size=size):
+                self.assertEqual(got, [])
+
+    def test_the_now_text_and_the_set_lines_stay_inside_the_plot_at_their_value(self):
+        js = """JSON.stringify([...document.querySelectorAll('.b-dots')].map(blk => {
+          const r = e => e.getBoundingClientRect(), body = r(blk.querySelector('.dots-body'));
+          const side = blk.querySelector('.dots-side');
+          if (!side) return null;
+          const s = r(side);
+          return {body: [body.top, body.bottom], side: [s.left, s.right],
+                  texts: [...side.querySelectorAll('text')].map(t => [r(t).top, r(t).bottom, r(t).left, r(t).right]),
+                  hist: r(blk.querySelector('.dots-body .dots-hist')).right};
+        }))"""
+        for name, size, got in self.read_pages(("ride", "lift", "setsonly", "crowd", "edge"), js):
+            for drawn in got:
+                if not drawn:
+                    continue
                 with self.subTest(page=name, size=size):
-                    self.assertEqual(json.loads(c.eval(js)), [])
+                    self.assertGreaterEqual(len(drawn["texts"]), 1)
+                    for top, bottom, left, right in drawn["texts"]:
+                        self.assertGreaterEqual(top, drawn["body"][0] - 1)
+                        self.assertLessEqual(bottom, drawn["body"][1] + 1)
+                        self.assertGreaterEqual(left, drawn["hist"] - 0.5)       # right of every mark
+                        self.assertLessEqual(right, drawn["side"][1] + 0.5)
+
+    def test_the_now_text_stands_at_the_height_of_its_mark(self):
+        js = """JSON.stringify((() => { const r = e => e.getBoundingClientRect();
+          const blk = document.querySelector('.b-dots'), m = r(blk.querySelector('.dots-now'));
+          const t = r(blk.querySelector('.dots-side text')), body = r(blk.querySelector('.dots-body'));
+          return [(m.top + m.bottom) / 2, (t.top + t.bottom) / 2, body.top, body.bottom]; })())"""
+        for size, c, srv in self.sessions("pages"):
+            c.goto(srv.url("equal-1.html"))
+            mark, text, top, bottom = json.loads(c.eval(js))
+            with self.subTest(size=size):
+                self.assertAlmostEqual(mark, text, delta=1.5 + max(0, 9.5 - (mark - top), 9.5 - (bottom - mark)))
 
 
 if __name__ == "__main__":

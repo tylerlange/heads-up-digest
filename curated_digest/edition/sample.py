@@ -106,9 +106,9 @@ CARDS = {
                  "mark": {"value": 0, "text": "0C freezing"}}]},
             {"title": "Sessions", "blocks": [
                 {"type": "dots", "title": "Rowing, 12 min piece", "unit": "m/m",
-                 "rows": [{"label": "Oct", "values": [152, 148]},
-                          {"label": "Nov", "values": [155, 161, 147]}],
-                 "now": {"row": 1, "value": 161, "text": "161 m/m"},
+                 "points": [{"date": "2026-10-08", "value": 152}, {"date": "2026-10-22", "value": 148},
+                            {"date": "2026-11-05", "value": 155}, {"date": "2026-11-19", "value": 161},
+                            {"date": "2026-12-03", "value": 147}],
                  "sets": [{"label": "Next", "value": 165, "count": 2, "text": "same pace"}]},
                 {"type": "sets", "items": [{"label": "Goblet squat", "count": 4, "text": "8-10"}]},
                 {"type": "quote", "text": "The best time to plant a tree was twenty years ago.",
