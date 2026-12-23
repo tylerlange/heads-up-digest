@@ -52,6 +52,11 @@ switches directly; a GET of one shows the confirm page. The same answer again is
 `already`, with no handler. Once the token has expired or
 been retired, a different answer gets `closed` and nothing changes. Every other ask stays one-use.
 
+Mark-only: `POST <token>/<answer>/mark` on a toggle is the one request that can only set a flag.
+On a flag that stands it answers 200 `already` and changes nothing; on an open token it is the
+ordinary first tap. Where a page cannot know whether a flag stands, it uses this and never the
+plain route, which would clear it.
+
 Toggles: the end page's per-channel asks (see answers.is_toggle) are the one
 exception to "one answer per token". A JSON POST on a flagged one clears
 it (200, result "cleared"; no handler runs; the token is open again), and a later tap
@@ -71,6 +76,12 @@ target of the page's leaving beacon (a POST with no body, `navigator.sendBeacon`
 It must be same-origin, as an answer POST is, and appends one `dwell` row (see
 answers.record_dwell), answering 204. Seconds is an integer 0 to 600. It exists
 only when the `v` route does, so `views: false` removes it too.
+
+One more read-only route, `<prefix>/o/<YYYY-MM-DD>`, for the close page: the page
+slugs the caller opened that day, the time of the first view and the service's own
+clock (`{"date", "opened", "first", "now"}`). It reads only the caller's own view
+rows, writes nothing, takes the host and login checks of the `s` route, answers a
+POST 405, and exists only when the `v` route does.
 """
 import html
 import ipaddress
@@ -106,9 +117,9 @@ TOKEN_ANY_RE = re.compile(r"[0-9a-f]{32}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # The answer id grammar is the inline buttons'; strip its anchors so fullmatch does the work.
 ANSWER_PATTERN = actions.ACTION_ID_RE.pattern.strip("^$")
-# The site's own page names: index, brief, end, or <channel id>-<screen>
+# The site's own page names: index, brief, end (the close page), not-useful, or <channel id>-<screen>
 # (channel ids are task.ID_RE; a screen may run to several pages, at most 99 a channel).
-SLUG_PATTERN = r"index|brief|end|[a-z0-9][a-z0-9._-]{0,62}-[1-9][0-9]?"
+SLUG_PATTERN = r"index|brief|end|not-useful|[a-z0-9][a-z0-9._-]{0,62}-[1-9][0-9]?"
 # Whole seconds 0 to 600, no leading zeros; the range is checked after the match.
 SECONDS_PATTERN = r"0|[1-9][0-9]{0,2}"
 
@@ -185,12 +196,13 @@ def _prefix_from(cfg, prefix) -> str:
 
 
 def _end_page_url(back) -> str:
-    """`end.html` beside wherever back_url points (the site's pages are siblings).
-    By hand: urljoin collapses a relative "../../" to nothing."""
+    """The "Not useful today" page, `not-useful.html`, beside wherever back_url points
+    (the site's pages are siblings). By hand: urljoin collapses a relative "../../" to
+    nothing."""
     last = back.rsplit("/", 1)[-1]
     if (urlsplit(back).scheme and not urlsplit(back).path) or last in (".", ".."):
-        return back + "/end.html"
-    return back.rsplit("/", 1)[0] + "/end.html" if "/" in back else "end.html"
+        return back + "/not-useful.html"
+    return back.rsplit("/", 1)[0] + "/not-useful.html" if "/" in back else "not-useful.html"
 
 
 def _stamp(at) -> str:
@@ -208,7 +220,7 @@ class AnswerServer(ThreadingHTTPServer):
         self.runner, self.clock, self.logfile = runner, clock, logfile
         self.allowed = tuple(cfg.allowed_logins) if cfg.allowed_logins else None
         self.route_re = re.compile(
-            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})(/unmark)?")
+            re.escape(prefix) + rf"/([0-9a-f]{{32}})/({ANSWER_PATTERN})(/unmark|/mark)?")
         self.state_re = re.compile(
             re.escape(prefix) + r"/s/([0-9a-f]{32}(?:/[0-9a-f]{32}){0,%d})" % (MAX_STATE_TOKENS - 1))
         self.view_re = (re.compile(re.escape(prefix) + rf"/v/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})")
@@ -216,6 +228,8 @@ class AnswerServer(ThreadingHTTPServer):
         self.dwell_re = (re.compile(
             re.escape(prefix) + rf"/d/(\d{{4}}-\d\d-\d\d)/({SLUG_PATTERN})/({SECONDS_PATTERN})")
             if getattr(cfg, "views", True) else None)
+        self.opened_re = (re.compile(re.escape(prefix) + r"/o/(\d{4}-\d\d-\d\d)")
+                          if getattr(cfg, "views", True) else None)
         self.hosts = tuple(cfg.allowed_hosts) if cfg.allowed_hosts else None
         if ":" in addr[0]:
             self.address_family = socket.AF_INET6
@@ -376,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
         wherever `back_url` points), anything else to `back_url`."""
         href = self.server.cfg.back_url
         if self._end:
-            label, href = "Back to end of edition", _end_page_url(href)
+            label, href = "Back to Not useful today", _end_page_url(href)
         return f'<a class="link" href="{_e(href)}">{_e(label)}</a>'
 
     # -- methods ----------------------------------------------------------
@@ -430,13 +444,17 @@ class Handler(BaseHTTPRequestHandler):
         dm = srv.dwell_re.fullmatch(self.path) if srv.dwell_re else None
         if dm:
             return self._dwell(method, *dm.groups())
+        om = srv.opened_re.fullmatch(self.path) if srv.opened_re else None
+        if om:
+            return self._opened(method, om.group(1))
         sm = srv.state_re.fullmatch(self.path)
         if sm:
             return self._states(method, sm.group(1).split("/"))
         m = srv.route_re.fullmatch(self.path)
         if not m:                                  # before the database is touched
             return self.send_error(404)
-        token, ans, unmark = m.groups()
+        token, ans, suffix = m.groups()
+        unmark, mark = suffix == "/unmark", suffix == "/mark"
         now = int(srv.clock())
         login = self.headers.get("Tailscale-User-Login")
         if srv.allowed is not None and login not in srv.allowed:
@@ -471,8 +489,15 @@ class Handler(BaseHTTPRequestHandler):
             offered = {a["id"]: a for a in _loads_answers(row)}
             spent = answers.state(conn, token)
             toggle = answers.is_toggle(row["channel"], row["ask_id"])
-            if unmark and not (toggle and ans in offered):
+            if (unmark or mark) and not (toggle and ans in offered):
                 return self._message(404, "Not found", "That answer is not offered.")
+            if mark and method != "POST":
+                return self.send_error(405)
+            if mark and spent and spent["state"] in ("done", "recorded"):
+                # Mark-only (the close page's "Less of these"): a flag that stands is left as it
+                # is. The plain route would clear it, so this one never can.
+                return self._reply(200, "already", ans, offered[ans]["label"], "Already marked",
+                                   "This is already marked.")
             if toggle and spent and spent["state"] in ("done", "recorded") and ans in offered:
                 # The end page's asks are toggles. A tap on a flag clears it.
                 if row["retired_at"] is not None or now > row["expires_at"]:
@@ -591,6 +616,32 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.send_header("Connection", "close")
         self.end_headers()
+
+    def _opened(self, method, day):
+        """Which pages the caller opened on `day`, for the close page. Read-only:
+        nothing is written or logged. Same host and login checks as `_states`. The
+        reply is `{"date", "opened": [slug, ...], "first": <epoch seconds or null>,
+        "now": <epoch seconds>}`: the caller's own view rows only (answers.opened_pages),
+        and the service's own clock for both times, so a read time never depends on
+        the phone's clock. With `views: false` the route does not exist."""
+        srv = self.server
+        try:
+            date.fromisoformat(day)
+        except ValueError:                         # 2026-02-31 matches the pattern
+            return self.send_error(404)
+        if method == "POST":
+            return self.send_error(405)
+        login = self.headers.get("Tailscale-User-Login")
+        if srv.allowed is not None and login not in srv.allowed:
+            self.log_message("refused: login %r not allowed", login)
+            return self._message(403, "Not allowed", "This account cannot answer.")
+        conn = answers.connect(srv.cfg)
+        try:
+            slugs, first = answers.opened_pages(conn, login=login, date=day)
+        finally:
+            conn.close()
+        self._send_json(200, {"date": day, "opened": slugs, "first": first,
+                              "now": int(srv.clock())})
 
     def _states(self, method, tokens):
         """Which of these tokens are already answered. Read-only: nothing

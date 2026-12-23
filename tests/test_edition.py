@@ -1937,7 +1937,7 @@ class TestSite(EditionCase):
                             token_for=lambda d, c, ask: ("open", "0" * 32))
         idx = files["index.html"]
         self.assertEqual(set(files), {"index.html", "a-1.html", "b-1.html", "end.html",
-                                      "theme.css", "edition.js", "manifest.webmanifest",
+                                      "not-useful.html", "theme.css", "edition.js", "manifest.webmanifest",
                                       "icon.svg", "stamp.json"})
         self.assertNotIn("s-1.html", idx)
         self.assertNotIn(">S<", idx)
@@ -1946,8 +1946,8 @@ class TestSite(EditionCase):
         self.assertIn('<main class="tiles tiles-n-2">', idx)
         self.assertIn('href="b-1.html">B \u203a', files["a-1.html"])
         self.assertNotIn("s-1.html", files["b-1.html"])
-        self.assertNotRegex(files["end.html"], r"/0{32}/s\b")
-        self.assertRegex(files["end.html"], r"/0{32}/b\b")
+        self.assertNotRegex(files["not-useful.html"], r"/0{32}/s\b")
+        self.assertRegex(files["not-useful.html"], r"/0{32}/b\b")
 
     def test_sat_out_is_not_a_broken_card(self):
         self.edition(["a", "b"])
@@ -2356,8 +2356,8 @@ class TestHomeFit(EditionCase):
         return _content_bottom(png.read_bytes())
 
     def test_end_page_with_ten_answers_fits(self):
-        self.assertIn("ask-grid", self.build_eleven()["end.html"])
-        self.assertLessEqual(self.shot("end11", "end.html"), 714 - 24)
+        self.assertIn("ask-grid", self.build_eleven()["not-useful.html"])
+        self.assertLessEqual(self.shot("end11", "not-useful.html"), 714 - 24)
 
 
     def end_page_bottom(self, n, answered, size=(412, 714)):
@@ -2385,7 +2385,7 @@ class TestHomeFit(EditionCase):
         png = d / "end.png"
         subprocess.run([chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars",
                         f"--window-size={size[0]},{size[1]}", f"--screenshot={png}",
-                        (d / "end.html").as_uri()], capture_output=True, timeout=60)
+                        (d / "not-useful.html").as_uri()], capture_output=True, timeout=60)
         return _content_bottom(png.read_bytes())
 
     def test_end_page_with_twelve_channels_fits_open_and_answered(self):

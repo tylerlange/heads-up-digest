@@ -27,6 +27,9 @@
    reads "check, label", the other closes, and a failed record shows "Not recorded"
    in the tapped button and leaves it open; the next tap retries.
 
+   A layers block (native details) needs no script; the script only keeps one layer open
+   at a time in a browser that does not group details by name.
+
    The script adds three more things, each optional and each silent when it cannot work:
    the next and previous page are prefetched and a horizontal swipe turns the
    page (the Next and Back links stay the way without script); the page asks
@@ -36,6 +39,17 @@
    card text, and nothing navigates anywhere the reader did not choose. */
 (function () {
   "use strict";
+  // A layers block is native details elements sharing one name, so the browser keeps one
+  // open. Where it does not know `name`, opening one closes the others (toggle events).
+  if (typeof document.createElement("details").name !== "string") {
+    document.addEventListener("toggle", function (ev) {
+      var d = ev.target;
+      if (!d || d.tagName !== "DETAILS" || !d.open || !d.getAttribute("name")) return;
+      Array.prototype.forEach.call(document.querySelectorAll("details[name]"), function (o) {
+        if (o !== d && o.open && o.getAttribute("name") === d.getAttribute("name")) o.open = false;
+      });
+    }, true);
+  }
   if (typeof fetch !== "function" || typeof URL !== "function") return;
 
   // <prefix>/<32 hex token>/<answer id>, as the renderer writes a form action.
@@ -97,7 +111,7 @@
   }
 
   function say(form, parts) {
-    if (form.closest(".b-react")) return;   // The reaction row has no slot; its buttons say it
+    if (form.closest(".b-react") || form.closest(".close-row")) return;   // These have no slot; their buttons say it
     var section = form.closest(".b-ask") || form.parentNode;
     var n = slotFor(section);
     while (n.firstChild) n.removeChild(n.firstChild);
@@ -125,6 +139,11 @@
         (mine ? " ask-answer-chosen" : " ask-answer-off");
       span.textContent = (mine ? CHECK : "") + label;
       f.parentNode.replaceChild(span, f);
+    });
+    // A close page's row keeps only the answer that stands (the others would crowd a 168px column).
+    Array.prototype.slice.call(document.querySelectorAll(".close-row .ask-answer-off")).forEach(function (n) {
+      var li = n.parentNode, row = li.closest(".close-row");
+      if (chosen && row && row.querySelector(".ask-answer-chosen")) li.parentNode.removeChild(li);
     });
   }
 
@@ -165,8 +184,10 @@
       case "failed":
         if (chosenOf(info.token) !== null) {   // a change that did not happen
           say(form, [{ bold: "Not changed." }, " Earlier answer stands."]);
+          if (form.closest(".close-row")) flash(form);
           return choose(info.token, reply.answer);
         }
+        if (form.closest(".close-row")) return flash(form);
         say(form, [{ bold: "Not recorded." }, " Try again."]);
         return;
       case "may_have_run":
@@ -206,7 +227,30 @@
 
   // A failed record shows "Not recorded" in the tapped button (textContent, the same
   // box) and leaves it open. The next tap on either button of the ask puts the label back (unflash) and retries.
+  // In a close row the button keeps its label (a word does not fit a 66px button): the failure
+  // is one short line in the slot of the row's own words, which it replaces until the next tap.
+  function rowFail(row) {
+    var lab = row.querySelector(".close-lab");
+    if (!lab) return;
+    var st = lab.querySelector(".close-status");
+    if (!st) {
+      st = document.createElement("span");
+      st.className = "close-status";
+      st.textContent = "Not recorded. Try again.";
+      lab.appendChild(st);
+    }
+    row.classList.add("close-failed");
+  }
+
+  function rowOk(row) {
+    row.classList.remove("close-failed");
+    var st = row.querySelector(".close-status");
+    if (st) st.parentNode.removeChild(st);
+  }
+
   function flash(form) {
+    var row = form.closest(".close-row");
+    if (row) return rowFail(row);
     var button = form.querySelector("button");
     if (!button || button.getAttribute("data-label")) return;
     button.setAttribute("data-label", button.textContent);
@@ -214,6 +258,8 @@
   }
 
   function unflash(form) {
+    var row = form.closest(".close-row");
+    if (row) return rowOk(row);
     var button = form.querySelector("button");
     var label = button && button.getAttribute("data-label");
     if (!label) return;
@@ -236,6 +282,7 @@
 
   function apply(form, info, reply) {
     if (form.closest(".b-react")) return applyReact(form, info, reply);
+    if (form.closest(".close-row") && !isSwitch(form)) return applyReact(form, info, reply);
     if (isSwitch(form)) return applySwitch(form, info, reply);
     if (isToggle(form)) {
       switch (reply.result) {
@@ -271,7 +318,7 @@
   }
 
   function fallback(form) {
-    if (form.closest(".b-react")) return flash(form);   // Say so in the button, stay put
+    if (form.closest(".b-react") || form.closest(".close-row")) return flash(form);   // Say so in the button, stay put
     if (isToggle(form)) return toPage(form);   // a second POST could undo the first
     form.submit();                              // the ordinary form navigation
   }
@@ -299,6 +346,7 @@
       busy[info.token] = false;
       if (!reply || RESULTS.indexOf(reply.result) < 0) return fallback(form);
       apply(form, info, reply);
+      noteTap(info, reply);
     }).catch(function () {
       busy[info.token] = false;
       fallback(form);
@@ -357,13 +405,294 @@
   }
 
   function answers() {
+    if (document.querySelector(".page-close")) return closePage();
     var forms = allForms();
     if (!forms.length) return;
     forms.forEach(function (f) {
       f.addEventListener("submit", onSubmit);
-      if (!isToggle(f) && !f.closest(".b-react")) slotFor(f.closest(".b-ask") || f.parentNode);
+      if (!isToggle(f) && !f.closest(".b-react") && !f.closest(".close-row")) slotFor(f.closest(".b-ask") || f.parentNode);
     });
-    restore(forms);
+    if (!document.querySelector(".page-close")) restore(forms);
+  }
+
+  // ---- The close page ------------------------------------------------
+  //
+  // The page is built with every ask still a question and a neutral title; what is true
+  // now comes from the service in this file's own requests. `known` maps a token to the
+  // answer id given (or "" for an ask that has closed), `statesKnown` says the answer
+  // service replied for every token, and only then may the title say how many are left
+  // (it never says "Closed" on a guess).
+  var known = {}, statesKnown = false;
+  var THEN_WHEN = ["today", "tonight", "tomorrow"];
+  var CLOSED_TITLE = "Closed. All answered.";
+
+  function serviceBase() {
+    var img = document.querySelector("img.seen");
+    if (img) {
+      try {
+        var u = new URL(img.getAttribute("src"), document.baseURI), m = SEEN_PATH.exec(u.pathname);
+        if (m && u.origin === window.location.origin) return u.origin + m[1];
+      } catch (e) { /* fall through */ }
+    }
+    var first = allForms().map(parse).filter(Boolean)[0];
+    return first && first.origin === window.location.origin ? first.origin + first.prefix : null;
+  }
+
+  function closeTokens() {
+    var out = [];
+    function add(t) { if (/^[0-9a-f]{32}$/.test(t) && out.indexOf(t) < 0) out.push(t); }
+    Array.prototype.slice.call(document.querySelectorAll(".page-close [data-token]")).forEach(function (n) {
+      add(n.getAttribute("data-token"));
+    });
+    Array.prototype.slice.call(document.querySelectorAll(".page-close [data-tokens]")).forEach(function (n) {
+      n.getAttribute("data-tokens").split(/\s+/).forEach(add);
+    });
+    return out;
+  }
+
+  // The label of the answer that was given, for a row that links to its page; "Done" when the
+  // row does not say (an answer from another page or a state the service did not name).
+  function linkLabel(row, answer) {
+    var lis = Array.prototype.slice.call(row.querySelectorAll(".close-labels li"));
+    for (var i = 0; i < lis.length; i += 1) {
+      if (lis[i].getAttribute("data-answer") === answer) return lis[i].textContent;
+    }
+    return "Done";
+  }
+
+  // What the page says now, from `known`: each row's state, the title, the "set in motion" box.
+  function closeRefresh() {
+    var open = 0;
+    Array.prototype.slice.call(document.querySelectorAll(".close-rows .close-row")).forEach(function (row) {
+      var t = row.getAttribute("data-token");
+      if (t && Object.prototype.hasOwnProperty.call(known, t)) {
+        row.setAttribute("data-state", "answered");
+        var go = row.querySelector(".close-go:not(.ask-answer-chosen)");
+        if (go) {       // a row that links to its page: say it was answered
+          go.className += " ask-answer-chosen";
+          go.textContent = CHECK + linkLabel(row, known[t]);
+        }
+      }
+      if (row.hasAttribute("data-switch") && row.querySelectorAll("form").length < 2) {
+        row.removeAttribute("data-switch");      // closed to changes: one answer stands, no second button
+        row.classList.remove("b-switch");
+      }
+      if (row.getAttribute("data-state") === "open") open += 1;
+    });
+    var more = document.querySelector(".close-more");
+    if (more) {
+      var rest = (more.getAttribute("data-tokens") || "").split(/\s+/).filter(function (t) {
+        return t && !Object.prototype.hasOwnProperty.call(known, t);
+      });
+      open += rest.length;
+      more.hidden = !rest.length;
+      if (rest.length) more.textContent = "and " + rest.length + " more \u203a";
+    }
+    var title = document.querySelector(".close-title");
+    if (title && statesKnown && document.querySelector(".close-rows .close-row")) {   // no questions: the title in the file stands
+      title.textContent = open ? open + " left to answer" : CLOSED_TITLE;
+    }
+    var quiet = document.querySelector(".close-quiet");
+    if (quiet) {      // closed: one quiet line; the second only when an answer can still be changed
+      quiet.hidden = !(statesKnown && !open);
+      var sub = quiet.querySelector(".close-quiet-sub");
+      if (sub) sub.hidden = !document.querySelector(".close-row[data-switch]");
+    }
+    closeThen();
+  }
+
+  // The box shows the lines whose answers were given, in the order of the groups, as
+  // many as the screen holds: each is tried in turn and kept only while the page still
+  // fits (it never scrolls), so the room the build's estimate left is used in full. The
+  // rest are one "and K more" line. `data-cap` is the build's estimate of what always fits.
+  var THEN_MAX = 4;
+
+  function fits() {
+    return document.documentElement.scrollHeight <= window.innerHeight;
+  }
+
+  function closeThen() {
+    var box = document.querySelector(".close-then");
+    if (!box) return;
+    var lis = Array.prototype.slice.call(box.querySelectorAll("li"));
+    var groups = Array.prototype.slice.call(box.querySelectorAll(".then-group"));
+    var note = box.querySelector(".then-more");
+    var due = lis.filter(function (li) {
+      var t = li.getAttribute("data-token");
+      return t ? known[t] === li.getAttribute("data-answer") : true;
+    });
+    lis.forEach(function (li) { li.hidden = true; });
+    groups.forEach(function (g) { g.hidden = true; });
+    note.hidden = true;
+    box.hidden = true;
+    var shown = [];
+    function draw() {
+      lis.forEach(function (li) { li.hidden = shown.indexOf(li) < 0; });
+      groups.forEach(function (g) {
+        g.hidden = !Array.prototype.some.call(g.querySelectorAll("li"), function (li) { return !li.hidden; });
+      });
+      var over = due.length - shown.length;
+      note.hidden = !over;
+      note.textContent = over ? "and " + over + " more" : "";
+      box.hidden = !shown.length;
+    }
+    for (var i = 0; i < due.length && shown.length < THEN_MAX; i += 1) {
+      shown.push(due[i]);
+      draw();
+      if (!fits()) {
+        shown.pop();
+        draw();
+        break;
+      }
+    }
+    while (shown.length && !fits()) {     // the "and K more" line itself must fit too
+      shown.pop();
+      draw();
+    }
+  }
+
+  // A tap on this page: remember what it set and redraw.
+  function noteTap(info, reply) {
+    if (!document.querySelector(".page-close")) return;
+    if (reply.result === "recorded") known[info.token] = info.answer;
+    else if (reply.result === "already") known[info.token] = reply.answer || "";
+    else if (reply.result === "may_have_run" || reply.result === "closed") known[info.token] = known[info.token] || "";
+    else return;
+    closeRefresh();
+  }
+
+  function settleRow(token, answer) {
+    var forms = formsOf(token);
+    if (!forms.length) return;
+    if (!answer) return close(token, null);
+    if (isSwitch(forms[0])) return choose(token, answer);
+    close(token, answer);
+  }
+
+  function getJSON(url) {
+    return fetch(url, { method: "GET", credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error("status")); });
+  }
+
+  function closeStates(base) {
+    var tokens = closeTokens();
+    if (!tokens.length) return Promise.all(tokens).then(function () { return true; });
+    var jobs = [];
+    for (var i = 0; i < tokens.length; i += MAX_STATE_TOKENS) {
+      jobs.push(getJSON(base + "/s/" + tokens.slice(i, i + MAX_STATE_TOKENS).join("/")));
+    }
+    // Each batch settles on its own: the ones that arrive are applied even when another fails,
+    // and the states are only "known" (the title may say Closed) when every batch arrived.
+    return Promise.all(jobs.map(function (job) {
+      return job.then(function (doc) {
+        if (!doc || typeof doc.answered !== "object" || !doc.answered) throw new Error("shape");
+        return doc;
+      }).then(function (doc) { return { doc: doc }; }, function () { return { failed: true }; });
+    })).then(function (results) {
+      var failed = false;
+      results.forEach(function (res) {
+        if (res.failed) { failed = true; return; }
+        Object.keys(res.doc.answered).forEach(function (t) {
+          var a = res.doc.answered[t];
+          if (touched[t] || !a || typeof a.answer !== "string") return;
+          if (a.state === "started") { known[t] = known[t] || ""; settleRow(t, null); return; }
+          known[t] = a.answer;
+          settleRow(t, a.answer);
+        });
+      });
+      statesKnown = !failed;
+      return !failed;
+    });
+  }
+
+  function candidateSlug(opened, id) {
+    var re = new RegExp("^" + id.replace(/[^a-z0-9]/g, "\\$&") + "-[1-9][0-9]?$");
+    return opened.some(function (s) { return re.test(s); });
+  }
+
+  function closeUnopened(base, doc) {
+    var row = document.querySelector("[data-unopened]");
+    // Only offered once every state is known: the button marks a channel, and a flag the reader
+    // already set (or set in another tab) must never be touched by it.
+    if (!row || !statesKnown || !doc || !Array.isArray(doc.opened)) return;
+    var opened = doc.opened.filter(function (s) { return typeof s === "string"; });
+    if (!opened.some(function (s) { return /-[1-9][0-9]?$/.test(s); })) return;   // nothing was read at all
+    var cands = Array.prototype.slice.call(row.querySelectorAll(".close-cands li")).filter(function (li) {
+      var t = li.getAttribute("data-token");
+      return !candidateSlug(opened, li.getAttribute("data-channel")) &&
+        !Object.prototype.hasOwnProperty.call(known, t);
+    });
+    if (!cands.length) return;
+    var names = row.querySelector(".close-names"), button = row.querySelector(".close-less");
+    function lessLabel() { return cands.length > 1 ? "Less of all " + cands.length : "Less of this"; }
+    button.textContent = lessLabel();
+    // The names that fit the row's two lines (measured: the row is clamped to two lines), the rest as a count.
+    function draw() {
+      var titles = cands.map(function (li) { return li.getAttribute("data-title"); });
+      // The whole list first, cut only when it does not fit the two lines; then fewer names and
+      // a count. "and 1 more" is never written (that name takes about as much room as those words).
+      for (var k = titles.length; k >= 0; k -= 1) {
+        if (k === titles.length - 1 && k > 0) continue;
+        names.textContent = k === titles.length ? titles.join(", ")
+          : k ? titles.slice(0, k).join(", ") + " and " + (titles.length - k) + " more"
+          : titles.length + " channels";
+        if (names.scrollHeight <= names.clientHeight + 1) return;
+      }
+    }
+    row.hidden = false;
+    draw();
+    var working = false;
+    button.addEventListener("click", function () {
+      if (working) return;
+      working = true;
+      rowOk(row);
+      button.textContent = lessLabel();
+      var left = [];
+      cands.reduce(function (p, li) {
+        return p.then(function () {
+          // "/mark": the service sets the flag or says it already stands; it never clears one.
+          return fetch(base + "/" + li.getAttribute("data-token") + "/" + li.getAttribute("data-answer") + "/mark", {
+            method: "POST", credentials: "same-origin", headers: { "Accept": "application/json" }
+          }).then(function (res) { return res.json(); }).then(function (reply) {
+            if (!reply || (reply.result !== "recorded" && reply.result !== "already")) left.push(li);
+          }).catch(function () { left.push(li); });
+        });
+      }, Promise.all([])).then(function () {
+        working = false;
+        if (!left.length) {
+          var span = document.createElement("span");
+          span.className = "ask-answer ask-answer-chosen";
+          span.textContent = CHECK + lessLabel();
+          button.parentNode.replaceChild(span, button);
+          return;
+        }
+        cands = left;
+        draw();
+        rowFail(row);        // the button keeps its label; the next tap clears the line
+      });
+    });
+  }
+
+  function closeMinutes(doc) {
+    if (!doc || typeof doc.first !== "number" || typeof doc.now !== "number") return;
+    var mins = Math.round((doc.now - doc.first) / 60);
+    var band = document.querySelector(".screen-page");
+    if (band && mins >= 1 && mins <= 60) band.textContent = "Read in " + mins + (mins === 1 ? " minute" : " minutes");
+  }
+
+  function closePage() {
+    var base = serviceBase();
+    allForms().forEach(function (f) { f.addEventListener("submit", onSubmit); });
+    if (!base) return;
+    var date = document.documentElement.getAttribute("data-edition-date");
+    var states = closeStates(base).then(closeRefresh, function () { /* stays neutral */ });
+    if (!DATE_RE.test(date || "")) return;
+    var opened = getJSON(base + "/o/" + date).catch(function () { return null; });
+    Promise.all([states, opened]).then(function (done) {
+      closeMinutes(done[1]);
+      closeUnopened(base, done[1]);
+      closeThen();                  // the unopened row took room the lines may have had
+    });
   }
 
   // ---- Turning pages -------------------------------------------------

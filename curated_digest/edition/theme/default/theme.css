@@ -144,8 +144,9 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .lead span { display: block; min-width: 0; overflow-wrap: anywhere; }
 .lead-tag { font-size: var(--size-small); line-height: 1.25; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .lead .lead-fact {   /* two classes: beats `.lead span` so the clamp holds */
-  margin: 3px 0 4px;
+  margin: 3px 0 0;
   font-size: 26px; line-height: 1.12; font-weight: 700;
+  padding-bottom: 4px;   /* room for descenders under overflow:hidden, paid from the margin */
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 /* A lead with a tile.trend: tag and headline keep the full width (a squeezed
@@ -477,11 +478,55 @@ a.src::after { content: "\203a"; font-size: 24px; }
 .nav-2 .nav-home { border-left: 0; }
 .nav-next { border-left: var(--rule); }
 
-.end { flex: 1 1 auto; padding-top: 20vh; text-align: center; }
-.end.end-feedback { padding-top: 18px; }
-.end-feedback .date { margin-bottom: 10px; }
-.end-feedback .end-home { margin: 10px 0 0; }
-.end-home a { display: block; min-height: var(--target); line-height: calc(var(--target) - 4px); border: var(--rule-thick); font-size: var(--size-row); }
+/* The not-useful page's block: left-aligned, as a heading and its grid of toggles. */
+.b-feedback .ask-text { text-align: left; font-size: 20px; overflow-wrap: anywhere; }
+.nav-close { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.nav-close.nav-split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }   /* "Not useful today" is the longer label */
+.nav-1 { grid-template-columns: minmax(0, 1fr); }
+.nav-close a + a { border-left: var(--rule); }
+.nav-last { background: var(--accent); color: var(--on-accent); }   /* the page's accent is grey: Home is the grey fill */
+
+/* The close page: the loose ends as rows (the channel's name over its question, the answers
+   in a 168px column), what the taps set in motion, the channels not opened, and the pager. It
+   is measured to fit like a card page (site.py, the close page section). */
+.page-close .close { flex: 1 0 auto; padding-top: 4px; }
+.close-title { padding: 10px 0 8px; font-size: 24px; }
+.close-rows { list-style: none; margin: 0 0 10px; padding: 0; border-top: var(--rule); }
+.close-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 152px; column-gap: 10px; align-items: center;
+  padding: 3px 0 3px 10px; border-bottom: var(--rule); border-left: var(--rule); border-left-width: 8px; border-left-color: var(--accent); min-height: 48px;
+}
+.cb-1 { grid-template-columns: minmax(0, 1fr) 112px; }
+.cb-3 { grid-template-columns: minmax(0, 1fr) 184px; }
+.close-row[data-state="answered"]:not(.b-switch) { grid-template-columns: minmax(0, 1fr) 92px; }
+.close-row.b-switch { grid-template-columns: minmax(0, 1fr) 136px; }
+.close-row .ask-answer-chosen { white-space: normal; }
+.close-unopened { border-top: var(--rule); margin-bottom: 10px; grid-template-columns: minmax(0, 1fr) 116px; }
+.close-lab { min-width: 0; display: block; }
+.close-lab b { display: block; font-size: var(--size-small); line-height: 1.2; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; overflow-wrap: anywhere; }   /* wraps, never an ellipsis */
+.close-lab span { display: block; font-size: 17px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+.close-link .close-a { display: contents; color: var(--ink); }
+.close-unopened .close-lab .close-names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.close-link .close-lab span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.close-row .ask-answers { gap: 4px; }
+.close-row .ask-answer { min-height: 44px; font-size: var(--size-small); padding: 2px; }
+.close-row .ask-n-1 .ask-answer { font-size: var(--size-small); }
+.close-go { font-weight: 800; }
+.close-more { display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0 0 10px; border: var(--rule-thick); font-weight: 700; font-size: var(--size-small); color: var(--ink); }
+.close-note { margin: 0 0 10px; font-size: 20px; line-height: 1.25; }
+.close-quiet { margin: 0 0 6px; font-size: 17px; line-height: 1.25; }
+.close-then { border: var(--rule); border-width: 3px; padding: 6px 10px 4px; margin: 0 0 10px; }
+.close-then h2 { margin: 0 0 4px; font-size: var(--size-small); line-height: 1.2; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.close-then ul { list-style: none; margin: 0; padding: 0; }
+.then-group { margin: 3px 0 0; display: grid; grid-template-columns: 84px minmax(0, 1fr); column-gap: 0; align-items: start; }
+.then-group > b { display: block; font-size: var(--size-small); line-height: 1.25; font-weight: 800; padding-top: 1px; }
+.then-group li { font-size: 17px; line-height: 1.2; margin: 0 0 4px; overflow-wrap: anywhere; }
+.then-group:not([hidden]) ~ .then-group { border-top: var(--rule); padding-top: 3px; }
+.then-more { margin: 0; font-size: var(--size-small); line-height: 1.2; }
+.close-status { display: block; font-size: 17px; line-height: 1.2; font-weight: 700; }
+.close-failed .close-lab > span:not(.close-status) { display: none; }
+.close-cands { display: none; }
+[hidden] { display: none !important; }
 .date { margin: 0 0 var(--gap); }
 
 /* Asks: a question and its one to four fixed answers in a single row of
@@ -640,6 +685,34 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
 .b-react .ask-answer-chosen { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); font-weight: 400; }   /* the check and the 4px border carry the state */
 .b-react .ask-answer-chosen::before, .b-react [data-label]::before { content: none; }   /* the check, or the failure text, stands alone */
 
+/* A layers block: a few native disclosures (details, one name so one is open at a time),
+   the first open. A closed layer is its label over its gist and a 32px +/- box; the open one
+   shows its label and its paragraph under the channel accent bar (the gist, said once, is
+   hidden). The mark is CSS, so no script is needed to open or close. Cost, as
+   site._layers_px: every other head closed (56px or its wrapped text) plus the open layer, whichever
+   is the tallest. */
+.b-layers { border-top: var(--rule-thick); }
+.layer { border-bottom: var(--rule); }
+.layer-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  box-sizing: border-box; min-height: 56px; padding: 6px 0; list-style: none; cursor: pointer;
+}
+.layer-head::-webkit-details-marker { display: none; }
+.layer-text { display: block; min-width: 0; }
+.layer-name { display: block; font-size: var(--size-small); font-weight: 800; letter-spacing: .05em; text-transform: uppercase; line-height: 1.2; overflow-wrap: anywhere; }
+.layer-gist { display: block; font-size: 17px; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
+.layer-mark { flex: none; width: 32px; height: 32px; box-sizing: border-box; border: var(--rule-thick); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; line-height: 1; }
+.layer-mark::after { content: "\002b"; }
+.layer-body { padding: 0 0 12px; font-size: var(--size-prose); line-height: var(--leading-prose); overflow-wrap: anywhere; }
+.layer-body p { margin: 0; }
+.layer[open] { border-left: var(--rule); border-left-width: 8px; border-left-color: var(--accent); padding-left: 10px; }
+.layer[open] .layer-head { min-height: 44px; padding-bottom: 0; }
+.layer[open] .layer-gist { display: none; }
+.fit-tight .layer-body { padding-bottom: 6px; }
+.fit-tight:has(.b-layers) .b-react { margin-top: 4px; padding-bottom: 6px; }   /* site.LAYER_REACT_*: the row closes up */
+.layer[open] .layer-mark { background: var(--ink); color: var(--paper); }
+.layer[open] .layer-mark::after { content: "\2212"; }
+
 .src-n { font-weight: 800; }
 .src-mark { font-size: 16px; font-weight: 800; vertical-align: super; line-height: 0; margin-left: 2px; }
 .blocks:has(.q-compact) > .b-sources { margin: 2px 0 0; }
@@ -672,6 +745,66 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
 .fit-tight { --gap-block: 6px; --bottom-safe: 16px; }
 .fit-tight .nav { margin-top: 4px; }
 
+/* Rows block: status lines, a small-caps label over a sentence, an optional tag at
+   the right. Display only (no row is a link). Strong is bold with a full-line tag, quiet is
+   regular with a dashed one, so the difference survives greyscale. The same markup is on
+   the return panel on Home and on the catch-up page. */
+.b-rows { list-style: none; margin: 0 0 var(--gap-block); padding: 0; border-top: var(--rule-thick); border-bottom: var(--rule); }
+.rw { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; min-height: 52px; padding: 5px 0; }
+.b-rows > li + li { border-top: var(--rule); }
+a.rw { min-height: 56px; color: inherit; text-decoration: none; }
+.rw-body { display: block; min-width: 0; }
+.rw-label { display: block; font-size: var(--size-small); line-height: 1.2; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rw-text { display: block; font-size: 17px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; text-wrap: pretty; }
+.rw-strong .rw-text { font-weight: 800; }
+.rw-quiet .rw-text { font-weight: 500; }
+/* A full-line tag is something to tap (the row is one link); a dashed one is inert. */
+.rw-tag { font-size: var(--size-small); line-height: 1.2; font-weight: 500; border: 2px dashed var(--ink); padding: 3px 8px; white-space: nowrap; }
+a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
+/* An accent adds the front index's bar at the left; a trend stands in the tag's place. */
+.rw-acc { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.rw-bar { align-self: stretch; margin: 2px 0; background: var(--accent); }
+.rw-spark { width: 72px; height: 26px; --ct: var(--ink); }
+.rw-spark .spark-dot { fill: var(--ink); stroke: none; }
+/* A dated block: day over date in a left column, the sentence beside it. */
+.rw-dated { grid-template-columns: 54px minmax(0, 1fr) auto; }
+.rw-dated.rw-acc { grid-template-columns: 8px 54px minmax(0, 1fr) auto; }
+.rw-date { display: block; text-align: left; }
+.rw-day { display: block; font-size: var(--size-small); line-height: 1.2; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.rw-num { display: block; font-size: 17px; line-height: 1.2; font-weight: 500; white-space: nowrap; }
+
+/* A boxed ask: a heading, the lines it is about and the question, all in one 3px box with the
+   buttons. One line has no bullet; more hang from a bullet. */
+.b-ask-box { border: var(--rule); border-width: 3px; padding: 10px; margin-bottom: var(--gap); }
+.b-ask-box .ask-heading { margin: 0 0 4px; }
+/* In the box the status slot takes room only when it says something (answered, closed), so an
+   open box keeps 12px between the question and the buttons. */
+.b-ask-box .ask-slot { margin: -6px 0 6px; height: auto; }
+.b-ask-box .ask-slot:empty { display: none; }
+.ask-lines { margin: 0 0 6px; padding: 0 0 0 18px; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.ask-lines li { margin: 0 0 2px; }
+.ask-lines-one { padding-left: 0; list-style: none; }
+.b-ask-box .ask-text { margin: 0 0 12px; font-size: 18px; line-height: 1.3; font-weight: 500; }
+/* Return panel (a channel with `return: true`). Home holds two states in one file: the
+   day's front page in .front and the panel after it. With no hash the panel shows; a
+   link to #today makes .front the :target, which shows it and hides the panel. No script. */
+.tiles.has-return > .front { display: none; }
+.tiles.has-return > .front:target { display: block; }
+.tiles.has-return > .front:target ~ .return { display: none; }
+.return-head { margin: 6px 0 8px; padding: 8px 12px 10px; border: var(--rule); border-width: 3px; border-color: var(--accent); }
+.return-head > * { display: block; min-width: 0; overflow-wrap: anywhere; }
+.return-tag { font-size: var(--size-small); line-height: 1.25; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.return .return-fact { margin: 2px 0 0; padding-bottom: 4px; font-size: 24px; line-height: 1.12; font-weight: 700; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.return-dek { margin: 0; font-size: 17px; line-height: 1.3; }
+.return .b-rows { margin: 0 0 8px; }
+.return-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px; }
+.return-one { grid-template-columns: 1fr; }
+.return-go { display: block; min-height: 60px; padding: 7px 10px; border: var(--rule-thick); text-align: center; line-height: 1.2; }
+.return-go b { display: block; font-size: 18px; font-weight: 800; }
+.return-go span { display: block; font-size: var(--size-small); font-weight: 500; }
+.return-primary { background: var(--ink); color: var(--paper); }
+@media (max-width: 380px) { .return-head { padding: 8px 10px 9px; } }
+
 /* The view beacon. A 1px transparent image out of the flow, so it takes no
    space and no tap. */
 .seen { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -684,7 +817,7 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
    the height of the band zone; the link is a 56px target, the part below the fill
    being clear. A pill, not a bar: it stops 80px short of the right edge so the
    device's round overlay button never sits on it. No animation. */
-.edition-stale .screen-head, .edition-stale .masthead, .edition-stale .end > h1 { visibility: hidden; }
+.edition-stale .screen-head, .edition-stale .masthead, .edition-stale .close-title { visibility: hidden; }
 .edition-ready {
   position: absolute; top: 0; left: var(--side); z-index: 2;
   display: inline-block; max-width: calc(100% - 80px); margin: 0;

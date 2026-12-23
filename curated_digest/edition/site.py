@@ -180,6 +180,52 @@ def _quotes(b) -> str:
     return f'<ul class="{cls}">{"".join(rows)}</ul>'
 
 
+RW_SPARK = (72, 26, 3)
+
+
+def _date_cell(label) -> str:
+    """A dated row's left column: the first word over the rest ("Sat" over "20 Dec")."""
+    day, _, date = label.partition(" ")
+    return (f'<span class="rw-date"><span class="rw-day">{_e(day)}</span>'
+            f'<span class="rw-num">{_e(date)}</span></span>')
+
+
+def _rows_block(b) -> str:
+    """The `rows` block: a stack of status lines, each a small-caps label over a
+    sentence with an optional tag at the right. `tone` is the closed set (strong,
+    quiet): strong is a bold sentence, quiet a regular one. A row whose `goto` the
+    renderer matched to a page (`href`) is one link, and its tag has a full line: that is
+    something to tap. Every other tag is dashed and inert, so a row without a page
+    to go to reads as plain text. An `accent` adds the front index's colour bar at
+    the left; a `trend` is a small sparkline in the tag's place; a dated block swaps
+    each label for a left date column."""
+    out = []
+    for i in b.items:
+        cls = "rw" + (f" rw-{i.tone}" if i.tone in cardmod.ROW_TONES else "")
+        bar = ""
+        if i.accent in cardmod.ROW_ACCENTS:
+            cls += f" rw-acc tile-{i.accent}"
+            bar = '<span class="rw-bar" aria-hidden="true"></span>'
+        if i.trend:
+            tail = _spark_svg(i.trend, *RW_SPARK, "spark rw-spark", i.label, dot=3)
+        else:
+            tail = f'<span class="rw-tag">{_e(i.tag)}</span>' if i.tag else ""
+        if b.dated:
+            cls += " rw-dated"
+            body = f'{_date_cell(i.label)}<span class="rw-body"><span class="rw-text">{_e(i.text)}</span></span>'
+        else:
+            body = (f'<span class="rw-body"><span class="rw-label">{_e(i.label)}</span>'
+                    f'<span class="rw-text">{_e(i.text)}</span></span>')
+        inner = f"{bar}{body}{tail}"
+        href = _e(i.href) if i.href and _SAFE_PAGE.fullmatch(i.href) else None
+        out.append(f'<li><a class="{cls}" href="{href}">{inner}</a></li>' if href
+                   else f'<li><div class="{cls}">{inner}</div></li>')
+    return f'<ul class="b-rows">{"".join(out)}</ul>'
+
+
+_SAFE_PAGE = re.compile(r"[a-z0-9][a-z0-9-]*\.html(?:#[a-z0-9-]+)?")
+
+
 BAR_W, BAR_H, BAR_PAD = 180, 36, 3
 
 
@@ -738,8 +784,18 @@ def _ask(b, base, state) -> str:
             slot = "<b>Answered</b>" if state and state[0] == "answered" else "<b>No longer open</b>"
         slot = f'<p class="ask-slot" aria-live="polite">{slot}</p>'
     layout = _ask_layout([a.label for a in b.answers])
-    cls_sec = "b-ask b-switch" if b.switch and (live or switched) else "b-ask"
-    return (f'<section class="{cls_sec}"><p class="ask-text">{_e(b.text)}</p>{slot}'
+    top, cls = "", "b-ask"
+    if b.heading or b.lines:      # a boxed ask: heading, what it covers, then the question
+        cls = "b-ask b-ask-box"
+        if b.heading:
+            top += f'<h2 class="b-heading ask-heading">{_e(b.heading)}</h2>'
+        if b.lines:
+            one = " ask-lines-one" if len(b.lines) == 1 else ""
+            top += (f'<ul class="ask-lines{one}">'
+                    + "".join(f"<li>{_e(x)}</li>" for x in b.lines) + "</ul>")
+    if b.switch and (live or switched):
+        cls += " b-switch"
+    return (f'<section class="{cls}">{top}<p class="ask-text">{_e(b.text)}</p>{slot}'
             f'<ul class="ask-answers ask-n-{len(items)}{layout}">'
             f'{"".join(items)}</ul></section>')
 
@@ -834,9 +890,21 @@ def _feedback(asks, base, token_for, date) -> str:
 SOURCE_PREFIX_RE = re.compile(r"source:\s*", re.IGNORECASE)
 
 
-def _is_source(b, last) -> bool:
+BUTTON_CHARS = 12          # a closing link this short is the heavy button
+LAYERS_BUTTON_CHARS = 28   # on a layers screen with a single link it may be this long
+
+
+def _button_chars(blocks) -> int:
+    """The longest closing link that is a button: 12 characters, or 28 when the screen has a
+    layers block and this one link (the Read action is the page's one primary button)."""
+    links = sum(isinstance(b, cardmod.Link) for b in blocks)
+    return LAYERS_BUTTON_CHARS if links == 1 and any(isinstance(b, cardmod.Layers) for b in blocks) \
+        else BUTTON_CHARS
+
+
+def _is_source(b, last, limit=BUTTON_CHARS) -> bool:
     """A link block is a source unless it is the closing short-label button."""
-    return isinstance(b, cardmod.Link) and not (last and len(b.text) <= 12)
+    return isinstance(b, cardmod.Link) and not (last and len(b.text) <= limit)
 
 
 def _chip_label(text) -> str:
@@ -864,8 +932,9 @@ def group_sources(blocks, closing=True):
     more distinct sources the paragraph gets "[n]" markers."""
     sources, seen, attach, kept = [], {}, {}, []
     last_i = len(blocks) - 1 - bool(blocks and isinstance(blocks[-1], _ReactRow))
+    limit = _button_chars(blocks)
     for i, b in enumerate(blocks):
-        if not _is_source(b, closing and i == last_i):
+        if not _is_source(b, closing and i == last_i, limit):
             kept.append(i)
             continue
         key = b.url if _href(b.url) else None
@@ -904,8 +973,25 @@ def render_sources(sources) -> str:
     return f'<div class="b-sources"><span class="src-label">Sources</span>{"".join(chips)}</div>'
 
 
+LAYERS_NAME = "layers"   # the details group: one layer open at a time (edition.js does it where `name` is unsupported)
+
+
+def _layers(b) -> str:
+    """A layers block as native disclosures, the first open. No script is needed to
+    open or close one; every field is escaped like any other card text."""
+    rows = "".join(
+        f'<details class="layer" name="{LAYERS_NAME}"{" open" if k == 0 else ""}>'
+        f'<summary class="layer-head"><span class="layer-text">'
+        f'<span class="layer-name">{_e(it.label)}</span>'
+        f'<span class="layer-gist">{_e(it.gist)}</span></span>'
+        f'<span class="layer-mark" aria-hidden="true"></span></summary>'
+        f'<div class="layer-body"><p>{_e(it.text)}</p></div></details>'
+        for k, it in enumerate(b.items))
+    return f'<div class="b-layers">{rows}</div>'
+
+
 def render_block(b, *, answers_base=None, state=None, neutral=False,
-                 last=True, marks=()) -> str:
+                 last=True, marks=(), btn_limit=BUTTON_CHARS) -> str:
     """`neutral` drops a list's tones (a list next to an ask is not an alert),
     except `bad`: a failure is attention wherever it sits."""
     if isinstance(b, cardmod.Heading):
@@ -950,7 +1036,7 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
     if isinstance(b, cardmod.Link):
         # The heavy button is for a short label ("Read") closing a screen;
         # anything else (a source name mid-page) is a compact row.
-        kind = "btn" if last and len(b.text) <= 12 else "src"
+        kind = "btn" if last and len(b.text) <= btn_limit else "src"
         href = _href(b.url)
         if href is None:
             return f'<p class="b-link"><span class="{kind}">{_e(b.text)}</span></p>'
@@ -958,12 +1044,16 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
                 f'rel="noopener noreferrer">{_e(b.text)}</a></p>')
     if isinstance(b, cardmod.Ask):
         return _ask(b, answers_base, state)
+    if isinstance(b, cardmod.Layers):
+        return _layers(b)
     if isinstance(b, cardmod.Quotes):
         return _quotes(b)
     if isinstance(b, cardmod.Bars):
         return _bars(b)
     if isinstance(b, cardmod.Spark):
         return _spark_block(b)
+    if isinstance(b, cardmod.Rows):
+        return _rows_block(b)
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -1075,6 +1165,15 @@ def _with_seen(page, base, date, slug) -> str:
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
+def _short_date(day) -> str:
+    """"Sat 3 Jan" from an ISO date; the raw text if it is not one."""
+    try:
+        d = datetime.strptime(str(day), "%Y-%m-%d")
+    except ValueError:
+        return str(day)
+    return f"{WEEKDAYS[d.weekday()][:3]} {d.day} {MONTHS[d.month - 1][:3]}"
+
+
 def _built(stamp) -> str:
     """"Built Sat 06:00", in the offset the build recorded; fixed English day
     names, so the page never depends on the host locale."""
@@ -1181,7 +1280,8 @@ def _accent(e) -> str:
 
 READ_WORDS_PER_MIN = 230
 DECLARED_READ_RE = re.compile(r"\b(\d{1,3}) min read\b", re.IGNORECASE)
-_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react"})   # fields that are not read aloud
+# Fields that are not read aloud: structure, and what only the close page says.
+_NOT_TEXT = frozenset({"type", "url", "tone", "dir", "id", "react", "react_then", "recap", "then"})
 SHOW_MINUTES_FROM = 3   # A shorter read shows no minutes (a column of "1 m" says nothing)
 STAMPS = {"warn": "!", "bad": "\u00d7"}   # The attention stamp; a good tone gets none (a boxed "+" read as an expand button)
 
@@ -1663,7 +1763,76 @@ def _sources_px(sources, w) -> float:
     return total + row_h + 8 * (rows - 1)
 
 
-def _geom(b, vw, *, answers, marks=0, tight=False):
+RW_MIN_PX = 52            # a plain row's min-height
+RW_LINK_MIN_PX = 56       # a linked row's
+ROW_PAD_PX = 10            # 5px above and below
+ROW_LABEL_PX = 19.2        # 16px at 1.2
+ROW_TEXT_LINE_PX = 20.4    # 17px at 1.2
+ROW_TAG_CHROME_PX = 16 + 4   # the tag's 8px side padding and 2px borders
+ROW_TAG_GAP_PX = 10        # between the text column and the tag
+ROWS_RULES_PX = 3          # 2px above the stack, 1px below
+
+
+RW_BAR_PX = 8 + 10        # the accent bar and its column gap
+RW_DATE_PX = 54 + 10      # the date column and its gap
+RW_SPARK_PX = RW_SPARK[0]
+
+
+def _row_px(i, w, dated=False) -> float:
+    """One `rows` line at content width `w`: label, then the sentence in what the bar, the date
+    column and the tag (or sparkline) leave."""
+    tail = (RW_SPARK_PX + ROW_TAG_GAP_PX if i.trend else
+            _tw(i.tag, 16, True) + ROW_TAG_CHROME_PX + ROW_TAG_GAP_PX if i.tag else 0)
+    avail = w - tail - (RW_BAR_PX if i.accent else 0) - (RW_DATE_PX if dated else 0)
+    lines = _wrap(i.text, avail, 17, i.tone != "quiet")
+    return max(RW_LINK_MIN_PX if i.href else RW_MIN_PX,
+               ROW_PAD_PX + (0 if dated else ROW_LABEL_PX) + ROW_TEXT_LINE_PX * lines)
+
+
+def _rows_px(items, w, dated=False) -> float:
+    """A `rows` stack: its lines, a 1px rule between each, the rules above and below."""
+    return (sum(_row_px(i, w, dated) for i in items) + max(0, len(items) - 1) + ROWS_RULES_PX)
+
+
+LAYER_HEAD_MIN = 56      # a closed row: a tap target with room (56px, as a list row)
+LAYER_PAD = 12           # a closed head's padding, top and bottom together (6px each)
+LAYER_OPEN_HEAD_MIN = 44 # the open layer's head: its label only, 44px
+LAYER_OPEN_PAD = 6       # and only the top padding
+LAYER_MARK_PX = 40       # the +/- box (32px) and the gap before it
+LAYER_OPEN_INSET = 18    # an open layer's 8px accent bar and 10px padding
+LAYER_BODY_PAD = {False: 12, True: 6}   # under an open layer's paragraph, by tier
+LAYER_REACT_ABOVE_PX, LAYER_REACT_BELOW_PX = 4, 6   # the reaction row under layers, tight tier
+LAYER_LABEL_SPACING = 0.8   # the label's letter-spacing, px a character (0.05em of 16px)
+LAYER_FLOOR_CHARS = 80   # trimming never cuts a body below about this
+
+
+def _layer_label_lines(it, room) -> int:
+    """Lines of the capitals, spaced label; the spacing is taken off the room whole."""
+    return _wrap(it.label.upper(), room - LAYER_LABEL_SPACING * len(it.label), 16, True)
+
+
+def _layer_head_px(it, w) -> float:
+    """A closed layer's head: the label over the wrapped gist, a 1px rule under it."""
+    room = w - LAYER_MARK_PX
+    return max(LAYER_HEAD_MIN, LAYER_PAD + 19.2 * _layer_label_lines(it, room)
+               + 20.4 * _wrap(it.gist, room, 17, False)) + 1
+
+
+def _layer_open_px(it, vw, w, tight=False) -> float:
+    """The same layer open: the head is its label only, then the paragraph."""
+    head = max(LAYER_OPEN_HEAD_MIN, LAYER_OPEN_PAD + 19.2 * _layer_label_lines(it, w - LAYER_OPEN_INSET - LAYER_MARK_PX))
+    body = _prose(vw) * 1.35 * _wrap(it.text, w - LAYER_OPEN_INSET, _prose(vw)) + LAYER_BODY_PAD[tight]
+    return head + body + 1
+
+
+def _layers_px(b, vw, w, tight=False) -> float:
+    """The block's height with its worst layer open: every other head closed. The thick
+    rule on top is 2px."""
+    closed = [_layer_head_px(it, w) for it in b.items]
+    return 2 + sum(closed) + max(_layer_open_px(it, vw, w, tight) - c for it, c in zip(b.items, closed))
+
+
+def _geom(b, vw, *, answers, marks=0, tight=False, layers=False):
     """(margin above, height, margin below) of one block at a viewport `vw` wide."""
     w = vw - 2 * _side(vw)
     size, tier = _prose(vw), TIERS[tight]
@@ -1692,15 +1861,28 @@ def _geom(b, vw, *, answers, marks=0, tight=False):
     if isinstance(b, cardmod.Link):
         return 0, max(56.0, 34 + 23.4 * _wrap(b.text, w - 32, 18, True)), gap
     if isinstance(b, _ReactRow):
+        if tight and layers:    # under layers the tight tier also closes up the row (theme.css)
+            return LAYER_REACT_ABOVE_PX, REACT_BUTTON_PX + LAYER_REACT_BELOW_PX, 0
         return REACT_ABOVE_PX, REACT_BUTTON_PX + REACT_BELOW_PX[tight], 0
     if isinstance(b, cardmod.Ask):
         n = len(b.answers)
         layout = _ask_layout([a.label for a in b.answers])
         rows = 1 if not layout else (-(-n // 2) if layout == " ask-rows" else n)
+        if b.heading or b.lines:      # the box: 3px borders, 10px padding; question 18px at 1.3
+            wi = w - 2 * (3 + 10)
+            top = (22.8 * _wrap(b.heading, wi, 19, True) + 4 if b.heading else 0)
+            top += sum(22.1 * _wrap(x, wi - (0 if len(b.lines) == 1 else 18), 17) + 2 for x in b.lines)
+            return 0, (2 * (3 + 10) + top + 23.4 * _wrap(b.text, wi, 18) + 12
+                       + 56 * rows + 6 * (rows - 1) + 2
+                       + (22 if answers else 0)), gap     # the status slot, once it says something
         return 0, (27.5 * _wrap(b.text, w, 22) + 10 + (16 if answers else 0)
                    + 56 * rows + 6 * (rows - 1) + 12), gap
+    if isinstance(b, cardmod.Layers):
+        return 0, _layers_px(b, vw, w, tight), gap
     if isinstance(b, cardmod.Quotes):
         return 0, _quotes_px(b, vw, w), gap
+    if isinstance(b, cardmod.Rows):
+        return 0, _rows_px(b.items, w, b.dated), gap
     if isinstance(b, cardmod.Bars):
         head = 0.0
         if b.title or b.unit:
@@ -1719,6 +1901,7 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
     w = vw - 2 * _side(vw)
     kept, sources, attach = group_sources(blocks, closing)
     multi = len(sources) > 1
+    has_layers = any(isinstance(b, cardmod.Layers) for b in blocks)
     strip = (2, _sources_px(sources, w), TIERS[tight]["gap"]) if sources else None
     items = []
     for i in kept:
@@ -1726,7 +1909,7 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
         if strip and isinstance(b, cardmod.Link):
             items.append(strip)
             strip = None
-        items.append(_geom(b, vw, answers=answers, tight=tight,
+        items.append(_geom(b, vw, answers=answers, tight=tight, layers=has_layers,
                            marks=len(attach.get(i, ())) if multi else 0))
     if strip:
         items.append(strip)
@@ -1753,7 +1936,10 @@ def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
     normal = over(False)
     if normal <= 0:
         return False
-    if normal <= TIGHT_MAX_OVER_PX and over(True) <= 0:
+    # A layers page takes the tight tier whenever that is enough, however far over it is
+    # (the text is trimmed only after this); any other page only for a small overage.
+    limit = float("inf") if any(isinstance(b, cardmod.Layers) for b in blocks) else TIGHT_MAX_OVER_PX
+    if normal <= limit and over(True) <= 0:
         return True
     return None
 
@@ -1804,8 +1990,9 @@ def _units(blocks, closing):
     the closing button with the block before it, a chart with a short paragraph under it."""
     out = []
     last = len(blocks) - 1
+    limit = _button_chars(blocks)
     for i, b in enumerate(blocks):
-        source = _is_source(b, closing and i == last)
+        source = _is_source(b, closing and i == last, limit)
         if out and (source or (closing and i == last and isinstance(b, cardmod.Link))
                     or all(isinstance(x, cardmod.Link) for x in out[-1])):
             out[-1].append(b)        # the last case: a source with nothing before it
@@ -1871,7 +2058,7 @@ def _cut_rows(rows, fits):
 
 def _split_unit(unit, fits):
     """A unit that does not fit a page on its own, as smaller units: a text block at
-    sentences, a list or table by rows (a table keeps its columns), a chart apart from
+    sentences, a list, table or rows stack by rows (a table keeps its columns), a chart apart from
     the paragraph under it. Anything else (a chart, a figure grid, an ask) is one piece
     and may overflow. Every piece is sized with what must travel with it: the leading
     headings and sources on the first, the sources and the closing button on the last (`fits` takes
@@ -1895,6 +2082,9 @@ def _split_unit(unit, fits):
     elif isinstance(head, cardmod.Table):
         mk, cut, probe = (lambda r: cardmod.Table(head.columns, tuple(r))), _cut_rows, lambda r: r[:1]
         src = list(head.rows)
+    elif isinstance(head, cardmod.Rows):
+        mk, cut, probe = (lambda r: cardmod.Rows(tuple(r), dated=head.dated)), _cut_rows, lambda r: r[:1]
+        src = list(head.items)
     else:
         return [lead + unit]
     pieces = cut(src, lambda p, first: fits((lead if first else []) + [mk(p)]))
@@ -1907,6 +2097,44 @@ def _split_unit(unit, fits):
     subs[0] = lead + subs[0]
     subs[-1] = subs[-1] + tail                       # sources and the closing button go last
     return subs
+
+
+def _trim_body(text):
+    """`text` one step shorter: the last sentence dropped, or, when it is one sentence,
+    about a fifth of its words (ending in an ellipsis). None at the floor."""
+    parts = SENTENCE_RE.split(text.strip())
+    sentences = ["".join(parts[i:i + 2]).strip() for i in range(0, len(parts), 2)]
+    if len(sentences) > 1 and len(" ".join(sentences[:-1])) >= LAYER_FLOOR_CHARS:
+        return " ".join(sentences[:-1])
+    words = text.rstrip("\u2026").split()
+    keep = len(words) - max(2, len(words) // 5)
+    cut = " ".join(words[:keep]).rstrip(" ,;:-")
+    if keep < 1 or len(cut) < LAYER_FLOOR_CHARS:
+        return None
+    return cut.rstrip(".!?") + "\u2026"
+
+
+def _trim_layers(blocks, fits):
+    """A layers block that does not fit its page is trimmed, never split across pages:
+    the tallest body loses its last sentence (a lone sentence loses its tail words and
+    ends in an ellipsis), over and over, until `fits(blocks)` or every body is at the
+    floor. Only the displayed text is cut; the stored card is whole. Returns the blocks."""
+    blocks = list(blocks)
+    k = next((i for i, b in enumerate(blocks) if isinstance(b, cardmod.Layers)), None)
+    if k is None:
+        return blocks
+    while not fits(blocks):
+        items = list(blocks[k].items)
+        for j in sorted(range(len(items)), reverse=True,
+                        key=lambda j: _layer_open_px(items[j], 360, 360 - 2 * _side(360))):
+            shorter = _trim_body(items[j].text)
+            if shorter is not None:
+                items[j] = dataclasses.replace(items[j], text=shorter)
+                break
+        else:
+            break
+        blocks[k] = cardmod.Layers(tuple(items))
+    return blocks
 
 
 def paginate(channel_title, screen, *, answers=False, stale=False):
@@ -1926,6 +2154,15 @@ def paginate(channel_title, screen, *, answers=False, stale=False):
         screen.react if row and closing else None)
     if _fit_tier(h1, blocks, True, **kw) is not None:
         return [page(blocks)]
+    if any(isinstance(b, cardmod.Layers) for b in core):   # One page, whatever it costs the text
+        blocks = _trim_layers(blocks, lambda bl: _fit_tier(h1, bl, True, **kw) is not None)
+        core = [b for b in blocks if not isinstance(b, _ReactRow)]
+        if _fit_tier(h1, blocks, True, **kw) is not None:
+            return [page(blocks)]
+        # Every body is at its floor and it still does not fit: still one page, in the tight
+        # tier, rather than a split that would cut the block or overflow.
+        return [Page(screen.title, h1, tuple(b for b in blocks if not isinstance(b, _ReactRow)), True, True,
+                     False, screen.react if row else None)]
     final = blocks[-1] if blocks else None
 
     def fits(bl, cont):
@@ -2004,6 +2241,517 @@ def _brief_pages(briefed, cards):
     return pages
 
 
+# The return panel. A channel with `return: true` is two screens: the first is
+# the panel on Home (headline, optional line, rows) and the second the catch-up page,
+# a normal page named <channel>-1.html. Home then holds both states in one file: the
+# day's front page in `<div id="today" class="front">` and the panel after it, and
+# CSS `:target` swaps them (no script): the panel shows until a link to `#today` is
+# followed. Estimated like every other page, at both phone sizes; a panel that is
+# too tall loses its last rows (the writer lists them most important first), then its line.
+TODAY_ID = "today"
+HOME_TODAY = f"index.html#{TODAY_ID}"
+RET_NEXT_PX = 186          # what the catch-up page's Next button holds at 360 wide (about 214px less its padding)
+MASTHEAD_PX = 65           # padding, date, freshness line, rule and margin (default theme)
+MASTHEAD_WARN_PX = 10      # the dashed box a failed card gives the freshness line
+PANEL_MARGIN_PX = 6 + 8
+PANEL_PAD_PX = 8 + 10 + 6  # padding above and below and the 3px borders
+PANEL_TAG_PX = 20          # the kicker: 16px at 1.25
+PANEL_FACT_LINE_PX = 26.88  # 24px at 1.12, at most three lines
+PANEL_FACT_MARGIN_PX = 2 + 4
+PANEL_DEK_LINE_PX = 22.1   # 17px at 1.3
+ROWS_AFTER_PX = 8
+CHOICE_PX = 2              # the buttons' margin above
+CHOICE_MIN_PX = 60
+CHOICE_LABEL_PX, CHOICE_SUB_PX = 21.6, 19.2   # 18px and 16px at 1.2
+CHOICE_CHROME_PX = 14 + 4  # padding and borders
+CHOICE_GAP_PX = 8
+
+
+def _return_panel_px(vw, fresh_ok, headline, dek, items, both) -> float:
+    """The Home height with the return panel showing, at a phone `vw` px wide."""
+    w = vw - 2 * 22
+    inner = w - 6 - 2 * (10 if vw <= NARROW_PX else 12)
+    fact = min(3, _wrap(headline, inner, 24, True)) * PANEL_FACT_LINE_PX + PANEL_FACT_MARGIN_PX
+    line = PANEL_DEK_LINE_PX * _wrap(dek, inner, 17) if dek else 0
+    rows = _rows_px(items, w) + ROWS_AFTER_PX if items else 0
+    half = (w - CHOICE_GAP_PX) / 2 - 2 * 10 - 4 if both else w - 24
+    label_lines = max(_wrap("Just today", half, 18, True),
+                      _wrap("Catch up first", half, 18, True) if both else 1)
+    choice = max(CHOICE_MIN_PX, CHOICE_LABEL_PX * label_lines + CHOICE_SUB_PX + CHOICE_CHROME_PX)
+    return (MASTHEAD_PX + (0 if fresh_ok else MASTHEAD_WARN_PX) + PANEL_MARGIN_PX + PANEL_PAD_PX
+            + PANEL_TAG_PX + fact + line + rows + CHOICE_PX + choice + TIERS[False]["bottom"])
+
+
+def _return_fit(fresh_ok, headline, dek, items, both):
+    """(dek, items) as the panel can show them at both phone sizes: the last rows
+    go first, the line under the headline after them."""
+    items = list(items)
+
+    def fits(d, it):
+        return all(_return_panel_px(vw, fresh_ok, headline, d, it, both) <= vh - FIT_SLACK_PX
+                   for vw, vh in FIT_VIEWPORTS)
+    while items and not fits(dek, items):
+        items.pop()
+    if not fits(dek, items):
+        dek = None
+    return dek, items
+
+
+def _link_goto(screen, targets):
+    """The screen with each row's `goto` turned into the `href` of that channel's first page
+    (None when the channel has no page today)."""
+    blocks = []
+    for b in screen.blocks:
+        if isinstance(b, cardmod.Rows):
+            b = cardmod.Rows(tuple(dataclasses.replace(i, href=targets.get(i.goto) if i.goto else None)
+                                   for i in b.items), dated=b.dated)
+        blocks.append(b)
+    return dataclasses.replace(screen, blocks=tuple(blocks))
+
+
+def _return_home(e, card, fresh_ok, today_min, catch_min, catch_file) -> str:
+    """The panel: kicker (the channel's title), the first screen's title as the
+    headline, its optional line, its rows, then the two ways on. `catch_min` is None
+    when the card has no second screen (no catch-up page, one button)."""
+    screen = card.screens[0]
+    dek = next((b.text for b in screen.blocks if isinstance(b, cardmod.Text)), None)
+    rows = next(b for b in screen.blocks if isinstance(b, cardmod.Rows))
+    dek, items = _return_fit(fresh_ok, screen.title, dek, rows.items, catch_min is not None)
+    parts = [f'<span class="return-tag">{_e(e["title"])}</span>',
+             f'<h2 class="return-fact">{_e(screen.title)}</h2>']
+    if dek:
+        parts.append(f'<p class="return-dek">{_e(dek)}</p>')
+    head = f'<div class="return-head">{"".join(parts)}</div>'
+    sub = f"about {today_min} min" if today_min else "the front page"
+    today = (f'<a class="return-go return-primary" href="#{TODAY_ID}"><b>Just today</b>'
+             f'<span>{_e(sub)}</span></a>')
+    catch = (f'<a class="return-go" href="{_e(catch_file)}"><b>Catch up first</b>'
+             f'<span>one page \u00b7 {catch_min} min</span></a>' if catch_min is not None else "")
+    return (f'<section class="return tile-{_e(_accent(e))}">{head}'
+            + (_rows_block(cardmod.Rows(tuple(items))) if items else "")
+            + f'<div class="return-choice{"" if catch else " return-one"}">{today}{catch}</div>'
+            "</section>")
+
+
+def _home_links(page) -> str:
+    """With a return panel every other link to Home opens the day's front page."""
+    return page.replace('href="index.html"', f'href="{HOME_TODAY}"')
+
+
+def _catch_minutes(card) -> int:
+    """Minutes for the catch-up page alone (the card's second screen)."""
+    return max(1, -(-_words(card.screens[1:]) // READ_WORDS_PER_MIN))
+
+
+# ---- The close page ---------------------------------------------------------------------
+# The last page of the edition (`end.html`): the asks that are still loose as one-tap rows,
+# what the reader's taps set in motion, the channels they never opened and a link to the
+# "Not useful today" page. Everything it knows about the reader's taps arrives from the answer
+# service when the page loads (edition.js), so the static page says only what the build knew:
+# the title is neutral ("Before you go") until the states are known, and never says "Closed"
+# before then. Like a card page it must fit 412 x 714 and 360 x 740, so its height is estimated
+# here and the rows, the "set in motion" lines and the unopened row are sized to it.
+CLOSE_FILE = "end.html"
+NOT_USEFUL_FILE = "not-useful.html"
+NOT_USEFUL_LABEL = "Not useful today"
+CLOSE_ROWS_MAX = 4                 # compact rows; the rest is "and N more"
+CLOSE_THEN_MAX = 4                 # "set in motion" lines, whatever the room
+CLOSE_BTN_PX = {1: 112, 2: 152, 3: 184}   # the answers column of a row by its number of answers (a link row has two's)
+CLOSE_GAP_PX = 10                  # between a row's words and its answers
+CLOSE_LEAD_PX = 20                 # the row's accent bar (8px) and the space after it (12px)
+CLOSE_ANSWER_GAP_PX = 4
+CLOSE_ANSWER_CHROME_PX = 8         # 2px border and 2px padding each side
+CLOSE_BTN_H = 44                   # an answer's height (the least a target may be)
+CLOSE_SWITCH_BTN_PX = 136          # the answers column of a row that can still be changed (.close-row.b-switch)
+CLOSE_UNOPENED_BTN_PX = 116        # and of the unopened row
+CLOSE_ROW_PAD_PX = 7               # 3px above and below the row, and its rule
+CLOSE_NAME_PX, CLOSE_TEXT_PX = 19.2, 20.4   # a row's name line (16px) and each line of its words (17px)
+CLOSE_MORE_PX = 44 + 10            # "and N more": a 44px target and the gap under it
+CLOSE_UNOPENED_LINES = 2           # the unopened row's names, at most (the theme clamps the row, the script cuts the list)
+CLOSE_BOX_PX = 6 + 6 + 4           # the box: 3px borders, 6px above and 4px below its content
+CLOSE_BOX_SIDE_PX = 6 + 20         # its borders and side padding
+CLOSE_WHEN_COL_PX = 84             # the left column that holds Today, Tonight or Tomorrow beside its lines
+CLOSE_ITEM_GAP_PX = 4
+CLOSE_GROUP_GAP_PX = 3             # above each when-group
+CLOSE_GROUP_RULE_PX = 1 + 3        # the rule and padding above every group after the first
+CLOSE_TITLE_SIZE, CLOSE_TITLE_LINE_PX = 24, 27.6
+CLOSE_QUIET_SIZE, CLOSE_QUIET_LINE_PX, CLOSE_QUIET_GAP_PX = 17, 21.25, 6
+CLOSE_TOP_PX = 4                   # padding above the title
+CLOSE_LIST_GAP_PX = 10             # under the rows, the unopened row and the box
+TITLE_NEUTRAL = "Before you go"
+TITLE_CLOSED = "No questions today."
+TITLE_PLAIN = "End of edition"     # answers are off: nothing was asked
+QUIET_LINE = "Put it down."        # under a closed page's title
+QUIET_CHANGE = "Rows with two buttons can still be changed until tonight."    # only when such a row is on the page
+THEN_HEADING = "What your taps set in motion"
+THEN_LABELS = {"today": "Today", "tonight": "Tonight", "tomorrow": "Tomorrow"}
+
+
+class _CloseAsk(NamedTuple):
+    e: dict            # the channel's manifest entry
+    ask: cardmod.Ask
+    file: str          # the page the ask sits on
+    state: tuple       # ("open", token), ("switchable", token, answer id) or ("answered", label)
+    title: str = ""    # the title of the page the ask sits on: the words of a row that links to it
+
+
+def _close_asks(live, paged, date, answers_base, token_for) -> list:
+    """The asks of this edition's cards that are still on the page as a question or as an
+    answer: the ones `token_for` knows (a live token, or an answer already given). A channel
+    that is stale, a placeholder or sat out has none (its asks are never open)."""
+    out = []
+    if not (answers_base and token_for):
+        return out
+    for e in live:
+        if _not_ok(e):
+            continue
+        for n, page in enumerate(paged[e["id"]], 1):
+            for b in page.blocks:
+                if not isinstance(b, cardmod.Ask):
+                    continue
+                st = token_for(date, e["id"], b)
+                if not st or st[0] not in ("open", "switchable", "answered"):
+                    continue
+                if st[0] != "answered" and not TOKEN_RE.fullmatch(str(st[1])):
+                    continue
+                out.append(_CloseAsk(e, b, _screen_file(e["id"], n), st, page.title or ""))
+    seen, kept = set(), []     # two asks on one page that only make sense there are one "Open" row
+    for c in out:
+        if not _close_compact(c):
+            if (c.file, _close_open(c)) in seen:
+                continue
+            seen.add((c.file, _close_open(c)))
+        kept.append(c)
+    return kept
+
+
+def _close_btn_px(c) -> int:
+    """The width of a compact row's answers column at its widest (while open or changeable)."""
+    n = len(c.ask.answers)
+    return CLOSE_SWITCH_BTN_PX if c.ask.switch and n == 2 else CLOSE_BTN_PX[n]
+
+
+def _close_compact(c) -> bool:
+    """A one-tap row: the ask has a recap, one to three answers, and every label fits its
+    share of the answers column at 360 (a switch ask keeps its check in the chosen one)."""
+    n = len(c.ask.answers)
+    if not c.ask.recap or not 1 <= n <= 3:
+        return False
+    column = (_close_btn_px(c) - CLOSE_ANSWER_GAP_PX * (n - 1)) / n
+    labels = [a.label for a in c.ask.answers]
+    if c.ask.switch:     # the chosen one wears a check
+        return all(_label_px("\u2713" + NBSP + x, 16) - GLYPH_EM * 16 * FIT_MARGIN * 2
+                   <= column - CLOSE_ANSWER_CHROME_PX for x in labels)
+    return all(_label_px(x, 16) - GLYPH_EM * 16 * FIT_MARGIN <= column - CLOSE_ANSWER_CHROME_PX
+               for x in labels)
+
+
+def _close_words(c) -> str:
+    """The second line of a row: a compact row's recap; a row that links to its page names
+    the page (its labels only make sense there)."""
+    if _close_compact(c):
+        return c.ask.recap
+    return c.title or c.ask.text
+
+
+def _close_words_px(c, vw) -> float:
+    """The height of a row's words (channel name over the question) at `vw`."""
+    col = (vw - 2 * _side(vw) - (_close_btn_px(c) if _close_compact(c) else CLOSE_BTN_PX[2])
+           - CLOSE_GAP_PX - CLOSE_LEAD_PX)
+    name = CLOSE_NAME_PX * _wrap(c.e["title"].upper(), col / 1.08, 16, True)    # the name wraps, never cut
+    lines = _wrap(_close_words(c), col, 17, True)
+    return name + CLOSE_TEXT_PX * (lines if _close_compact(c) else min(lines, 2))
+
+
+def _close_row_px(c, vw) -> float:
+    return max(CLOSE_BTN_H, _close_words_px(c, vw)) + CLOSE_ROW_PAD_PX
+
+
+def _close_open(c) -> bool:
+    return c.state[0] == "open"
+
+
+def _close_pick(asks) -> list:
+    """The asks the page keeps as rows, in edition order: up to CLOSE_ROWS_MAX, the ones still
+    open before the ones already answered."""
+    order = sorted(range(len(asks)), key=lambda i: (not _close_open(asks[i]), i))
+    return sorted(order[:CLOSE_ROWS_MAX])
+
+
+def _close_base_px(vw, title_lines) -> float:
+    """What the page costs before its rows: the band, the top padding, the title, and below
+    the content the pager with its margin and the clear space under it."""
+    t = TIERS[False]
+    return (HEAD_PX + CLOSE_TOP_PX + H1_PAD_PX + CLOSE_TITLE_LINE_PX * title_lines
+            + t["nav"] + NAV_BORDER_PX + t["bottom"])
+
+
+def _close_title_lines(vw) -> int:
+    return max(_wrap(t, vw - 2 * _side(vw), CLOSE_TITLE_SIZE, True)
+               for t in (TITLE_CLOSED, TITLE_NEUTRAL, "99 left to answer", TITLE_PLAIN))
+
+
+def _close_unopened_px(vw) -> float:
+    """The unopened row at its tallest: its names at CLOSE_UNOPENED_LINES, as in a row."""
+    return (max(CLOSE_BTN_H, CLOSE_NAME_PX + CLOSE_TEXT_PX * CLOSE_UNOPENED_LINES)
+            + CLOSE_ROW_PAD_PX + CLOSE_LIST_GAP_PX)
+
+
+def _close_live_switch(c) -> bool:
+    """A row with two or more buttons that can still be changed: a switch ask, drawn as
+    buttons (not a link), whose token is not already answered and closed."""
+    return bool(c.ask.switch and c.state[0] in ("open", "switchable") and _close_compact(c)
+                and len(c.ask.answers) >= 2)
+
+
+def _close_quiet_px(rows, vw) -> float:
+    """The quiet line a closed page shows under its title (with its second sentence when a
+    row can still be changed), at its tallest."""
+    text = QUIET_LINE + (" " + QUIET_CHANGE if any(_close_live_switch(c) for c in rows) else "")
+    return CLOSE_QUIET_LINE_PX * _wrap(text, vw - 2 * _side(vw), CLOSE_QUIET_SIZE) + CLOSE_QUIET_GAP_PX
+
+
+def _close_room(rows, unopened, more) -> tuple:
+    """(room left under the rows for the box at the tighter viewport, [per viewport room]):
+    page height less what is fixed, what the rows take, the unopened row if it may appear,
+    the "and N more" line if there is one."""
+    rooms = []
+    for vw, vh in FIT_VIEWPORTS:
+        used = (_close_base_px(vw, _close_title_lines(vw))
+                + sum(_close_row_px(c, vw) for c in rows) + (CLOSE_LIST_GAP_PX if rows else 0)
+                + (_close_unopened_px(vw) if unopened else 0) + (CLOSE_MORE_PX if more else 0))
+        rooms.append(vh - FIT_SLACK_PX - used - (_close_quiet_px(rows, vw) if rows else 0))
+    return min(rooms), rooms
+
+
+def _close_fit(asks, unopened) -> list:
+    """The asks kept as rows: as many as the room holds up to CLOSE_ROWS_MAX, the open ones
+    first, never fewer than one while there is one. What is left becomes "and N more"."""
+    pick = _close_pick(asks)
+    while len(pick) > 1:
+        rows = [asks[i] for i in pick]
+        more = len(pick) < len(asks) and any(_close_open(asks[i]) for i in range(len(asks))
+                                             if i not in pick)
+        if _close_room(rows, unopened, more)[0] >= 0:
+            break
+        drop = max(range(len(pick)), key=lambda k: (not _close_open(asks[pick[k]]), k))
+        pick = pick[:drop] + pick[drop + 1:]
+    return pick
+
+
+def _close_forms(c, base) -> str:
+    """The row's answers: one-tap forms while open (and, for a switch ask, while it can
+    still be changed, the chosen one marked), else only the answer that was given."""
+    st, items = c.state, []
+    token = st[1] if st[0] in ("open", "switchable") else None
+    answered = st[1] if st[0] == "answered" else None
+    for a in c.ask.answers:
+        if st[0] == "switchable":
+            chosen = a.id == st[2]
+            items.append(
+                f'<li><form method="post" action="{_e(f"{base}/{token}/{a.id}")}" class="ask-form">'
+                f'<button class="ask-answer{" ask-answer-chosen" if chosen else ""}" type="submit" '
+                f'aria-pressed="{"true" if chosen else "false"}">'
+                f'{CHOSEN_GLYPH + NBSP if chosen else ""}{_e(a.label)}</button></form></li>')
+        elif st[0] == "open":
+            items.append(f'<li><form method="post" action="{_e(f"{base}/{token}/{a.id}")}" class="ask-form">'
+                         f'<button class="ask-answer" type="submit">{_e(a.label)}</button></form></li>')
+        elif answered is not None and a.label == answered:
+            answered = None
+            items.append(f'<li><span class="ask-answer ask-answer-chosen">{CHOSEN_GLYPH}{NBSP}{_e(a.label)}</span></li>')
+    if not items:   # answered with a label the card no longer offers: still say what stands
+        items.append(f'<li><span class="ask-answer ask-answer-chosen">{CHOSEN_GLYPH}{NBSP}{_e(st[1])}</span></li>')
+    return f'<ul class="ask-answers ask-n-{len(items)}">{"".join(items)}</ul>'
+
+
+def _close_row(c, base) -> str:
+    """One loose end. A compact row has the channel name over the question and the answers
+    beside it; any other ask (no recap, four answers, labels that do not fit) is the same
+    row as a link, "Open", to the page the ask sits on."""
+    st = c.state
+    token = st[1] if st[0] in ("open", "switchable") else None
+    state = "open" if st[0] == "open" else "answered"
+    attrs = (f' data-state="{state}"' + (f' data-token="{token}"' if token else "")
+             + (" data-switch" if _close_live_switch(c) else ""))
+    cls = f"close-row tile-{_e(_accent(c.e))} cb-{len(c.ask.answers) if _close_compact(c) else 2}"
+    words = (f'<div class="close-lab"><b>{_e(c.e["title"])}</b>'
+             f'<span>{_e(_close_words(c))}</span></div>')
+    if _close_compact(c):
+        cls += " b-switch" if c.ask.switch and st[0] != "answered" else ""
+        return f'<li class="{cls}"{attrs}>{words}{_close_forms(c, base)}</li>'
+    if st[0] == "open":
+        cell = f'<span class="ask-answer close-go">Open ›</span>'
+    else:
+        cell = (f'<span class="ask-answer ask-answer-chosen close-go">{CHOSEN_GLYPH}{NBSP}'
+                f'{_e(_label_of(c))}</span>')
+    labels = "".join(f'<li data-answer="{_e(a.id)}">{_e(a.label)}</li>' for a in c.ask.answers)
+    return (f'<li class="{cls} close-link"{attrs}><a class="close-a" href="{_e(c.file)}">'
+            f'{words}{cell}</a><ul class="close-labels" hidden>{labels}</ul></li>')
+
+
+def _label_of(c) -> str:
+    """The label of the answer that stands, for a row that links to its page."""
+    if c.state[0] == "answered":
+        return c.state[1]
+    return next((a.label for a in c.ask.answers if a.id == c.state[2]), c.state[2])
+
+
+def _close_then(asks, reacts, date, base, token_for, cap) -> str:
+    """"What your taps set in motion": every line an answer or a reaction could set going,
+    grouped Today, Tonight, Tomorrow, each hidden until its answer is the one given (the
+    script shows them as states arrive; a line the build already knows is given is drawn,
+    up to `cap`, what the fit maths promises fits). The script then draws every line that is
+    true now for as long as the page still fits. Empty when no answer has a line at all, and
+    `hidden` as a whole when no line shows."""
+    lines = []   # (when, text, token or None, answer id or None, shown now)
+
+    def add(then, token, answer, shown):
+        lines.append((then["when"], then["text"], token, answer, shown))
+
+    for c in asks:
+        st = c.state
+        for a in c.ask.answers:
+            if not a.then:
+                continue
+            then = {"when": a.then.when, "text": a.then.text}
+            if st[0] == "answered":
+                if a.label == st[1]:
+                    add(then, None, None, True)
+            else:
+                add(then, st[1], a.id, st[0] == "switchable" and a.id == st[2])
+    for e, screen in reacts:
+        ask = answersmod.react_ask(screen.react)
+        st = token_for(date, e["id"], ask) if token_for else None
+        if not st or st[0] not in ("open", "answered") or not screen.react_then:
+            continue
+        for a in ask.answers:
+            then = screen.react_then.get(a.id)
+            if not then:
+                continue
+            if st[0] == "answered":
+                if a.label == st[1]:
+                    add(then, None, None, True)
+            elif TOKEN_RE.fullmatch(str(st[1])):
+                add(then, st[1], a.id, False)
+    if not lines:
+        return ""
+    groups, shown_any, static = [], False, 0
+    for when in cardmod.THEN_WHEN:
+        mine = [ln for ln in lines if ln[0] == when]
+        if not mine:
+            continue
+        items, shown = [], False
+        for _w, text, token, answer, now in mine:
+            now = now and static < cap       # what the build can promise fits (the script shows more)
+            static += now
+            attr = (f' data-token="{token}" data-answer="{_e(answer)}"' if token else "")
+            items.append(f'<li{attr}{"" if now else " hidden"}>{_e(text)}</li>')
+            shown = shown or now
+        shown_any = shown_any or shown
+        groups.append(f'<div class="then-group" data-when="{when}"{"" if shown else " hidden"}>'
+                      f'<b>{THEN_LABELS[when]}</b><ul>{"".join(items)}</ul></div>')
+    return (f'<section class="close-then" data-cap="{cap}"{"" if shown_any else " hidden"}>'
+            f'<h2>{_e(THEN_HEADING)}</h2>{"".join(groups)}'
+            f'<p class="then-more" hidden></p></section>')
+
+
+def _close_then_cap(sources, whens, rooms) -> int:
+    """How many "set in motion" lines the room under the rows holds, worst case. `sources`
+    is one list of texts per ask or reaction that can set something going: each shows at
+    most one line, so the worst page shows the n tallest sources, each under its group's
+    label (at most one group per `when` in use), and the "and K more" line when some are
+    left out. The box is not drawn at all when not even one line fits."""
+    best = 0
+    for n in range(1, min(len(sources), CLOSE_THEN_MAX) + 1):
+        ok = True
+        for (vw, _vh), room in zip(FIT_VIEWPORTS, rooms):
+            w = vw - 2 * _side(vw) - CLOSE_BOX_SIDE_PX - CLOSE_WHEN_COL_PX   # inside the box, beside the when-word
+            tall = sorted((max(CLOSE_TEXT_PX * _wrap(t, w, 17) for t in texts) for texts in sources),
+                          reverse=True)
+            head = CLOSE_NAME_PX * _wrap(THEN_HEADING.upper(), w, 16, True) + 4
+            need = (CLOSE_BOX_PX + head + sum(t + CLOSE_ITEM_GAP_PX for t in tall[:n])
+                    + min(n, whens) * CLOSE_GROUP_GAP_PX + max(min(n, whens) - 1, 0) * CLOSE_GROUP_RULE_PX
+                    + (CLOSE_TEXT_PX if n < len(sources) else 0)    # the "and K more" line
+                    + CLOSE_LIST_GAP_PX)
+            ok = ok and need <= room
+        if ok:
+            best = n
+    return best
+
+
+def _close_unopened(listed, date, token_for) -> str:
+    """The candidates for the "Not opened" row: each listed channel with a card, healthy, that
+    has a not-worth-it toggle still unmarked. Hidden always; the script learns from the
+    service which of them the reader never opened and fills the row in. A channel the reader
+    briefed on (fyi) or that sat out is not here. Empty when there is nothing to offer."""
+    items = []
+    for e in listed:
+        if _not_ok(e):
+            continue
+        fb = dict(answersmod.feedback_asks([e]))
+        ask = fb.get(e["id"])
+        if ask is None:
+            continue
+        st = token_for(date, answersmod.FEEDBACK_CHANNEL, ask) if token_for else None
+        if not st or st[0] != "open" or not TOKEN_RE.fullmatch(str(st[1])):
+            continue
+        items.append(f'<li data-channel="{_e(e["id"])}" data-token="{st[1]}" '
+                     f'data-answer="{_e(ask.answers[0].id)}" data-title="{_e(e["title"])}"></li>')
+    if not items:
+        return ""
+    return ('<div class="close-row close-unopened tile-grey" data-unopened hidden>'
+            '<div class="close-lab"><b>No open recorded</b><span class="close-names"></span></div>'
+            '<ul class="ask-answers ask-n-1"><li><button type="button" class="ask-answer close-less">'
+            'Less of these</button></li></ul>'
+            f'<ul class="close-cands" hidden>{"".join(items)}</ul></div>')
+
+
+def _close_page(live, listed, cards, paged, manifest, answers_base, token_for,
+                end_feedback, views) -> tuple:
+    """(the close page's content for `$close`, whether the Not useful page is linked).
+    See the section comment above."""
+    date = manifest["date"]
+    asks = _close_asks(live, paged, date, answers_base, token_for)
+    reacts = [(e, s) for e in live if not _not_ok(e) for s in cards[e["id"]].screens
+              if s.react and s.react_then and answers_base and token_for]
+    unopened = (_close_unopened(listed, date, token_for)
+                if (end_feedback and views and answers_base) else "")
+    pick = _close_fit(asks, bool(unopened))
+    rows = [asks[i] for i in pick]
+    rest = [c for i, c in enumerate(asks) if i not in pick and _close_open(c)]
+    room, rooms = _close_room(rows, bool(unopened), bool(rest))
+    sources = [[a.then.text for a in c.ask.answers if a.then] for c in asks]
+    sources += [[t["text"] for t in (s.react_then or {}).values()] for _e_, s in reacts]
+    sources = [x for x in sources if x]
+    whens = len({a.then.when for c in asks for a in c.ask.answers if a.then}
+                | {t["when"] for _e_, s in reacts for t in (s.react_then or {}).values()})
+    cap = _close_then_cap(sources, whens, rooms) if sources else 0
+    if not answers_base:
+        title, note = TITLE_PLAIN, ""
+    elif asks:   # whether any is still open is only known from the service: neutral until then
+        title, note = TITLE_NEUTRAL, ""
+    else:
+        title, note = TITLE_CLOSED, f'<p class="close-note">{_e(QUIET_LINE)}</p>'
+    out = [f'<h1 class="screen-title close-title">{_e(title)}</h1><main class="close">']
+    if answers_base and asks:   # shown by the script once every ask is answered
+        sub = (f'<span class="close-quiet-sub" hidden> {_e(QUIET_CHANGE)}</span>'
+               if any(_close_live_switch(c) for c in rows) else "")
+        out.append(f'<p class="close-quiet" hidden>{_e(QUIET_LINE)}{sub}</p>')
+    if rows:
+        out.append('<ul class="close-rows">' + "".join(_close_row(c, answers_base) for c in rows) + "</ul>")
+    if rest:
+        first = rest[0]
+        toks = " ".join(c.state[1] for c in rest)
+        out.append(f'<a class="close-more" href="{_e(first.file)}" data-tokens="{toks}">'
+                   f'and {len(rest)} more ›</a>')
+    out.append(note)
+    out.append(unopened)
+    out.append(_close_then(asks, reacts, date, answers_base, token_for, cap))
+    out.append("</main>")
+    return "".join(out)
+
+
+
 def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
            token_for=None, end_feedback=False, views=False) -> dict:
     """`answers_base` is edition.yaml's answers_url (None: answers disabled).
@@ -2027,10 +2775,20 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     js_href = f"{SCRIPT}?v=" + hashlib.sha256(js.encode("utf-8")).hexdigest()[:10]
     manifest, cards = _load(edition_dir)
     # A channel that sat out is left off the edition entirely, so every
-    # list below (grid, page order, counts) is built from the rest.
-    chans = [e for e in manifest["channels"] if not _sat_out(e)]
+    # list below (grid, page order, counts) is built from the rest. The return
+    # channel is in none of them either: it is the panel on Home and its catch-up page,
+    # and only while it is fresh (a stale or unavailable one leaves no trace, so a broken
+    # return channel can never hide the day's edition).
+    chans = [e for e in manifest["channels"] if not _sat_out(e) and e.get("return") is not True]
+    ret = next((e for e in manifest["channels"] if e.get("return") is True
+                and e["status"] == "ok" and e["id"] in cards), None)
+    if ret:
+        try:
+            cardmod.check_return(cards[ret["id"]])
+        except cardmod.CardError:
+            ret = None
     manifest["channels"] = chans   # freshness() filters sat_out itself too: defence in depth
-    stored_channels = manifest.pop("_stored_channels")
+    stored_channels = [e for e in manifest.pop("_stored_channels") if e.get("return") is not True]
     title, day = _e(manifest["title"]), _e(manifest["date"])
     files = {"theme.css": css, SCRIPT: js, MANIFEST: _manifest(manifest["title"]),
              ICON: ICON_SVG}
@@ -2044,45 +2802,70 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     fresh, fresh_ok = freshness(manifest)
     fresh_html = (f'<p class="freshness{"" if fresh_ok else " freshness-warn"}">'
                   f"{_e(fresh)}</p>")
+    front = _front(chans, cards)
+    tiles_class = f"tiles-n-{len(chans)}"
+    if ret and not any(e["id"] in cards for e in chans):
+        ret = None   # Nothing to go on to, so no panel to choose with
+    live = [e for e in chans if e["id"] in cards]
+    briefed = [e for e in live if _fyi(e, cards)]
+    listed = [e for e in live if not _fyi(e, cards)]
+    brief_pages = _brief_pages(briefed, cards)      # In brief is paged like a card
+    brief_of = {e["id"]: _brief_file(k) for k, pg in enumerate(brief_pages, 1) for e in pg}
+    if ret:
+        # a row's `goto` is a channel id: its first page today (a briefed channel's is the In brief
+        # page, the return channel's its catch-up page); a channel not in today's edition has none
+        targets = {e["id"]: brief_of.get(e["id"]) or _screen_file(e["id"], 1) for e in live}
+        targets[ret["id"]] = _screen_file(ret["id"], 1)
+        rcard = dataclasses.replace(cards[ret["id"]], screens=tuple(
+            _link_goto(s, targets) for s in cards[ret["id"]].screens))
+        has_catch = len(rcard.screens) > 1
+        today_min = sum(read_minutes(cards[e["id"]]) for e in chans if e["id"] in cards)
+        panel = _return_home(ret, rcard, fresh_ok, today_min,
+                             _catch_minutes(rcard) if has_catch else None,
+                             _screen_file(ret["id"], 1))
+        front = f'<div id="{TODAY_ID}" class="front">{front}</div>{panel}'
+        tiles_class += " has-return"
     files["index.html"] = _fill(
         skel["home.html"], "home.html", title=title, date=day,
         date_long=_e(_long_date(manifest["date"])), head=head,
         built=_e(_built(manifest.get("built_at"))), status=status,
         freshness=fresh_html,
-        tiles=_front(chans, cards),
-        tiles_class=f"tiles-n-{len(chans)}", css=css_href)
+        tiles=front,
+        tiles_class=tiles_class, css=css_href)
 
     # The page chain is the listed channels, then the In brief page (when any
     # channel is fyi), then the end. A fyi channel's screens hang off the In brief page.
-    live = [e for e in chans if e["id"] in cards]
     # Each card screen becomes one or more pages that fit; counts and links follow.
     paged = {e["id"]: cap_pages([pg for s in cards[e["id"]].screens
                                  for pg in paginate(e["title"], s, answers=bool(answers_base),
                                                     stale=e["status"] == "stale")])
              for e in live}
-    briefed = [e for e in live if _fyi(e, cards)]
-    listed = [e for e in live if not _fyi(e, cards)]
-    brief_pages = _brief_pages(briefed, cards)      # In brief is paged like a card
-    brief_of = {e["id"]: _brief_file(k) for k, pg in enumerate(brief_pages, 1) for e in pg}
-    for e in live:
+    if ret:   # The catch-up page is the card's second screen; the first is the panel
+        paged[ret["id"]] = cap_pages([pg for s in rcard.screens[1:]
+                                      for pg in paginate(ret["title"], s,
+                                                         answers=bool(answers_base))])
+    for e in live + ([ret] if ret else []):
         card = cards[e["id"]]
         total = len(paged[e["id"]])
-        is_fyi = _fyi(e, cards)
+        is_ret = e is ret
+        is_fyi = not is_ret and _fyi(e, cards)
         nxt_chan = None
-        if not is_fyi:
+        if is_ret:   # The catch-up page goes on to today's first page
+            nxt_chan = listed[0] if listed else None
+        elif not is_fyi:
             li = listed.index(e)
             nxt_chan = listed[li + 1] if li + 1 < len(listed) else None
         notice = ""
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
                       f'{_e(e["stale_since"])}</p>')
-        def block(b, e=e, neutral=False, last=True, marks=()):
+        def block(b, e=e, neutral=False, last=True, marks=(), btn_limit=BUTTON_CHARS):
             st = None
             if (isinstance(b, cardmod.Ask) and answers_base and token_for
                     and e["status"] == "ok"):
                 st = token_for(manifest["date"], e["id"], b)
             return render_block(b, answers_base=answers_base, state=st,
-                                neutral=neutral, last=last, marks=marks)
+                                neutral=neutral, last=last, marks=marks, btn_limit=btn_limit)
 
         def react_row(page, e=e):    # The reaction row, after the screen's content
             if not (page.react and answers_base and token_for and e["status"] == "ok"):
@@ -2104,7 +2887,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 out.append(block(b, neutral=any(isinstance(x, cardmod.Ask)
                                                 for x in near),
                                  last=closing and i == len(blocks) - 1,
-                                 marks=attach.get(i, ()) if multi else ()))
+                                 marks=attach.get(i, ()) if multi else (),
+                                 btn_limit=_button_chars(blocks)))
             return "".join(out) + strip
 
         for n, page in enumerate(paged[e["id"]], 1):
@@ -2115,6 +2899,9 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             elif nxt_chan:
                 nxt = _screen_file(nxt_chan["id"], 1)
                 label = f'{nxt_chan["title"]} \u203a'
+                if is_ret:     # "Today's Briefing ›" when the button holds it, else the plain title
+                    longer = f"Today\u2019s {label}"
+                    label = longer if _tw(longer, 18, True) <= RET_NEXT_PX else label
             elif is_fyi or briefed:
                 nxt, label = brief_of[e["id"]] if is_fyi else BRIEF_FILE, BRIEF_TITLE
             else:
@@ -2152,17 +2939,34 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 accent=_e("accent-" + BRIEF_ACCENT), notice="", blocks=_brief(pg, cards),
                 nav=_nav(back, count, nxt, label), position=count, css=css_href)
 
-    feedback = ""
-    if end_feedback and answers_base:
-        fbs = answersmod.feedback_asks(stored_channels)
-        if fbs:
-            feedback = _feedback(fbs, answers_base, token_for, manifest["date"])
-    files["end.html"] = _fill(skel["end.html"], "end.html", title=title, date=day,
+    fbs = answersmod.feedback_asks(stored_channels) if (end_feedback and answers_base) else []
+    date = manifest["date"]
+    if fbs:    # The "Not useful today" page: the feedback block, whole, on a page of its own
+        files[NOT_USEFUL_FILE] = _fill(
+            skel["screen.html"], "screen.html", title=title, date=day, head=head,
+            channel=_e(NOT_USEFUL_LABEL), screen=_e(NOT_USEFUL_LABEL),
+            heading=f'<h1 class="screen-title">{_e(NOT_USEFUL_LABEL)}</h1>',
+            doc_title=_e(_doc_title(NOT_USEFUL_LABEL, manifest["title"])),
+            accent=_e("accent-" + BRIEF_ACCENT), notice="",
+            blocks=_feedback(fbs, answers_base, token_for, date),
+            nav=(f'<nav class="nav nav-close"><a class="nav-back" href="{CLOSE_FILE}">Back</a>'
+                 '<a class="nav-last" href="index.html">Home</a></nav>'),
+            position=_e(_short_date(date)), css=css_href)
+    close = _close_page(live, listed, cards, paged, manifest, answers_base, token_for,
+                        end_feedback and bool(fbs), views)
+    home = '<a class="nav-last" href="index.html">Home</a>'
+    nav = (f'<nav class="nav nav-close nav-split"><a class="nav-side" href="{NOT_USEFUL_FILE}">'
+           f'{_e(NOT_USEFUL_LABEL)} \u203a</a>{home}</nav>' if fbs
+           else f'<nav class="nav nav-1">{home}</nav>')
+    files[CLOSE_FILE] = _fill(skel["end.html"], "end.html", title=title, date=day,
                               date_long=_e(_long_date(manifest["date"])), head=head,
-                              feedback=feedback,
-                              end_class=" end-feedback" if feedback else "",
-                              home='<a class="home" href="index.html">Home</a>',
-                              css=css_href)
+                              date_short=_e(_short_date(manifest["date"])), close=close, nav=nav, css=css_href,
+                              feedback="", end_class="",   # kept for themes written before the close page
+                              home='<a class="home" href="index.html">Home</a>')
+    if ret:    # Today's Home is the front page, whatever page the link is on
+        for name in list(files):
+            if name.endswith(".html") and name != "index.html":
+                files[name] = _home_links(files[name])
     if views and answers_base:    # Every page reports its own load
         for name in list(files):
             if name.endswith(".html"):

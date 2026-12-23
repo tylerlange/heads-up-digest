@@ -72,9 +72,13 @@ Blocks (plain text only, never markup):
  {"type": "table", "columns": ["..."], "rows": [["..."]]}
  {"type": "quote", "text": "...", "source": "..."}
  {"type": "link", "text": "...", "url": "item:<id>"}
+ {"type": "layers", "items": [{"label": "...", "gist": "...", "text": "..."}]}
 Rules:
 - At most %(screens)d screen(s), %(blocks)d blocks per screen, %(chars)d characters \
 per screen counting titles and all block text. %(reserve)s
+- A layers block is 2 to 4 items, at most one per screen: label at most 24 \
+characters, gist at most 60 (the layer in one line, standing alone), text at \
+most 420 in a single paragraph (deeper than the gist, never repeating it).
 - Never write a URL, domain or email address. To link to an item, use the string \
 item:<id> with an id from the items below; the system replaces it with the real link.
 - Never write a file name or a dotted product name (say it in words), and always \
@@ -198,6 +202,15 @@ def _scan(node, allowed, where="card"):
                                 "link with item:<id> instead")
 
 
+def _has_key(node, keys) -> bool:
+    """Whether any object anywhere in `node` has one of `keys`."""
+    if isinstance(node, dict):
+        return any(k in keys or _has_key(v, keys) for k, v in node.items())
+    if isinstance(node, list):
+        return any(_has_key(v, keys) for v in node)
+    return False
+
+
 def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
     """Parse the model's reply and return card JSON text, or raise CardError.
     R31: strict JSON; ask and chart blocks refused; no URL of the model's own; every
@@ -230,6 +243,10 @@ def check_reply(text, by_id, *, channel_id, max_screens, label, limits) -> str:
                     isinstance(i, dict) and "delta" in i for i in b["items"]):
                 # A figure's delta (a stated direction) is deterministic-only.
                 raise cardmod.CardError("figures delta is not allowed")
+    if _has_key(obj, cardmod.MODEL_REFUSED_KEYS):
+        # What a tap sets in motion and an ask's standalone wording are the instance's
+        # statements about what its own code does, never the text of an untrusted model.
+        raise cardmod.CardError("recap and then are not allowed")
     refs = _url_refs(obj)
     _scan(obj, {(id(c), k) for c, k in refs})
     for container, key in refs:

@@ -133,6 +133,8 @@ def build(date, *, cfg=None, now=None) -> dict:
             entry["lead"] = True
         if not ch.end_feedback:  # Left out of the end-page ask; stored only when false
             entry["end_feedback"] = False
+        if ch.returns:      # Laid out as the Home panel and the catch-up page, stored only when set
+            entry["return"] = True
         if ch.placeholder:  # Counts as not OK until a later step clears it
             entry["placeholder"] = True
         try:
@@ -142,6 +144,8 @@ def build(date, *, cfg=None, now=None) -> dict:
                               **limits)
             if isinstance(c, cardmod.SitOut):
                 _check_sit_out_fresh(c, now)
+            elif ch.returns:
+                cardmod.check_return(c)
             atomic_write(out / f"{ch.id}.json", cardmod.to_json(c))
             if isinstance(c, cardmod.SitOut):   # Wins over a placeholder
                 entry.update(status="sat_out", reason=c.reason)

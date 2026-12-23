@@ -69,7 +69,9 @@ written by the answer service when the page's beacon image is fetched.
                  or NULL when no identity is enforced), edition date, page
                  slug. Append-only by trigger, like answer_log. It records
                  only what the beacon sends: no address, no user agent, no
-                 token. Read it with `edition views list --json`.
+                 token. Read it with `edition views list --json`. The close
+                 page reads the caller's own rows for one date through the
+                 service's `o` route (`opened_pages`).
 
 Asks that no card declares (an operator tool's own page) are minted by
 `mint_external` under a channel id listed in `external_asks`, with the same rows,
@@ -117,7 +119,7 @@ FEEDBACK_ASK_ID = "not-worth-it"        # the handler's third argument; the stor
 FEEDBACK_TOGGLE_PREFIX = FEEDBACK_ASK_ID + ":"   # Ask ids that are toggles
 FEEDBACK_ALL_GOOD = "all-good"          # No longer offered; old rows keep it, and no channel may take it as an id
 FEEDBACK_TEXT = "Not useful today?"     # the question stored with each channel's token
-FEEDBACK_HEADING = "Not useful today? Tap each one."   # the end page's one heading
+FEEDBACK_HEADING = "Tap each one."   # the end page's one heading
 FEEDBACK_HINT = "Tap again to undo."    # the line under it
 
 SCHEMA = """
@@ -662,6 +664,17 @@ def record_view(conn, *, login, date, slug, now=None) -> bool:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+
+
+def opened_pages(conn, *, login, date) -> tuple:
+    """(page slugs this login has a view of on `date`, sorted; epoch seconds of the
+    first such view or None). The read side of `record_view`, for the close page's
+    "Not opened" row and its read time: one reader's own views, nobody else's (a view
+    with no recorded login is read only by a caller with none)."""
+    login = None if login is None else (STRIP_RE.sub("", str(login))[:200] or None)
+    rows = conn.execute("SELECT slug, MIN(at) AS first FROM views WHERE login IS ? AND date=? "
+                        "GROUP BY slug ORDER BY slug", (login, date)).fetchall()
+    return [r["slug"] for r in rows], (min(r["first"] for r in rows) if rows else None)
 
 
 def views_listing(cfg, days=None, *, now=None) -> list:

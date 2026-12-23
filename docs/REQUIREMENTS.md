@@ -361,6 +361,70 @@ requirements were added as it was built and keep their numbers.
   (`brief.html`, `brief-2.html`, ...; `brief` is a reserved channel id). The page count, position, Next, Back and `stamp.json`
   follow the pages, and a screen that fits is unchanged. Every pager and answer button is
   at least 56px tall. A card's character and block limits bound its size, not its layout.
+- **R78.** A card screen may carry one `layers` block: 2 to 4 entries of
+  `{label (at most 24 characters), gist (at most 60), text (at most 420, one paragraph)}`,
+  display only. Unlike `ask` and the data graphics a model writer may emit it; its text is
+  escaped and scanned like every other field. The page draws each entry as a native
+  `<details name="layers">`, the first open, the summary being the label over the gist and a
+  +/- mark drawn in CSS; the browser keeps one open at a time, and `edition.js` does the same
+  where `name` is unsupported. Nothing needs script. The page estimate counts every other head
+  closed plus the open layer at its tallest, so opening any layer never scrolls (R77). A screen
+  with a layers block is never split across pages: it takes the tight tier first; only when that is not enough the longest bodies lose
+  their last sentence (a lone sentence loses its tail words and ends in an ellipsis) until it
+  fits or every body is about 80 characters; only the displayed text is cut, the stored card is
+  whole.
+- **R79.** A channel may set `return: true` (at most one per edition; a shell or file
+  writer, never a model; at most two screens; never the lead; no end-page button). Its first
+  screen is the return panel on Home (the screen title is the headline; blocks are an optional
+  `text`, then one `rows`), its second the single catch-up page (`<channel>-1.html`). `rows` is a
+  display block of 1 to 6 `{label (24), text (90), tag (12, optional), tone (strong | quiet,
+  optional)}`; like `ask` and the charts a model writer may not emit it. A sat-out return channel
+  leaves no trace in the site. A stale or unavailable one, or one whose stored card has another
+  shape, is left off entirely, so it can never hide the day's edition. It is in no index, In
+  brief, lead choice, page chain, read minutes, freshness count or end-page button.
+- **R80.** With a return panel, `index.html` holds two states in one file: the day's front page
+  (`#today`) and the panel. With no hash the panel shows; a link to `#today` shows the front page
+  and hides the panel (CSS `:target`, no script), and on that day every other link to Home is
+  `index.html#today`. "Just today" shows the day's read minutes and "Catch up first" the catch-up
+  page's own; the catch-up page's Next is the day's first page. Both Home states fit 412 x 714 and
+  360 x 740 (R77): a panel too tall for either loses its last rows, then its line, the renderer
+  estimating it as it does a card page. A catch-up page too tall for one page is cut by rows like a
+  list.
+- **R81.** An ask may add `recap` (a question that stands alone, at most 60 characters) and each
+  of its answers may add `then` (`{"when": "today"|"tonight"|"tomorrow", "text": <at most 90>}`);
+  a `react` key may add `then` for `more` and `less`. They are display data: they are not part of
+  a token's identity, so adding or changing them retires nothing. Only a deterministic writer
+  sets them: a model reply carrying either key anywhere is refused (R31), and an ask handed in
+  from outside a card (R74) cannot carry them.
+- **R82.** With `answers_url` set the end page is the close page (`end.html`). It lists the asks
+  of this edition's cards that have a live token, the very tokens of their own pages, as rows of
+  at most four: the channel's name, the ask's `recap`, up to three one-tap answers. An ask with
+  no `recap`, four answers or labels that do not fit its column is a row linking to its page
+  ("Open", worded as the page's title; two such asks on one page are one row). A closed page
+  says "Put it down.", and that answers can be changed until tonight when one still can. A stale, unavailable or sat-out channel has no row. Open asks come before answered
+  ones; the open ones left out are "and N more", linking to the first. An answered row shows the
+  chosen label; a switchable ask stays changeable as on its page. State comes from the `s` route
+  in batches of at most 16 tokens, and until it is known the title is "Before you go": "N left
+  to answer" or "Closed. All answered." is written only from a reply (never with no script or a
+  failed request), except that a page with no asks says "No questions today." "What your taps set in
+  motion" lists the `then` of answered asks and of reactions that were given, grouped Today,
+  Tonight, Tomorrow, hidden when there is none; an unanswered reaction is not a loose end. "No open
+  recorded" is one row naming the channels the reader never opened, with "Less of all N" built on
+  the existing not-useful toggles of those channels; channels that are briefed (fyi) or sat out
+  are not counted, and the row is omitted when the request fails or nothing at all was read.
+  "Read in N minutes" (first view to the service's own clock) appears in the header band only
+  for 1 to 60. The "Not useful today?" block moves unchanged to
+  `not-useful.html`, linked from the close page; both pages fit 412 x 714 and 360 x 740 (R77),
+  the close page's own estimate covering its rows, title, unopened row and pager, with what is
+  drawn in "set in motion" bounded by what is measured to fit.
+- **R83.** With `answers_url` set and `views` not `false`, the service has one more anchored
+  read-only route, `GET <prefix>/o/<YYYY-MM-DD>`: the page slugs the caller opened that date, the
+  time of the first such view and the service's own clock (`{"date", "opened", "first", "now"}`),
+  from the caller's own view rows only. 404 for a bad path or date, 405 for POST, 421 and 403 as
+  for the `s` route; it writes and logs nothing. `not-useful` is a page slug the view and dwell
+  routes accept. A toggle also takes `POST <token>/<answer>/mark`: it sets the flag, or answers
+  200 `already` when one stands, and never clears (the close page's "Less of all N" uses it
+  and is offered only once all states are known).
 
 ## 13. Deferred
 

@@ -15,9 +15,9 @@ Pass a theme with `edition render --theme DIR`, or set `theme:` in
 
 | File | Placeholders |
 |---|---|
-| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 3 January"), `$built` ("Built Sat 06:00", fixed English day name, may be empty), `$freshness` (the whole trust line as `<p class="freshness">`, or `<p class="freshness freshness-warn">` when a card is not OK; the default skeleton uses it, inside the masthead), `$status` (the older "N of M channels not up to date" paragraph, empty when all are current; the default skeleton no longer uses it), `$tiles` (the front page contents: the lead block, then the index), `$tiles_class` (`tiles-n-<count>`, the channel count on the edition), `$css` |
+| `home.html` | `$head` (manifest, theme-color and icon links; put it in `<head>`), `$title` edition title, `$date` (ISO), `$date_long` ("Saturday 3 January"), `$built` ("Built Sat 06:00", fixed English day name, may be empty), `$freshness` (the whole trust line as `<p class="freshness">`, or `<p class="freshness freshness-warn">` when a card is not OK; the default skeleton uses it, inside the masthead), `$status` (the older "N of M channels not up to date" paragraph, empty when all are current; the default skeleton no longer uses it), `$tiles` (the front page contents: the lead block, then the index; with a return channel the front page is wrapped in `<div id="today" class="front">` and followed by the return panel), `$tiles_class` (`tiles-n-<count>`, the channel count on the edition, plus ` has-return` with a return panel), `$css` |
 | `screen.html` | `$head`, `$title` edition title, `$date`, `$channel` channel title, `$screen` screen title, `$doc_title` (the tab title "Screen - Channel - Edition" with a segment that repeats the one before it dropped, escaped), `$heading` (the page's one `<h1>`, or empty: the renderer drops a screen title that only repeats the channel name and promotes a leading heading block), `$accent` (e.g. `accent-blue`; also the body class), `$notice` (stale warning paragraph or empty), `$blocks`, `$nav` (the footer nav), `$position` ("n / N"), `$css` |
-| `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$home` (a Home link), `$feedback` (the end-page ask section, or empty), `$end_class` (` end-feedback` when `$feedback` is set, else empty; put it in the `class` of the end `<main>`), `$css` |
+| `end.html` | `$head`, `$title`, `$date`, `$date_long`, `$date_short` ("Sat 3 Jan", for the header), `$close` (the close page's content: the `h1` and `<main class="close">`), `$nav` (its pager), `$css`; `$home` (a Home link), `$feedback` (empty) and `$end_class` (empty) are still passed so a theme written before the close page renders, but nothing is put in them |
 
 Besides the pages the renderer writes `theme.css`, `manifest.webmanifest`
 (`display: standalone`, name from the edition title, relative `start_url`) and
@@ -39,6 +39,7 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
 
 - Front page: inside `<main class="tiles tiles-n-<count>">`. The lead block is one `<a class="lead tile-<accent>">` (plus `tone-good|warn|bad` for attention; info and no tone add no class) holding `lead-tag` ("Channel", plus " · N min" from 3 minutes), `lead-fact`, an optional `lead-detail` and, for a stale lead, `lead-note`. A lead whose tile has `trend` also has class `lead--spark` and ends with an `aria-hidden` svg `spark lead-spark` (viewBox 96 x 34; `spark-area`, `spark-line`, `spark-dot`; coloured by the accent through `--ct`). The index is `<div class="index">` (`<div class="index index--compact">` above eight rows) of rows: `<a class="row tile-<accent>">` (plus the tone class) holding `row-bar` (empty, decorative), `row-body` (`row-name`, `row-fact`, and `row-note` when stale) and `row-min` ("N m", absent under 3 minutes; the body then spans the width). A row whose tile has `trend` has class `row--spark` (plus `row--min` when it also has minutes) and an `aria-hidden` svg `spark row-spark` (viewBox 72 x 26) between `row-body` and `row-min`; an unavailable row never has one. The cell is fixed width (72px, 62px or 50px compact) and never makes a row taller. The renderer leaves the svg out of a row whose name and fact are estimated not to fit beside it (`site._spark_fits`); such a row has neither class. A band also adds an `svg.spark-hatch` (45-degree pattern, in pixels) before the plot, and `spark-area` and `spark-band` are filled with `--accent`, not the tone colour. An unavailable channel is `<div class="row tile-<accent> row-unavailable">` with `row-note` and no link or minutes. With no lead (none flagged, or the flagged channel sat out, is unavailable or has no tile detail) there is no `lead` element and no other channel is promoted. The attention stamp is CSS (`::before` on `row-name` and `lead-tag`), not markup. The old classes `tile`, `tile-title`, `tile-fact`, `tile-detail`, `tile-note`, `tile-lead` and `tile-unavailable` are gone.
 - Front page: a `fyi` channel is not listed; when there is one, the index ends with `<a class="row tile-grey row-brief" href="brief.html">` (the same parts as a row, name "In brief", fact the titles; no minutes, no stamp). It counts as a row for `index--compact`.
+- Layers: `<div class="b-layers">` holding one `<details class="layer" name="layers">` per layer, the first with `open`. Each is `<summary class="layer-head">` (a `layer-text` span holding `layer-name` and `layer-gist`, then an empty `aria-hidden` `layer-mark` whose +/- is a `::after` in CSS) and `<div class="layer-body"><p>`. The open layer hides its gist, takes the channel accent as an 8px left bar and shows a filled mark; a closing link of up to 28 characters on a layers screen with one link is the `.b-link .btn` button; closed rows are at least 56px tall and the open head 44px; the gist is regular weight; under `fit-tight` the body and the reaction row close up. A custom theme keeps the details/summary structure (it works without script; `edition.js` only keeps one open where `name` is unsupported) and budgets, per page, every other head closed plus the open layer (`site._layers_px`).
 - Reaction row: a story screen with `react` ends (last page, when paging split it) in `<section class="b-react"><ul class="ask-answers ask-n-2 react-answers">` with two `<li>` holding the one-tap form (`<form class="ask-form"><button class="ask-answer react-answer">More like this | Not for me</button></form>`); answered, the chosen one is `<span class="ask-answer react-answer ask-answer-chosen">` (check, no-break space, label) and the other `ask-answer-off`. It follows the blocks inside `$blocks` and is just the two pill buttons (classes `react-more` / `react-less` add the leading + and minus; inset 12px each side): no question, rule or status slot (state is in the buttons: chosen is "check, label" with a 4px border, the other dashed, and a failed record shows "Not recorded" in the tapped button until the next tap). It is 56px tall and follows the story in flow, 12px under the last block, with 14px of padding under it (20px tight) so it is 24px from the pager; a writer budgets `site.REACT_ROW_PX` = 82px for it. It is drawn only when `answers_url` is set and the token is open or answered. A custom theme styles `.b-react`.
 - In brief page (`brief.html`, built from `screen.html`: `$channel` and `$screen` are "In brief", `$position` is "N items", `$accent` is `accent-grey`, `$heading` is an `<h1 class="screen-title brief-title">`, hidden by the default CSS because the header band names the page, and `$blocks` is `<div class="brief">`). Each fyi channel is `<a class="brief-item tile-<accent>" href="<channel>-1.html">` holding `brief-bar` (empty, decorative) and `brief-body` with `brief-name`, `brief-fact` (one line, cut with an ellipsis) and an optional `brief-detail` (two lines at most). The default CSS fits ten items with a one-line detail in 412 x 714 (seven with two-line details). A custom theme needs no new file: it styles these classes, and its `screen.html` serves the page. Nav: Back to the last listed channel's last screen (or `index.html`), Home, Next to `end.html`. A fyi channel's first screen has Back to `brief.html` and its last screen Next "In brief".
 - Blocks: `b-heading` (h2), `b-text`, `b-list` (each `<li>` holds one `row`, an `<a>` when linked), `b-figures` with `fig`,
@@ -72,9 +73,11 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   at 2px or more and avoid light greys; text in an svg is 16px or more at 360px
   (the spark viewBox is 316 units wide for that reason). All SVG is inline; a theme
   styles it by class only.
+- Rows block: `<ul class="b-rows">` of `<li>` holding one `a.rw` (a `goto` with a page, min 56px, full-line tag) or `div.rw` (plus `rw-strong` or `rw-quiet`), each holding `rw-body` (`rw-label`, small caps, one line; `rw-text`) and an optional `rw-tag` (boxed; a full line inside a link, dashed and inert otherwise). An item with an accent adds `rw-acc tile-<accent>` and a decorative `rw-bar` first; one with a trend draws an `svg.spark.rw-spark` (viewBox 72 x 26) in the tag's place; a block with `dated` adds `rw-dated` and swaps the label for `rw-date` (`rw-day` over `rw-num`, 54px column). Boxed ask: `section.b-ask.b-ask-box` (3px border, 10px padding) holding `h2.ask-heading`, `ul.ask-lines` (`ask-lines-one`: no bullet), `p.ask-text` (18px at 1.3, weight 500) and the buttons. 52px rows with a 2px rule above the stack, 1px between; a writer budgets `site.ROW_MIN_PX` and the line heights next to it.
+- Return panel (a channel with `return: true`): `$tiles` is `<div id="today" class="front">` (the front page above) followed by `<section class="return tile-<accent>">` holding `return-head` (a bordered box: `return-tag`, `h2.return-fact` clamped to three lines, optional `p.return-dek`), a `b-rows` and `div.return-choice` of two `a.return-go` (the first also `return-primary`, a filled button; `return-one` on the container when only one is drawn), each a bold `b` over a `span` of minutes. `<main class="tiles">` also has class `has-return`. The default CSS hides `.front` and shows it again as `:target`, hiding the panel with the sibling rule `.front:target ~ .return`, so the front must come first in the markup. Buttons are 60px tall. The catch-up page is an ordinary screen page named `<channel>-1.html`.
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
-  `page-home`, `page-screen`, `page-end` (the In brief page is a `page-screen`).
+  `page-home`, `page-screen` (the close page adds `page-close`; the In brief and Not useful pages are `page-screen`).
 
 ## Accents (channel identity)
 
@@ -199,8 +202,8 @@ swipe, so a theme that keeps its pager under those class names keeps both. When 
 shows a newer edition it inserts `<p class="edition-ready" role="status"><a href="index.html">`
 as the first child of `<body>`; the default CSS takes it out of the flow (absolute, top left, inside the side margins, a black
 band-height pill with a 56px target, at most `100% - 80px` wide) and, because the script also
-sets class `edition-stale` on `<html>`, hides `.screen-head`, `.masthead` and the end page's
-`h1` under it. The link goes to `index.html?d=<stamp date>`. A theme without those rules shows a
+sets class `edition-stale` on `<html>`, hides `.screen-head`, `.masthead` and the close page's
+`.close-title` under it. The link goes to `index.html?d=<stamp date>`. A theme without those rules shows a
 plain link in the flow; it should keep its own header out from under the pill the same way. The dwell beacon
 reads the answer service's address from the page's own `img.seen` (the view beacon), so it
 runs exactly when that image is present. A host that sends `Cache-Control: max-age=300`
@@ -234,10 +237,66 @@ lines. A row fact that begins with the channel's own name drops it ("Desk not pr
 under DESK reads "Not prepared"). A lead needs a tile detail; without one the channel is
 a row. A lead dek that only says "N min read" is not shown.
 
+## Close page
+
+`end.html` is the close page, built from `$close` and `$nav`; its body class is
+`page-screen page-close accent-grey`, and its header band is the screen's (`Close` and, at the
+right, the date as "Fri 2 Jan" (`$date_short`); the script replaces the date with "Read in N minutes" when the reader's first
+view of the day to the service's clock is 1 to 60 minutes). `$close` is
+`<h1 class="screen-title close-title">`, then `<main class="close">`:
+
+- `ul.close-rows`: up to four `li.close-row.tile-<accent>.cb-<n>` (`cb-1`, `cb-2`, `cb-3`: the
+  number of answers; the column of answers is 112, 152 or 184px wide), `data-state="open"` or
+  `"answered"`, `data-token` while there is one. A row holds `div.close-lab` (`<b>` the channel's
+  name, small caps; `<span>` the ask's `recap`, bold) and `ul.ask-answers` with the ask's own
+  `form.ask-form`s (the same actions as on its page; no tone styling here). An answered row holds
+  only the chosen answer as `span.ask-answer.ask-answer-chosen` ("check, label"); a switch ask
+  adds `b-switch` to the row while it can be changed, and its forms stay (the script handles them as on a
+  card page). An ask with no recap, four answers or labels that do not fit its column is
+  `li.close-row.close-link` holding one `a.close-a` to the page with a `span.close-go` ("Open",
+  or "check, label" when answered); its words are the page's own title, and two such asks on one
+  page are one row. A row that can be changed carries `data-switch`. The channel's name wraps
+  (never cut with an ellipsis). A failed tap leaves every button's label as it is and replaces the row's words with `span.close-status` ("Not recorded. Try again.", row class `close-failed`) until the next tap. A row and each of its answers are at least 48px tall.
+- `a.close-more` ("and N more", 44px) when open asks were left out; it links to the first and
+  carries `data-tokens`.
+- `p.close-note` ("Put it down.") when no ask has a token; with asks, a hidden `p.close-quiet`
+  ("Put it down.", and a hidden `span.close-quiet-sub`, "Answers can be changed until tonight.")
+  that the script shows when nothing is left open, the sub line only if a row has `data-switch`.
+- `div.close-unopened[data-unopened][hidden]` ("No open recorded", then the names; a page read with a failed view beacon is listed too): always hidden in the file, and shown only once every state is known; the script fills
+  `.close-names` and shows it. It carries a hidden `ul.close-cands` with one `li` per candidate
+  channel (`data-channel`, `data-token`, `data-answer` of that channel's not-useful toggle,
+  `data-title`) and a `button.close-less` ("Less of all N" or "Less of this"; it posts `<token>/<answer>/mark`, which never clears a flag).
+- `section.close-then`: `h2`, then `div.then-group[data-when]` (a two-column grid: the `<b>` when-word on the left, the `ul` of `li` beside it; an
+  `li` with `data-token` and `data-answer` is shown when that answer is the one given), and
+  `p.then-more`. `data-cap` is the number of lines the renderer's estimate promises fit;
+  the script shows more while the page still does not scroll.
+
+The title is `Before you go` in the file when there are asks (the script writes "N left to answer"
+or "Closed. All answered." from the state reply, never earlier or after a failed request),
+"No questions today." with no asks (the script leaves it), and "End of edition" without answers. `$nav` is
+`nav.nav.nav-close.nav-split` with `a.nav-side` ("Not useful today", to `not-useful.html`) and
+`a.nav-last` (Home, the accent fill); `nav-next` is not used, so a swipe does not turn to Home.
+Without feedback (or without answers) it is the single `nav-1` Home.
+
+The renderer estimates the page for both sizes (rows by their wrapped text, the title at its
+longest, the unopened row at two lines, the pager) and keeps as many rows as fit, open ones
+first; a page that does not scroll is the contract, so a custom theme must restyle with the
+same heights or change the constants in `site.py`.
+
+Without the script the page is the build's snapshot: the rows as they were open or answered when it was built,
+the neutral title, no "set in motion" lines beyond the estimate, no unopened row.
+
+## Not useful page
+
+With `end: {feedback: true}` the "Not useful today?" block lives on `not-useful.html`
+(built from `screen.html`: `$channel` and `$screen` are "Not useful today", `$position` is
+the date as "Fri 2 Jan", `$accent` is `accent-grey`, `$heading` a normal `h1.screen-title`). Its nav is Back (to
+`end.html`) and Home. The block is described below and is unchanged.
+
 ## End-page feedback
 
-With `end: {feedback: true}` in `edition.yaml` the end page carries one `b-ask b-feedback`
-section: the heading "Not useful today? Tap each one.", a one-line hint
+With `end: {feedback: true}` in `edition.yaml` the Not useful page carries one `b-ask b-feedback`
+section: the heading "Tap each one.", a one-line hint
 `<p class="ask-hint">Tap again to undo.</p>` and one button per channel that has a card,
 in edition order. Each button is its own ask with its own form and token, so any number
 can be flagged; there is no "All good" (a viewed page with no taps means nothing was
@@ -249,7 +308,7 @@ form, and a second tap clears it; an unflagged one has `aria-pressed="false"`. T
 changes the button in place and writes no status line, so nothing on the page moves.
 The hint "Tap again to undo." is 18px.
 Without the script a tap is the one-tap POST to a result page ("Marked not useful: X" or
-"Unmarked: X") with a link back to the end page. Twelve channel buttons, the heading and
+"Unmarked: X") with a link back to the Not useful page. Twelve channel buttons, the heading and
 the hint fit 412 x 714 and 360 x 740 without scrolling. Answer labels are channel
 titles cut to 16 characters. The heading must stay on one line at 360 (the default
 theme sets 20px).

@@ -4,7 +4,7 @@
                                            optional theme, site_dir, limits,
                                            and the answers keys
   <config home>/edition/channels/<id>.yaml id, title, writer, optional
-                                           max_screens (1..6), accent, lead
+                                           max_screens (1..6), accent, lead, return
 
 R9 in spirit: a broken channel file is reported against that file and the
 other channels still load. Unknown keys are errors, not ignored, so a typo
@@ -26,6 +26,7 @@ from .model_writer import ModelWriter
 
 DEFAULT_THEME = Path(__file__).resolve().parent / "theme" / "default"
 DEFAULT_MAX_SCREENS = 3
+RETURN_SCREENS = 2   # A return channel: the Home panel and the catch-up page
 MAX_SCREENS_CEILING = 6
 # Channel identity colours, a fixed named palette (hex values live in the
 # theme). The first eight are assigned by channel order when a channel declares
@@ -145,6 +146,10 @@ class Channel:
     # False keeps the channel out of the end-page "not worth reading" ask
     # (a channel that is itself a question, or one that is never skippable).
     end_feedback: bool = True
+    # The channel's first screen is the panel on Home that greets a reader back
+    # after missed days, its second the catch-up page. At most one per edition;
+    # it is in no list, count or page chain of the day's own edition.
+    returns: bool = False
 
 
 @dataclass(frozen=True)
@@ -305,7 +310,8 @@ def _end_keys(d, path, has_answers_url) -> dict:
 def load_channel(path, position=0) -> Channel:
     path = Path(path)
     d = _yaml(path)
-    _keys(d, path, {"id", "title", "writer"}, {"max_screens", "accent", "lead", "placeholder", "end_feedback"})
+    _keys(d, path, {"id", "title", "writer"},
+          {"max_screens", "accent", "lead", "placeholder", "end_feedback", "return"})
     cid = d["id"]
     if not isinstance(cid, str) or not ID_RE.fullmatch(cid):
         raise EditionConfigError(path, f"id must match {ID_RE.pattern}")
@@ -316,11 +322,17 @@ def load_channel(path, position=0) -> Channel:
     w = d["writer"]
     if not isinstance(w, dict) or w.get("type") not in WRITERS:
         raise EditionConfigError(path, f"writer.type must be one of {sorted(WRITERS)}")
+    returns = d.get("return", False)
+    if not isinstance(returns, bool):
+        raise EditionConfigError(path, "return must be true or false")
+    if returns and w["type"] == "model":   # Its rows come from a deterministic writer only
+        raise EditionConfigError(path, "a return channel needs a shell or file writer "
+                                       "(a model may not write rows)")
     impl = WRITERS[w["type"]]
     _keys({k: v for k, v in w.items() if k != "type"}, path,
           impl.required, impl.optional)
     impl.check(w, path)
-    n = d.get("max_screens", DEFAULT_MAX_SCREENS)
+    n = d.get("max_screens", RETURN_SCREENS if returns else DEFAULT_MAX_SCREENS)
     if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_SCREENS_CEILING:
         raise EditionConfigError(path, f"max_screens must be 1..{MAX_SCREENS_CEILING}")
     if w["type"] == "model" and w.get("max_screens", 1) > n:
@@ -341,8 +353,17 @@ def load_channel(path, position=0) -> Channel:
     end_fb = d.get("end_feedback", True)
     if not isinstance(end_fb, bool):
         raise EditionConfigError(path, "end_feedback must be true or false")
+    if returns:
+        # It is no headline of the day and it has no "not worth reading" button.
+        if n > RETURN_SCREENS:
+            raise EditionConfigError(path, f"a return channel has at most {RETURN_SCREENS} screens")
+        if lead:
+            raise EditionConfigError(path, "a return channel cannot be the lead")
+        if "end_feedback" in d and end_fb:
+            raise EditionConfigError(path, "a return channel has no end feedback")
+        end_fb = False
     return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead, placeholder,
-                   end_fb)
+                   end_fb, returns)
 
 
 def load(edition_dir=None):
@@ -404,6 +425,15 @@ def load(edition_dir=None):
                     root / "channels" / f"{ch.id}.yaml",
                     f"id {ch.id!r} cannot be an end.feedback answer id "
                     f"({FEEDBACK_ANSWER_ID_RE.pattern}, not {FEEDBACK_ALL_GOOD!r})"))
+    seen_return = None
+    for ch in list(channels):    # At most one return channel; the first in edition order wins
+        if ch.returns and seen_return:
+            channels.remove(ch)
+            errors.append(EditionConfigError(
+                root / "channels" / f"{ch.id}.yaml",
+                f"only one channel may set return (already {seen_return!r})"))
+        elif ch.returns:
+            seen_return = ch.id
     cfg = EditionConfig(title, tuple(channels), root,
                         paths.get("theme", DEFAULT_THEME),
                         paths.get("site_dir", config.state_dir() / "edition" / "site"),

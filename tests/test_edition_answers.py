@@ -325,7 +325,7 @@ class TestEndFeedback(AnswersCase):
 
     def end_links(self):
         return re.findall(rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"[^>]*><button[^>]*>([^<]*)<',
-                          self.page("end.html"))
+                          self.page("not-useful.html"))
 
     def end_tokens(self):
         """{channel id: token} from the end page's forms."""
@@ -338,8 +338,8 @@ class TestEndFeedback(AnswersCase):
         self.assertEqual([(a, label) for _, a, label in links],
                          [("a", "A"), ("b", "B"), ("c", "C")])
         self.assertEqual(len({t for t, _, _ in links}), 3)       # a token each
-        page = self.page("end.html")
-        self.assertIn("Not useful today? Tap each one.", page)
+        page = self.page("not-useful.html")
+        self.assertIn("Tap each one.", page)
         self.assertNotIn("All good", page)
         self.assertNotIn("all-good", page)
         self.assertEqual(page.count("<form "), 3)
@@ -366,12 +366,12 @@ class TestEndFeedback(AnswersCase):
             c.execute("UPDATE answer_tokens SET expires_at = expires_at - ?",
                       (answers.DEFAULT_TTL_HOURS * 3600 + 60,))
         self.assertEqual(self.run_cli("render", "--date", DAY)[0], 0)
-        page = self.page("end.html")
+        page = self.page("not-useful.html")
         self.assertIn('<p class="ask-closed">Answers closed for this edition.</p>', page)
-        self.assertNotIn("Not useful today", page)
+        self.assertNotIn("Tap each one", page)
         self.assertNotIn("ask-answer", page)
         self.assertNotIn("No longer open", page)
-        self.assertIn('<a class="home" href="index.html">Home</a>', page)
+        self.assertIn('<a class="nav-last" href="index.html">Home</a>', page)
         self.assertNotRegex(page, r"[0-9a-f]{32}")
 
     def test_token_rows_are_keyed_by_date_pseudo_channel_and_ask(self):
@@ -389,10 +389,12 @@ class TestEndFeedback(AnswersCase):
         self.file_channel("a")
         self.build()
         self.assertNotIn("not useful", self.page("end.html").lower())
+        self.assertFalse((self.state / "edition/site/not-useful.html").exists())
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 0)
         self.setup_feedback(ids=("a",), end={"feedback": False})
         self.build()
         self.assertNotIn("not useful", self.page("end.html").lower())
+        self.assertFalse((self.state / "edition/site/not-useful.html").exists())
         self.setup_feedback(ids=("a",))
         (self.edir / "edition.yaml").write_text(
             "title: T\nchannels: [a]\nend: {feedback: true}\n")
@@ -461,9 +463,10 @@ class TestEndFeedback(AnswersCase):
         for cid in ("a", "b"):
             self.file_channel(cid, end_feedback=False)
         self.assertEqual(self.build()[0], 0)
+        self.assertFalse((self.state / "edition/site/not-useful.html").exists())
         page = self.page("end.html")
         self.assertNotIn("<form", page)
-        self.assertNotIn("Not useful today", page)
+        self.assertNotIn("Not useful today", page)      # no page, so no link to one
         self.assertEqual(self.db().execute(
             "SELECT COUNT(*) FROM answer_tokens WHERE channel='_end'").fetchone()[0], 0)
 
@@ -530,7 +533,7 @@ class TestEndFeedback(AnswersCase):
              for r in answers.listing(cfg)],
             [(DAY, "_end", "not-worth-it:b", "b", "done"), (DAY, "_end", "not-worth-it:c", "c", "done")])
         self.run_cli("render", "--date", DAY)
-        end = self.page("end.html")
+        end = self.page("not-useful.html")
         # Flagged channels are toggles, so they stay forms (a tap clears them).
         self.assertEqual(end.count("ask-answer-chosen"), 2)
         self.assertRegex(end, r'<button class="ask-answer ask-answer-chosen" type="submit" '
@@ -541,12 +544,12 @@ class TestEndFeedback(AnswersCase):
         self.assertIn("Tap again to undo.", end)
         self.assertEqual(sorted(a for _, a, _ in self.end_links()), ["a", "b", "c"])
         self.build()                                         # a rebuild does not reset a flag
-        self.assertEqual(self.page("end.html").count("ask-answer-chosen"), 2)
+        self.assertEqual(self.page("not-useful.html").count("ask-answer-chosen"), 2)
 
     def test_end_page_has_no_status_line_and_a_hint(self):
         self.setup_feedback()
         self.build()
-        end = self.page("end.html")
+        end = self.page("not-useful.html")
         self.assertIn('<p class="ask-hint">Tap again to undo.</p>', end)
         self.assertNotIn("ask-note", end)                    # the buttons carry the state
         self.assertNotIn("ask-slot", end)
@@ -595,7 +598,7 @@ class TestEndFeedback(AnswersCase):
         self.file_channel("a", fresh_sit("a"))
         rc, summary, _ = self.build()
         self.assertEqual((rc, summary["sat_out"]), (0, ["a"]))
-        self.assertNotIn("ask-grid", self.page("end.html"))
+        self.assertFalse((self.state / "edition/site/not-useful.html").exists())
         self.assertEqual(self.db().execute("SELECT COUNT(*) FROM answer_tokens").fetchone()[0], 0)
         self.assertEqual(answers.feedback_asks([{"id": "a", "title": "A", "status": "sat_out"}]), [])
 
@@ -690,6 +693,30 @@ class TestEndToggle(AnswersCase):
         outcomes = [r["outcome"] for r in self.log() if r["answer_id"] == "b"]
         self.assertEqual(outcomes, ["started", "done", "cleared", "started", "done", "cleared"])
 
+    def test_mark_only_never_clears_a_flag(self):
+        self.setup_feedback()
+        self.build()
+        tok = self.end_tokens()
+        run = FakeRun()
+        srv = self.serve(argv=["/bin/handler"], runner=run)
+
+        def mark(t, cid, method="POST"):
+            status, _h, body = self.req(srv, method, self.url(t, cid) + "/mark", self.fetch(srv), body=b"")
+            return status, (json.loads(body) if body.startswith("{") else None)
+
+        self.assertEqual(mark(tok["b"], "b"), (200, {"result": "recorded", "answer": "b", "label": "B"}))
+        # The flag stands: the same request says so and changes nothing (the plain route would clear it).
+        self.assertEqual(mark(tok["b"], "b"), (200, {"result": "already", "answer": "b", "label": "B"}))
+        self.assertEqual(mark(tok["b"], "b")[1]["result"], "already")
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "done")])
+        self.assertEqual(len(run.calls), 1)
+        self.assertEqual(mark(tok["b"], "b", "GET")[0], 405)
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "done")])
+        # A cleared flag takes a mark again, and only toggles have the route.
+        self.assertEqual(self.js(srv, tok["b"], "b")[1]["result"], "cleared")
+        self.assertEqual(mark(tok["b"], "b")[1]["result"], "recorded")
+        self.assertEqual(self.listed(), [("not-worth-it:b", "b", "done")])
+
     def test_cli_list_json_reports_the_effective_state(self):
         self.setup_feedback()
         self.build()
@@ -717,7 +744,7 @@ class TestEndToggle(AnswersCase):
         status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))   # a plain form POST
         self.assertEqual(status, 200)
         self.assertIn("<h1>Marked not useful: B</h1>", body)
-        self.assertIn('<a class="link" href="../../end.html">Back to end of edition</a>', body)
+        self.assertIn('<a class="link" href="../../not-useful.html">Back to Not useful today</a>', body)
         self.assertNotIn("You chose", body)
         self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])
         # Tapping a flagged channel with a plain form asks first (a resubmit or a
@@ -726,12 +753,12 @@ class TestEndToggle(AnswersCase):
         self.assertEqual(status, 200)
         self.assertIn("Unmark: B", body)
         self.assertIn(f'action="{BASE}/{tok["b"]}/b/unmark"', body)
-        self.assertIn('href="../../end.html">Cancel', body)
+        self.assertIn('href="../../not-useful.html">Cancel', body)
         self.assertEqual(self.listed(), [("not-worth-it:b", "b", "recorded")])   # nothing changed
         status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b") + "/unmark")
         self.assertEqual(status, 200)
         self.assertIn("<h1>Unmarked: B</h1>", body)
-        self.assertIn("Back to end of edition", body)
+        self.assertIn("Back to Not useful today", body)
         self.assertEqual(self.listed(), [])
         status, _h, body = self.req(srv, "POST", self.url(tok["b"], "b"))
         self.assertIn("<h1>Marked not useful: B</h1>", body)
@@ -811,7 +838,7 @@ class TestEndToggle(AnswersCase):
         srv = self.serve(argv=None)
         body = self.req(srv, "GET", self.url(tok["a"], "a"))[2]
         self.assertIn("You chose: A", body)
-        self.assertIn('href="../../end.html">Cancel', body)
+        self.assertIn('href="../../not-useful.html">Cancel', body)
         self.assertIn(f'<form method="post" action="{BASE}/{tok["a"]}/a">', body)
 
     def test_back_link_follows_back_url(self):
@@ -820,13 +847,13 @@ class TestEndToggle(AnswersCase):
         tok = self.end_tokens()
         srv = self.serve(argv=None)
         body = self.req(srv, "POST", self.url(tok["a"], "a"))[2]
-        self.assertIn('href="/m/end.html">Back to end of edition', body)
+        self.assertIn('href="/m/not-useful.html">Back to Not useful today', body)
 
     def test_end_page_url_is_beside_wherever_back_url_points(self):
-        for back, want in (("../../", "../../end.html"), ("/m/index.html", "/m/end.html"),
-                           ("/m/", "/m/end.html"), ("https://tap.example.net", "https://tap.example.net/end.html"),
-                           ("https://tap.example.net/m/", "https://tap.example.net/m/end.html"),
-                           ("..", "../end.html")):
+        for back, want in (("../../", "../../not-useful.html"), ("/m/index.html", "/m/not-useful.html"),
+                           ("/m/", "/m/not-useful.html"), ("https://tap.example.net", "https://tap.example.net/not-useful.html"),
+                           ("https://tap.example.net/m/", "https://tap.example.net/m/not-useful.html"),
+                           ("..", "../not-useful.html")):
             with self.subTest(back):
                 self.assertEqual(serve._end_page_url(back), want)
 
@@ -883,7 +910,7 @@ class TestEndToggle(AnswersCase):
         self.assertEqual((status, reply["result"]), (410, "closed"))
         self.assertEqual(self.listed(), [("not-worth-it:a", "a", "recorded")])     # still flagged
         self.run_cli("render", "--date", DAY)
-        end = self.page("end.html")
+        end = self.page("not-useful.html")
         self.assertIn('<span class="ask-answer ask-answer-chosen">\u2717\u00a0A</span>', end)
         self.assertNotIn("<form", end)
         self.assertNotIn("Tap again to undo", end)
@@ -977,7 +1004,7 @@ class TestScriptInBrowser(AnswersCase):
         for cid in ids:
             self.file_channel(cid)
         self.assertEqual(self.build()[0], 0)
-        end = self.page("end.html")
+        end = self.page("not-useful.html")
         toks = {a: t for t, a in re.findall(
             rf'action="{BASE}/([0-9a-f]{{32}})/([a-z0-9_-]+)"', end)}
         self.assertEqual(len(toks), 20)
@@ -992,7 +1019,7 @@ class TestScriptInBrowser(AnswersCase):
         dom = subprocess.run(
             [self.chrome, "--headless", "--password-store=basic", "--no-sandbox", "--hide-scrollbars", "--dump-dom",
              "--window-size=600,900", "--virtual-time-budget=8000",
-             f"http://{LO}:{front.server_address[1]}/m/end.html"],
+             f"http://{LO}:{front.server_address[1]}/m/not-useful.html"],
             capture_output=True, text=True, timeout=90).stdout
         dom = dom.replace("&nbsp;", "\u00a0")               # Chrome serialises it so
         marked = re.findall(r'aria-pressed="true"[^>]*>\u2717\u00a0(C\d+)</button>', dom)
