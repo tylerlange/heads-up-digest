@@ -1828,6 +1828,243 @@ def _days_block(b, form="full") -> str:
     return (f'<div class="{cls}" role="img" aria-label="{_e(_days_aria(b))}">{"".join(rows)}{key}</div>')
 
 
+# Panels and hills: two blocks that carry small pictures (card.Picture). A deterministic writer's
+# only; the bytes were validated as a PNG (card._picture) and are embedded as a data: URI the
+# renderer builds from them, so a page needs no second file to read offline and no policy beyond
+# the one every page has (it names no img-src), and publish.py stays text only. Nothing of the card
+# is ever written as markup: every string goes through _e, every number through _n.
+
+def _data_uri(pic) -> str:
+    return "data:image/png;base64," + pic.b64
+
+
+# Panels: 1 or 2 stacked, each a 3px black border round a flat pale ground over a white floor
+# (a black rule above it), the picture standing at the left (up to 62% of the width, fitted to the
+# height) and the figure, caption and lines right-aligned in the other 38%. Panels share the
+# page's free height: each is PANEL_MIN_PX at least (tight tier: PANEL_MIN_TIGHT_PX) and grows to
+# PANEL_MAX_PX (a lone panel to PANEL_MAX_ONE_PX) and no further, so a short page ends with room
+# below it rather than a stretched panel. The figure shrinks to the text column (theme.css reads
+# --em, set by the pn-e<n> class in quarter ems). A panel's text is never clipped: the column's min-height is the panel's, and one taller
+# than PANEL_MAX_PX has no cap (pn-grow).
+PANEL_MIN_PX, PANEL_MIN_TIGHT_PX = 220, 208
+PANEL_MAX_PX, PANEL_MAX_ONE_PX = 304, 360
+PANEL_GAP_PX, PANEL_GAP_TIGHT_PX = 9, 6
+PANEL_BORDER_PX = 3
+PANEL_TEXT_SHARE = 0.38           # theme.css .pn-txt width; the picture takes at most the rest (62%)
+PANEL_PAD = (10, 12, 48, 4)       # the text column's padding: top, right, bottom (the 40px floor and 8), left
+PANEL_FIG_MAX_PX, PANEL_FIG_MIN_PX, PANEL_FIG_LEAD = 82, 24, 0.9
+PANEL_CAP_PX, PANEL_CAP_LEAD, PANEL_CAP_GAP = 19, 1.2, 7
+PANEL_LINE_PX, PANEL_LINE_LEAD, PANEL_LINES_GAP = 17, 1.25, 8
+PANEL_EM_STEPS = 24               # pn-e1 .. pn-e24: the figure's width in quarter ems
+
+
+def _panel_text_w(vw) -> float:
+    """Width in px of the text column's content (what theme.css leaves inside the padding)."""
+    inner = vw - 2 * _side(vw) - 2 * PANEL_BORDER_PX
+    return inner * PANEL_TEXT_SHARE - PANEL_PAD[1] - PANEL_PAD[3]
+
+
+def _fig_steps(figure) -> int:
+    """The figure's width as a count of quarter ems, rounded up (bold digits), for pn-e<n>."""
+    em = sum(_em(c, True) for c in figure) * FIT_WIDTH_MARGIN
+    return max(1, min(PANEL_EM_STEPS, math.ceil(em * 4)))
+
+
+def _panel_fig_px(figure, vw) -> int:
+    """The font size theme.css gives the figure: the column's width over its width in ems, at most
+    82px and at least 24px."""
+    return int(max(PANEL_FIG_MIN_PX, min(PANEL_FIG_MAX_PX, _panel_text_w(vw) / (_fig_steps(figure) / 4))))
+
+
+def _panel_text_px(p, vw) -> float:
+    """The height of a panel's own content: what it needs, not what the page gives it."""
+    w = _panel_text_w(vw)
+    h = PANEL_PAD[0] + PANEL_PAD[2] + 2 * PANEL_BORDER_PX
+    if p.figure:
+        h += _panel_fig_px(p.figure, vw) * PANEL_FIG_LEAD
+    if p.caption:
+        h += PANEL_CAP_GAP + PANEL_CAP_PX * PANEL_CAP_LEAD * _wrap(p.caption, w, PANEL_CAP_PX, True)
+    if p.lines:
+        h += PANEL_LINES_GAP + sum(PANEL_LINE_PX * PANEL_LINE_LEAD * _wrap(x, w, PANEL_LINE_PX, True)
+                                   for x in p.lines)
+    return h
+
+
+def _panel_grows(p) -> bool:
+    """True when the text needs more than a panel's tallest height at either phone size."""
+    return any(_panel_text_px(p, vw) > PANEL_MAX_PX for vw, _ in FIT_VIEWPORTS)
+
+
+def _panels_px(b, vw, tight=False) -> float:
+    floor = PANEL_MIN_TIGHT_PX if tight else PANEL_MIN_PX
+    gap = PANEL_GAP_TIGHT_PX if tight else PANEL_GAP_PX
+    return (sum(max(floor, _panel_text_px(p, vw)) for p in b.items) + gap * (len(b.items) - 1))
+
+
+def _panels_block(b) -> str:
+    out = []
+    for p in b.items:
+        txt = ""
+        if p.figure:
+            txt += f'<p class="pn-fig pn-e{_fig_steps(p.figure)}">{_e(p.figure)}</p>'
+        if p.caption:
+            txt += f'<p class="pn-cap">{_e(p.caption)}</p>'
+        if p.lines:
+            txt += '<p class="pn-lines">' + "".join(f"<span>{_e(x)}</span>" for x in p.lines) + "</p>"
+        cls = f"pn pn-{p.ground}" + (" pn-grow" if _panel_grows(p) else "")
+        out.append(f'<figure class="{cls}"><div class="pn-art"><span class="pn-floor"></span>'
+                   f'<img class="pn-img" src="{_e(_data_uri(p.picture))}" alt="{_e(p.picture.alt)}" '
+                   f'width="{p.picture.width}" height="{p.picture.height}"></div>'
+                   f'<div class="pn-txt">{txt}</div></figure>')
+    return f'<div class="b-panels pn-n{len(b.items)}" role="group">{"".join(out)}</div>'
+
+
+# Hills: a row per series, each a hill under a thick black line from the first point to the last,
+# time left to right by date and ending at HILL_XEND percent of the width, a dashed line from there
+# up to a goal flag at the right edge (no line when the last value is at the goal: the flag then
+# stands at the point's height), the picture on the line at the last point, the first and last
+# value printed and the first and last date under the baseline. The scale is per row: the lowest
+# value sits 0.5 of the value range above the baseline (room for the first value's label inside
+# the hill) and the top is the highest of the values and the goal, with 25% more above it when
+# the row has a picture. The text at the top left has a band of its own, HILL_TOP_PX, above the
+# plot, so no hill can reach it. Rows are fixed heights by count and tier (HILL_ROW_PX): three
+# rows, the title and the pager fit 412 x 714. The shape is one svg in a 100 x 100 box
+# (preserveAspectRatio none, strokes non-scaling), the pictures, flag and labels another in
+# percent and px, as the dots block does.
+HILL_TOP_PX, HILL_DATES_PX = 56, 22
+HILL_ROW_PX = {False: {1: 216, 2: 200, 3: 168}, True: {1: 216, 2: 190, 3: 158}}
+HILL_GAP_PX = {False: 6, True: 4}
+HILL_XEND = 62.0                 # percent of the width where the line ends
+HILL_FLAG_X = 97.5               # percent: the pole
+HILL_POLE_PX, HILL_FLAG_W, HILL_FLAG_H = 46, 52, 26
+HILL_BASE_ROOM, HILL_PIC_ROOM = 0.5, 0.25
+HILL_PIC_MAX_H, HILL_PIC_MAX_W, HILL_PIC_MIN_H = 100, 90, 28
+HILL_INSIDE_MIN_PX = 30          # depth under the last point that holds its label inside the hill
+HILL_NARROW_W = 324              # the plot's width at 360px, the narrowest the theme is built for
+HILL_FLAG_FILL = "#f7c325"
+HILL_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _hill_row_px(n, tight=False) -> int:
+    return HILL_ROW_PX[bool(tight)][n]
+
+
+def _hills_px(b, tight=False) -> float:
+    n = len(b.items)
+    return _hill_row_px(n, tight) * n + HILL_GAP_PX[bool(tight)] * (n - 1)
+
+
+def _hill_date(iso, year) -> str:
+    d = _date.fromisoformat(iso)
+    return f"{HILL_MONTHS[d.month - 1]} {d.day}" + (f" {d.year}" if year else "")
+
+
+@dataclasses.dataclass(frozen=True)
+class _HillGeom:
+    xs: tuple            # percent of the width, per point
+    ys: tuple            # percent of the plot's height from its top, per point
+    goal_y: float        # where the flag's pole stands
+    reached: bool        # the last value is at or above the goal: no dashed line
+
+
+def _hill_geom(h) -> _HillGeom:
+    days = [_date.fromisoformat(p.date) for p in h.points]
+    span = (days[-1] - days[0]).days
+    xs = tuple(HILL_XEND * (d - days[0]).days / span for d in days)
+    vals = [p.value for p in h.points]
+    reached = vals[-1] >= h.goal
+    lo, hi = min(vals), max(vals) if reached else max(max(vals), h.goal)
+    rng = (hi - lo) or max(abs(hi) * 0.1, 1.0)
+    base = lo - HILL_BASE_ROOM * rng
+    if h.picture:
+        hi += HILL_PIC_ROOM * (hi - base)
+    ys = tuple(100 - (v - base) / (hi - base) * 100 for v in vals)
+    return _HillGeom(xs, ys, ys[-1] if reached else 100 - (h.goal - base) / (hi - base) * 100, reached)
+
+
+def _hill_pic_size(h, g, plot_px) -> tuple:
+    """(width, height) in px of the picture: as tall as the room above the last point allows, up to
+    100px, and not into the text at the top left when that is as wide as the picture's reach."""
+    pic = h.picture
+    text_w = max(_tw(h.label, 18, True),
+                 (_tw(h.figure, 32, True) + (6 + _tw(h.figure_text, 18, True) if h.figure_text else 0))
+                 if h.figure else 0)
+    ground = plot_px * g.ys[-1] / 100           # px of plot above the point
+    room = ground + HILL_TOP_PX - 2
+    ar = pic.width / pic.height
+    ht = min(HILL_PIC_MAX_H, HILL_PIC_MAX_W / ar, room)
+    if HILL_XEND / 100 * HILL_NARROW_W - ht * ar / 2 < text_w + 6:
+        ht = min(ht, ground - 2)                # the text is in the way: stay below it
+    ht = max(HILL_PIC_MIN_H, ht)
+    return ht * ar, ht
+
+
+def _hill_aria(h, year) -> str:
+    out = [h.label + (f": {h.figure}" + (f" {h.figure_text}" if h.figure_text else "") if h.figure else "")]
+    first, last = h.points[0], h.points[-1]
+    out.append(f"{_label_num(first.value)} on {_hill_date(first.date, year)}, "
+               f"{_label_num(last.value)} on {_hill_date(last.date, year)}, goal {_label_num(h.goal)}")
+    if h.picture:
+        out.append(h.picture.alt)
+    return ". ".join(out)
+
+
+def _hill_row(h, row_px) -> str:
+    g = _hill_geom(h)
+    plot = row_px - HILL_TOP_PX - HILL_DATES_PX
+    year = h.points[0].date[:4] != h.points[-1].date[:4]
+    pts = [(x, y) for x, y in zip(g.xs, g.ys)]
+    line = " ".join(f"{_n(x)},{_n(y)}" for x, y in pts)
+    xn, yn = pts[-1]
+    shape = (f'<polygon class="hl-fill" points="{line} {_n(xn)},100 0,100"/>'
+             f'<polyline class="hl-line" points="{line}"/>'
+             f'<line class="hl-base" x1="0" y1="100" x2="100" y2="100"/>')
+    if not g.reached:
+        shape += (f'<line class="hl-dash" x1="{_n(xn)}" y1="{_n(yn)}" x2="{_n(HILL_FLAG_X)}" '
+                  f'y2="{_n(g.goal_y)}"/>')
+    over = ""
+    flag = _label_num(h.goal)
+    fs = 16 if len(flag) <= 4 else 14 if len(flag) <= 5 else 12
+    pole, fw, fh = HILL_POLE_PX, HILL_FLAG_W, HILL_FLAG_H
+    over += (f'<svg x="{_n(HILL_FLAG_X)}%" y="{_n(g.goal_y)}%" overflow="visible">'
+             f'<path class="hl-pole" d="M0 0V-{pole}"/>'
+             f'<path class="hl-flag" d="M0 -{pole}h-{fw}l8 {fh // 2}l-8 {fh // 2}h{fw}z"/>'
+             f'<text class="hl-ft-t" x="{-fw // 2 + 4}" y="{-pole + fh // 2 + fs * 0.36:.1f}" '
+             f'text-anchor="middle" font-size="{fs}">{_e(flag)}</text></svg>')
+    if h.picture:
+        w, ht = _hill_pic_size(h, g, plot)
+        over += (f'<svg x="{_n(xn)}%" y="{_n(yn)}%" overflow="visible"><image '
+                 f'href="{_e(_data_uri(h.picture))}" x="{_n(-w / 2)}" y="{_n(-ht + 2)}" '
+                 f'width="{_n(w)}" height="{_n(ht)}" preserveAspectRatio="xMidYMax meet"/></svg>')
+    over += (f'<text class="hl-v hl-v-in" x="8" y="100%" dy="-6">{_e(_label_num(h.points[0].value))}</text>')
+    depth = plot * (100 - yn) / 100
+    last = _e(_label_num(h.points[-1].value))
+    if depth >= HILL_INSIDE_MIN_PX:
+        over += f'<text class="hl-v hl-v-in" x="{_n(xn)}%" dx="-8" y="100%" dy="-6" text-anchor="end">{last}</text>'
+    else:
+        low = plot * yn / 100 + 22 > plot - 6
+        y, dy = ("100%", -6) if low else (f"{_n(yn)}%", 22)
+        over += f'<text class="hl-v" x="{_n(xn)}%" dx="8" y="{y}" dy="{dy}">{last}</text>'
+    over += (f'<text class="hl-d" x="0" y="100%" dy="19">{_e(_hill_date(h.points[0].date, year))}</text>'
+             f'<text class="hl-d" x="{_n(xn)}%" y="100%" dy="19" text-anchor="middle">'
+             f'{_e(_hill_date(h.points[-1].date, year))}</text>')
+    top = f'<span class="hl-label">{_e(h.label)}</span>'
+    if h.figure:
+        top += f'<span class="hl-fig">{_e(h.figure)}' + (
+            f'<span class="hl-ft"> {_e(h.figure_text)}</span>' if h.figure_text else "") + "</span>"
+    return (f'<figure class="hl" role="img" aria-label="{_e(_hill_aria(h, year))}">'
+            f'<p class="hl-t">{top}</p><div class="hl-plot">'
+            f'<svg class="hl-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" '
+            f'focusable="false">{shape}</svg>'
+            f'<svg class="hl-over" aria-hidden="true" focusable="false">{over}</svg></div></figure>')
+
+
+def _hills_block(b) -> str:
+    n = len(b.items)
+    rows = "".join(_hill_row(h, _hill_row_px(n)) for h in b.items)
+    return f'<div class="b-hills hl-n{n}" role="group">{rows}</div>'
+
+
 CHOSEN_GLYPH = "\u2713"     # A check means "chosen", nothing else
 MARKED_GLYPH = "\u2717"     # The end page's marked button
 NBSP = "\u00a0"
@@ -2223,6 +2460,10 @@ def render_block(b, *, answers_base=None, state=None, neutral=False,
         return _sets_block(b)
     if isinstance(b, cardmod.Days):
         return _days_block(b)
+    if isinstance(b, cardmod.Panels):
+        return _panels_block(b)
+    if isinstance(b, cardmod.Hills):
+        return _hills_block(b)
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -3129,6 +3370,10 @@ def _geom(b, vw, *, answers, marks=0, tight=False, layers=False, after_part=Fals
         return 0, _sets_px(b, vw, tight), gap
     if isinstance(b, cardmod.Days):
         return 0, _days_px(b, "full", tight), gap
+    if isinstance(b, cardmod.Panels):
+        return 0, _panels_px(b, vw, tight), gap
+    if isinstance(b, cardmod.Hills):
+        return 0, _hills_px(b, tight), gap
     raise TypeError(f"unknown block {type(b).__name__}")
 
 
@@ -3152,7 +3397,8 @@ def _page_px(h1, blocks, closing, vw, *, answers, stale, tight=False, cont=False
                            after_dots=_dots_after(blocks, kept, i)))
     if strip:
         items.append(strip)
-    flex = any(isinstance(blocks[i], (cardmod.Spark, cardmod.Columns, cardmod.Dots, cardmod.Days))
+    flex = any(isinstance(blocks[i], (cardmod.Spark, cardmod.Columns, cardmod.Dots, cardmod.Days,
+                                      cardmod.Panels, cardmod.Hills))
                for i in kept)   # a flex column: margins add
     main, prev = 0.0, None
     for mt, h, mb in items:
@@ -3181,7 +3427,7 @@ def _fit_tier(h1, blocks, closing, *, answers, stale, cont=False):
     give = sum(COLUMNS_PLOT_PX - COLUMNS_PLOT_TIGHT_PX for b in blocks if isinstance(b, cardmod.Columns))
     # A page of dots or days blocks takes the tight tier the same way: their rows are built to
     # shrink to the compact height, so only a page that tier cannot hold is split.
-    elastic = (cardmod.Layers, cardmod.Dots, cardmod.Days)
+    elastic = (cardmod.Layers, cardmod.Dots, cardmod.Days, cardmod.Panels, cardmod.Hills)
     limit = float("inf") if any(isinstance(b, elastic) for b in blocks) else TIGHT_MAX_OVER_PX + give
     if normal <= limit and over(True) <= 0:
         return True
@@ -3199,7 +3445,7 @@ def page_fits(channel_title, screen, closing=True, *, answers=False, stale=False
 SENTENCE_RE = re.compile(r"(?<=[.!?])(\s+)")
 MAX_PAGES = 99    # per screen and per card: the page file name takes two digits (serve.SLUG_PATTERN)
 CHARTS = (cardmod.Spark, cardmod.Bars, cardmod.Quotes, cardmod.Figures, cardmod.Counts,
-          cardmod.Columns, cardmod.Dots, cardmod.Sets, cardmod.Days)
+          cardmod.Columns, cardmod.Dots, cardmod.Sets, cardmod.Days, cardmod.Panels, cardmod.Hills)
 CAPTION_LINES = 3   # a paragraph this short under a chart stays with it
 
 

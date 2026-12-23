@@ -1,7 +1,37 @@
 """The fictional sample `edition init` writes. Every value is invented;
 the cards use the `file` writer so the sample builds with no scripts and no
 network, and they exercise every block type."""
+import base64
 import json
+import struct
+import zlib
+
+
+def picture(width=60, height=80, body=(236, 232, 224), line=(20, 20, 20)) -> str:
+    """A tiny fictional PNG, drawn here: a round-headed figure with a body and two feet on a
+    transparent ground, as base64 text for a `panels` or `hills` picture. No file is read."""
+    rows = []
+    for y in range(height):
+        row = bytearray([0])                       # filter: none
+        for x in range(width):
+            dx, dy = (x - width / 2) / (width / 2), y / height
+            head = ((dx / 0.45) ** 2 + ((dy - 0.2) / 0.16) ** 2) <= 1
+            torso = abs(dx) <= 0.5 * (1 - (dy - 0.38) * 0.6) and 0.34 <= dy <= 0.8
+            feet = 0.8 < dy <= 0.95 and 0.1 <= abs(dx) <= 0.45
+            edge = ((dx / 0.45) ** 2 + ((dy - 0.2) / 0.16) ** 2) >= 0.8 if head else \
+                (abs(abs(dx) - 0.5 * (1 - (dy - 0.38) * 0.6)) < 0.08 or dy < 0.37) if torso else True
+            px = (line + (255,)) if (head or torso or feet) and (edge or feet) else \
+                (body + (255,)) if head or torso else (0, 0, 0, 0)
+            row += bytes(px)
+        rows.append(bytes(row))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+    return base64.b64encode(png).decode("ascii")
+
 
 EDITION_YAML = """\
 # An edition is a home screen of tiles, one per channel, in this order.
@@ -10,6 +40,7 @@ channels:
   - almanac
   - reading
   - numbers
+  - trail
 # theme: path/to/theme-dir        # default: the built-in theme
 # site_dir: path/to/site          # default: <state dir>/edition/site
 # limits: {max_blocks_per_screen: 12, max_chars_per_screen: 1400}
@@ -53,6 +84,16 @@ max_screens: 2
 writer:
   type: file
   path: cards/numbers.json
+"""
+
+CHANNELS["trail"] = """\
+id: trail
+title: Trail log
+accent: brown
+max_screens: 2
+writer:
+  type: file
+  path: cards/trail.json
 """
 
 # A model channel, written by `edition init` but deliberately NOT listed in
@@ -186,6 +227,36 @@ CARDS["numbers"] = {
              "band": {"from": 1, "to": 4, "label": "deload"},
              "mark": {"at": 9, "label": "new plan"},
              "values": [14, 15.2, 15.8, 17, 16.4, 18.1, 19.5, 18.8, 20.1, 19.4, 19.4, 18.2]}]},
+    ],
+}
+
+
+CARDS["trail"] = {
+    "channel": "trail",
+    "generated_at": "2026-01-01T06:00:00+00:00",
+    "tile": {"fact": "Hill repeats today, then a long walk"},
+    "screens": [
+        {"title": "Hills first. Then walk.", "blocks": [
+            {"type": "panels", "items": [
+                {"picture": picture(), "alt": "A walker climbing", "ground": "sky",
+                 "figure": "45", "caption": "min, steady", "lines": ["Pine Ridge", "loop"]},
+                {"picture": picture(70, 80, body=(250, 240, 200)), "alt": "A walker resting",
+                 "ground": "sand", "figure": "12", "caption": "min, easy",
+                 "lines": ["then stretch"]}]},
+            {"type": "text", "text": "Yesterday: 6 km, 80 m up"}]},
+        {"title": "Three hills left.", "blocks": [
+            {"type": "hills", "items": [
+                {"label": "Pace", "figure": "20", "figure_text": "s to go",
+                 "points": [{"date": "2025-07-31", "value": 114}, {"date": "2025-09-10", "value": 128},
+                            {"date": "2025-10-20", "value": 136}, {"date": "2025-12-21", "value": 145}],
+                 "goal": 165, "picture": picture(60, 80), "alt": "A walker looking out"},
+                {"label": "Load", "figure": "160", "figure_text": "next",
+                 "points": [{"date": "2025-09-22", "value": 180}, {"date": "2025-10-30", "value": 180},
+                            {"date": "2025-12-18", "value": 145}],
+                 "goal": 180, "picture": picture(60, 80), "alt": "A walker climbing"},
+                {"label": "Reach", "figure": "0", "figure_text": "to go",
+                 "points": [{"date": "2025-09-15", "value": 90}, {"date": "2025-12-16", "value": 100}],
+                 "goal": 95}]}]},
     ],
 }
 

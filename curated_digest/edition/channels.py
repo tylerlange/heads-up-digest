@@ -45,7 +45,8 @@ DEFAULT_TTL_HOURS = 36
 MAX_TTL_HOURS = 24 * 30
 DEFAULT_LIMITS = {"max_blocks_per_screen": 12, "max_chars_per_screen": 1400}
 # A writer that prints forever is killed, not buffered (as in sources/shell).
-MAX_CARD_BYTES = 256_000
+# 256 KB of card text plus the base64 of the most pictures a card may carry (card.PICTURES_B64_MAX).
+MAX_CARD_BYTES = 256_000 + 1_400_000
 
 # R32: a writer is a command that may read the open web, so its environment is
 # built up from nothing. Same keep-list as the shell source, plus the instance

@@ -119,6 +119,19 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   outline `days-o` over a white part `days-w` and an accent part `days-a`, `days-pin` stands for a
   null low and `days-fz` is the mark line; `div.days-key` holds its text `days-kt`. On In brief the
   graphic sits in `div.brief-graphic` under its `brief-item`.
+- Panels: `div.b-panels` (`pn-n1` or `pn-n2`, `role="group"`) of `figure.pn` (`pn-sky` or `pn-sand`
+  for the ground; `pn-grow` when its text is taller than 304px) holding `div.pn-art` (`span.pn-floor`,
+  the white floor under a black rule, and `img.pn-img`, a `data:` URI with the card's `alt`) and
+  `div.pn-txt` (the right-hand 38%: `p.pn-fig` with a `pn-e<n>` class that sets `--em`, the figure's width
+  in quarter ems, so its font shrinks to the column; `p.pn-cap`; `p.pn-lines` of `span`s). A panel is
+  220px at least (208px under `fit-tight`, the text column's min-height), 304px at most (360px alone).
+- Hills: `div.b-hills` (`hl-n1` to `hl-n3`, `role="group"`) of `figure.hl` (`role="img"`, an
+  `aria-label` with the values and the picture's alt; fixed height 216, 200 or 168px by count, 216,
+  190 or 158px under `fit-tight`) holding `p.hl-t` (`hl-label`, `hl-fig`, `hl-ft`, the top 56px) and
+  `div.hl-plot` with two svgs: `svg.hl-shape` (a 100 x 100 box, no aspect ratio kept, strokes not
+  scaled: `hl-fill`, `hl-line`, `hl-dash`, `hl-base`) and `svg.hl-over` (percent and px: the flag `hl-pole`
+  and `hl-flag` with its value `hl-ft-t`, the picture as an `image`, the values `hl-v` (`hl-v-in` inside
+  the hill, in `--on-accent`) and the dates `hl-d`).
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen` (the close page adds `page-close`; the In brief and Not useful pages are `page-screen`).
@@ -229,7 +242,7 @@ instance's pages may scroll. Two more pieces of that geometry are in the CSS, an
 renderer assumes them:
 - a page that is a little over (at most 32px, 78px with a columns chart) gets `fit-tight` added to the `$accent`
   class list on the body: `--gap-block: 6px`, `--bottom-safe: 16px`, the pager's margin
-  4px, a columns plot 104px at least instead of 150px, a dots plot 58px at least instead of 92px (84 instead of 116 with set lines), a days row 34px instead of 44px. A theme that does not define `.fit-tight` shows
+  4px, a columns plot 104px at least instead of 150px, a dots plot 58px at least instead of 92px (84 instead of 116 with set lines), a days row 34px instead of 44px, a panel 208px instead of 220px, a hills row 190px and 158px instead of 200px and 168px (two and three rows). A theme that does not define `.fit-tight` shows
   that page as it is, and it scrolls by up to that much.
 - at 380px wide and under, `.page-screen` sets `--side: 18px` and `--size-prose: 17px`.
 A theme must give text blocks `overflow-wrap: anywhere` (a long token wraps instead of
