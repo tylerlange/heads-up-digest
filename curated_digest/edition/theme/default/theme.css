@@ -1017,6 +1017,64 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
 .days-key .days-pl { position: static; flex: 1 1 0; height: 100%; }
 .days-kt { font-size: 16px; font-weight: 600; }
 
+/* Panels and hills (site._panels_px, _hills_px; pictures are data: URIs inside the page). Panels:
+   1 or 2 stacked, a 3px black border round a flat pale ground over a white floor under a black
+   rule; the picture stands at the left (62% of the width at most, fitted to the height, its feet
+   in the floor), the text column takes the other 38%, right-aligned: the figure (shrunk to the
+   column by its pn-e<n> class, --em in quarter ems; 82px at most), a caption, and the lines above
+   the floor. Panels share the free height from 220px (208px on a tight page; the text column's min-height, so a panel
+   is never shorter than its text) to 304px, a lone one to 360px; a panel whose text is taller
+   than 304px has no cap (pn-grow). Hills: fixed row heights by
+   count (site.HILL_ROW_PX): a 56px band at the top for the label and figure, the plot, 22px of
+   dates. Text is 15px or more, flat colours, black on pale or on the accent (--on-accent). */
+.blocks:has(.b-panels, .b-hills) { display: flex; flex-direction: column; }
+.b-panels { --pn-min: 220px; flex: 1 1 auto; display: flex; flex-direction: column; gap: 9px; margin: 0 0 var(--gap-block); }
+.fit-tight .b-panels { --pn-min: 208px; gap: 6px; }
+.pn { position: relative; flex: 1 1 0; max-height: 304px; margin: 0; display: flex; border: 3px solid var(--ink); background: #cfe0ea; }
+.pn-n1 .pn { max-height: 360px; }
+.b-panels.pn-n1:not(:has(.pn-grow)) { max-height: 360px; }
+.b-panels.pn-n2:not(:has(.pn-grow)) { max-height: 617px; }
+.pn.pn-grow { flex: 0 0 auto; max-height: none; }
+.pn-sky { background: #cfe0ea; }
+.pn-sand { background: #f3dfae; }
+.pn-art { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; }
+.pn-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; border-top: 3px solid var(--ink); background: var(--paper); }
+.pn-img { position: absolute; left: 8px; bottom: 8px; height: calc(100% - 20px); width: auto; max-width: calc(62% - 8px); object-fit: contain; object-position: left bottom; }
+.pn-txt { position: relative; margin-left: auto; width: 38%; min-width: 0; min-height: calc(var(--pn-min) - 6px); padding: 10px 12px 48px 4px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; overflow-wrap: anywhere; }
+.pn-txt p { margin: 0; }
+.pn-fig { --em: 1.5; font-size: min(82px, max(24px, calc(((100vw - 2 * var(--side) - 6px) * .38 - 16px) / var(--em)))); line-height: .9; font-weight: 800; letter-spacing: 0; white-space: nowrap; }
+.pn-cap { margin-top: 7px; font-size: 19px; line-height: 1.2; font-weight: 700; }
+.pn-lines { margin-top: auto; padding-top: 8px; font-size: 17px; line-height: 1.25; font-weight: 600; }
+.pn-lines span { display: block; }
+.pn-e1 { --em: .25; } .pn-e2 { --em: .5; } .pn-e3 { --em: .75; } .pn-e4 { --em: 1; } .pn-e5 { --em: 1.25; } .pn-e6 { --em: 1.5; }
+.pn-e7 { --em: 1.75; } .pn-e8 { --em: 2; } .pn-e9 { --em: 2.25; } .pn-e10 { --em: 2.5; } .pn-e11 { --em: 2.75; } .pn-e12 { --em: 3; }
+.pn-e13 { --em: 3.25; } .pn-e14 { --em: 3.5; } .pn-e15 { --em: 3.75; } .pn-e16 { --em: 4; } .pn-e17 { --em: 4.25; } .pn-e18 { --em: 4.5; }
+.pn-e19 { --em: 4.75; } .pn-e20 { --em: 5; } .pn-e21 { --em: 5.25; } .pn-e22 { --em: 5.5; } .pn-e23 { --em: 5.75; } .pn-e24 { --em: 6; }
+
+.b-hills { --hl-h: 168px; display: flex; flex-direction: column; gap: 6px; margin: 0 0 var(--gap-block); }
+.fit-tight .b-hills { gap: 4px; }
+.hl-n1 { --hl-h: 216px; } .hl-n2 { --hl-h: 200px; } .hl-n3 { --hl-h: 168px; }
+.fit-tight .hl-n2 { --hl-h: 190px; } .fit-tight .hl-n3 { --hl-h: 158px; }
+.hl { position: relative; height: var(--hl-h); margin: 0; }
+.hl-t { position: absolute; left: 0; top: 0; margin: 0; white-space: nowrap; }
+.hl-t span { display: block; }
+.hl-label { font-size: 18px; line-height: 20px; font-weight: 700; }
+.hl-fig { font-size: 32px; line-height: 36px; font-weight: 800; letter-spacing: -.02em; }
+.hl-ft { display: inline !important; font-size: 18px; font-weight: 600; letter-spacing: 0; }
+.hl-plot { position: absolute; left: 0; right: 0; top: 56px; bottom: 22px; }
+.hl-shape, .hl-over { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.hl-fill { fill: var(--accent); stroke: none; }
+.hl-line { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.hl-dash { stroke: var(--ink); stroke-width: 3; stroke-dasharray: 7 6; vector-effect: non-scaling-stroke; }
+.hl-base { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.hl-pole { fill: none; stroke: var(--ink); stroke-width: 3.5; }
+.hl-flag { fill: #f7c325; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+.hl-over text { font-family: var(--font); fill: var(--ink); }
+.hl-ft-t { font-weight: 800; }
+.hl-v { font-size: 17px; font-weight: 800; }
+.hl-over .hl-v-in { fill: var(--on-accent); }
+.hl-d { font-size: 16px; font-weight: 500; }
+
 /* In brief: an item's days block under it (site._brief_graphics). The page is a flex column
    and the block takes the spare height; an item after it has its 1px rule as ever. */
 .blocks:has(.brief-graphic) { display: flex; flex-direction: column; }
