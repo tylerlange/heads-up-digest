@@ -350,7 +350,7 @@ requirements were added as it was built and keep their numbers.
   `edition dwell list --json [--days N]`.
 - **R77.** No rendered edition page scrolls at 412 x 714 or 360 x 740. The renderer
   estimates each card screen's height at both sizes and, when it does not fit, first takes
-  the tight tier (a page at most 32px over: less space between blocks, under the pager and
+  the tight tier (a page at most 32px over, 78px with a `columns` chart: less space between blocks, under the pager and
   in a chart) and otherwise moves what does not fit onto a continuation page. A
   continuation carries the screen's title and says "Continued"; a source stays with its
   paragraph (a leading one with the block after it), a heading with what follows it, a
@@ -425,6 +425,23 @@ requirements were added as it was built and keep their numbers.
   routes accept. A toggle also takes `POST <token>/<answer>/mark`: it sets the flag, or answers
   200 `already` when one stands, and never clears (the close page's "Less of all N" uses it
   and is offered only once all states are known).
+- **R84.** A `text` block may carry `role` (1 to 14 characters), `figure` (1 to 9) and
+  `caption` (1 to 28), or a `mark` of `key` or `doubt` (all one line, closed validation,
+  unset keys omitted from the stored card). A figure, caption or mark needs a role, a
+  caption needs a figure, a figure never goes with a mark. With a role the paragraph is a
+  part: the role (a real `h2`, then the figure, caption and prose in reading order) in a
+  margin beside the prose; a role too wide for the margin sits above the prose. A `key` is a
+  full-width field in the channel's accent (a brighter tone of it where black text would
+  not pass 7:1) with black text and 2px rules; a `doubt` is a part with a striped edge. A
+  text with none of them renders as it always did, and source marks keep working on all of
+  them. The height estimate (R77) measures every shape and errs high.
+- **R85.** Two more graphics, drawn by deterministic writers only (a model reply carrying
+  one is rejected): `counts` (1 to 4 rows of label, count, a target and an optional
+  stretch, blocks per row against one shared target line, neutral in tone) and `columns`
+  (2 to 26 values as columns, an optional highlighted tail, a dashed usual line and up to
+  two dated notes, one of which may be ahead of the data). Both fit 412 x 714 and 360 x 740;
+  `columns` takes spare height like `spark`, and each row of `counts` has an `aria-label`
+  stating its numbers.
 
 ## 13. Deferred
 

@@ -278,6 +278,8 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 /* Lists: full-bleed stack of rows, 1px rules between. A toned row gets a thick
    left bar in the tone colour (no fill); warn and bad add a marker. */
 .b-list { list-style: none; margin-left: calc(var(--side) * -1); margin-right: calc(var(--side) * -1); padding: 0; border-top: var(--rule); }
+.b-table + .b-list { border-top: 0; }   /* the table's last rule is the list's first */
+.b-key + .b-list { border-top: 0; margin-top: calc(var(--gap-block) * -1); }   /* so is the key block's */
 .b-list li { margin: 0; border-bottom: var(--rule); }
 .b-list .row {
   display: block;
@@ -830,3 +832,99 @@ a.rw .rw-tag { border: var(--rule-thick); font-weight: 800; }
   color: var(--paper); font-size: var(--size-row); font-weight: 800;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* Marked text. A text with a role is a part: the role (and a figure and its caption) in a
+   84px margin, the prose beside it (82px on a narrow phone). A key paragraph is a full-bleed
+   field in the page's own colour between 2px black rules. A doubt is a part with a striped
+   edge. --field is the accent where black text passes 7:1 on it, else a brighter tone of the
+   same hue; never a pale tint (it vanishes on a paper display). The numbers here are the ones
+   site._marked_geom measures. A role with a word wider than its margin (role-wide) sits above
+   the prose; the figure steps down 28, 22, 20, 16px until it fits the margin on one line. */
+.accent-blue { --field: #6fa3ec; }
+.accent-teal { --field: var(--accent); }
+.accent-green { --field: #8fdc7c; }
+.accent-olive { --field: var(--accent); }
+.accent-orange { --field: var(--accent); }
+.accent-brown { --field: #d98a75; }
+.accent-purple { --field: #b48ae6; }
+.accent-magenta { --field: var(--accent); }
+.accent-grey { --field: #a0a0a0; }
+.part-role { margin: 0; font-size: 16px; line-height: 1.2; font-weight: 800; letter-spacing: 0; }
+.b-key { margin: 0 calc(var(--side) * -1) var(--gap-block); padding: 7px var(--side) 9px; background: var(--field, var(--accent)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+.b-key .b-text { margin: 3px 0 0; font-size: 19px; line-height: 1.25; font-weight: 700; }
+.b-part { display: grid; grid-template-columns: 84px minmax(0, 1fr); column-gap: 10px; }
+.b-part + .b-part { border-top: 1px solid var(--ink); padding-top: 7px; }
+.b-part .b-text { margin: 0; font-size: 17px; line-height: 1.35; }
+.part-side { min-width: 0; padding-top: 3px; }
+.part-fig { display: block; font-size: 28px; line-height: 1.05; font-weight: 800; white-space: nowrap; letter-spacing: -.01em; margin-top: 5px; }
+.part-fig.fig-22 { font-size: 22px; }
+.part-fig.fig-20 { font-size: 20px; }
+.part-fig.fig-16 { font-size: 16px; }
+.part-cap { display: block; font-size: 16px; line-height: 1.15; font-weight: 500; margin-top: 2px; overflow-wrap: anywhere; }
+.b-doubt { position: relative; }
+.b-doubt::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 12px; background: repeating-linear-gradient(180deg, var(--ink) 0 8px, var(--paper) 8px 14px); }
+.b-part + .b-doubt::before { top: 10px; }
+.b-doubt .part-side { padding-left: 20px; }
+.role-wide .part-side { display: contents; }
+.role-wide .part-role { grid-column: 1 / -1; padding: 3px 0 3px; }
+.role-wide.b-doubt .part-role { padding-left: 20px; }
+.role-wide .part-num { grid-column: 1; grid-row: 2; }
+.role-wide .b-text { grid-column: 2; grid-row: 2; }
+.role-wide.part-solo .b-text { grid-column: 1 / -1; }
+.role-wide.part-solo.b-doubt .b-text { padding-left: 20px; }
+@media (max-width: 380px) {
+  .b-key .b-text { font-size: 18px; }
+  .b-part { grid-template-columns: 82px minmax(0, 1fr); column-gap: 8px; }
+  .b-part .b-text { font-size: 16px; }
+  .part-fig.fig-n28 { font-size: 28px; }
+  .part-fig.fig-n22 { font-size: 22px; }
+  .part-fig.fig-n20 { font-size: 20px; }
+  .part-fig.fig-n16 { font-size: 16px; }
+  .role-wide-n .part-side { display: contents; }
+  .role-wide-n .part-role { grid-column: 1 / -1; padding: 3px 0 3px; }
+  .role-wide-n.b-doubt .part-role { padding-left: 20px; }
+  .role-wide-n .part-num { grid-column: 1; grid-row: 2; }
+  .role-wide-n .b-text { grid-column: 2; grid-row: 2; }
+  .role-wide-n.part-solo .b-text { grid-column: 1 / -1; }
+  .role-wide-n.part-solo.b-doubt .b-text { padding-left: 20px; }
+}
+
+/* Counts: a row a count, blocks done (the accent) and to go (a 2px outline) against one
+   target line every row shares; past the line a dashed outline is a stretch not reached
+   and a filled block is done past the target. The plot is stretched to the width with
+   non-scaling strokes, the text is an overlay positioned in percent; every height is fixed
+   px (site._counts_px). */
+.b-counts { display: block; }
+.count-row { display: grid; }
+.count-row > svg { grid-area: 1 / 1; display: block; width: 100%; overflow: visible; }
+.count-done { fill: var(--accent); stroke: none; shape-rendering: crispEdges; }
+.count-todo, .count-more { fill: var(--paper); stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.count-more { stroke-dasharray: 6 4; }
+.count-more.count-fine { stroke-dasharray: none; stroke-width: 1.5; }
+.count-line { stroke: var(--ink); stroke-width: 3; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.count-head, .count-stretch, .count-target { font-family: var(--font); fill: var(--ink); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.count-label { font-size: 19px; font-weight: 700; }
+.count-n { font-size: 30px; font-weight: 800; }
+.count-of { font-size: 19px; font-weight: 600; }
+.count-stretch { font-size: 16px; font-weight: 500; }
+.count-target { font-size: 16px; font-weight: 700; }
+
+/* Columns: a column chart that takes spare height like the spark (150px budgeted, 104px
+   on a tight page, 96px at least, 300px at most). A flex column of a top row (fixed px: the notes, and room for the
+   value labels), the plot and an x row (fixed px). Text is in percent and px offsets, so it
+   stays on its column as the width changes; the layout is worked out for the narrowest page
+   (site._columns_layout) and counted by site._columns_px. */
+.blocks:has(.b-columns) { display: flex; flex-direction: column; }
+.b-columns { flex: 1 1 auto; display: flex; flex-direction: column; margin: 0 0 var(--gap-block); }
+.columns-big { flex: 1 1 auto; display: flex; flex-direction: column; margin-top: 4px; }
+.columns-big > svg { display: block; overflow: visible; width: 100%; flex: 0 0 auto; }
+.columns-big > .columns-plot { flex: 1 1 150px; min-height: 96px; max-height: 300px; }
+.fit-tight .columns-big > .columns-plot { flex-basis: 104px; }
+.col-bar { fill: #a8a8a8; stroke: none; }
+.col-bar.col-hi { fill: var(--accent); }
+.col-axis { stroke: var(--ink); stroke-width: 2; shape-rendering: crispEdges; }
+.col-usual { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 8 5; }
+.col-rule { stroke: var(--ink); stroke-width: 2; shape-rendering: crispEdges; }
+.col-value, .col-note, .col-x { font-family: var(--font); font-size: 16px; font-weight: 700; fill: var(--ink); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.col-note, .col-x { font-weight: 500; }
+.col-note.col-note-title, .col-x.col-x-bold { font-weight: 700; }

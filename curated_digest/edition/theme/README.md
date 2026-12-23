@@ -75,6 +75,28 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   styles it by class only.
 - Rows block: `<ul class="b-rows">` of `<li>` holding one `a.rw` (a `goto` with a page, min 56px, full-line tag) or `div.rw` (plus `rw-strong` or `rw-quiet`), each holding `rw-body` (`rw-label`, small caps, one line; `rw-text`) and an optional `rw-tag` (boxed; a full line inside a link, dashed and inert otherwise). An item with an accent adds `rw-acc tile-<accent>` and a decorative `rw-bar` first; one with a trend draws an `svg.spark.rw-spark` (viewBox 72 x 26) in the tag's place; a block with `dated` adds `rw-dated` and swaps the label for `rw-date` (`rw-day` over `rw-num`, 54px column). Boxed ask: `section.b-ask.b-ask-box` (3px border, 10px padding) holding `h2.ask-heading`, `ul.ask-lines` (`ask-lines-one`: no bullet), `p.ask-text` (18px at 1.3, weight 500) and the buttons. 52px rows with a 2px rule above the stack, 1px between; a writer budgets `site.ROW_MIN_PX` and the line heights next to it.
 - Return panel (a channel with `return: true`): `$tiles` is `<div id="today" class="front">` (the front page above) followed by `<section class="return tile-<accent>">` holding `return-head` (a bordered box: `return-tag`, `h2.return-fact` clamped to three lines, optional `p.return-dek`), a `b-rows` and `div.return-choice` of two `a.return-go` (the first also `return-primary`, a filled button; `return-one` on the container when only one is drawn), each a bold `b` over a `span` of minutes. `<main class="tiles">` also has class `has-return`. The default CSS hides `.front` and shows it again as `:target`, hiding the panel with the sibling rule `.front:target ~ .return`, so the front must come first in the markup. Buttons are 60px tall. The catch-up page is an ordinary screen page named `<channel>-1.html`.
+- Marked text: a `text` with a role is not a `p.b-text` alone. A part is
+  `section.b-part` holding `div.part-side` (an `h2.part-role`; with a figure, `div.part-num`
+  holding `span.part-fig` with `fig-28|22|20|16` and, up to 380px, `fig-n28|n22|n20|n16`,
+  and an optional `span.part-cap`) and then the `p.b-text`. `b-doubt` adds the striped
+  edge (a `::before`); `part-solo` marks a part with no figure; `role-wide` (and
+  `role-wide-n` up to 380px) says the renderer measured the role as wider than the margin:
+  the role then spans the row above the figure and prose. A key is `section.b-key` holding
+  an `h2.part-role` and the `p.b-text`, painted with `--field` (set per `accent-*` class:
+  the accent where black text passes, else a brighter tone of it). The role is real text,
+  never CSS content.
+- Counts: `div.b-counts` of `div.count-row` (`role="img"` and an `aria-label` that states the
+  numbers). Each row has a stretched `svg.count-plot` (`count-done`, `count-todo`,
+  `count-more`, `count-fine` for blocks under 9px wide, and the shared `count-line`) and an
+  overlay `svg.count-over` with the text (`count-head` holding `count-label`, `count-n`,
+  `count-of`; `count-stretch`; `count-target`, on the first row only).
+- Columns: `figure.b-columns` with the `spark-head` caption and `div.columns-big`
+  (`role="img"` with an `aria-label` that states the numbers and notes) holding
+  `svg.columns-top` (note text above the columns), `svg.columns-plot` (stretched: `col-bar`,
+  `col-hi` for the highlighted tail, `col-axis`, `col-usual`, `col-rule`; and the text
+  `col-value`, `col-note`) and, with a label, `svg.columns-xrow` (`col-x`, `col-x-bold`).
+  Positions are percentages of the plot, or a px offset from one; like the spark the
+  chart takes the spare page height (96px at least).
 - Navigation: `nav` containing `nav-back` (absent on a first screen, where the bar is two buttons and has class `nav-2`), `nav-home`, `nav-next`; the page count is `$position`, shown in the header band only.
 - Messages: `status`, `notice`, `freshness` (with `freshness-warn` when any card is not OK). Body classes in the default skeletons:
   `page-home`, `page-screen` (the close page adds `page-close`; the In brief and Not useful pages are `page-screen`).
@@ -183,10 +205,10 @@ prose at 1.35, 11px between blocks, a 56px pager with 10px above it, 24px clear 
 the block heights in `theme.css`), so a theme that changes those must keep them close or an
 instance's pages may scroll. Two more pieces of that geometry are in the CSS, and the
 renderer assumes them:
-- a page that is a little over (at most 32px) gets `fit-tight` added to the `$accent`
+- a page that is a little over (at most 32px, 78px with a columns chart) gets `fit-tight` added to the `$accent`
   class list on the body: `--gap-block: 6px`, `--bottom-safe: 16px`, the pager's margin
-  4px. A theme that does not define `.fit-tight` shows
-  that page as it is, and it scrolls by up to 32px.
+  4px, a columns plot 104px at least instead of 150px. A theme that does not define `.fit-tight` shows
+  that page as it is, and it scrolls by up to that much.
 - at 380px wide and under, `.page-screen` sets `--side: 18px` and `--size-prose: 17px`.
 A theme must give text blocks `overflow-wrap: anywhere` (a long token wraps instead of
 scrolling sideways) and keep every tap target at `--target` or more. A screen that fits is
