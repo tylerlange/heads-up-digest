@@ -512,6 +512,11 @@ requirements were added as it was built and keep their numbers.
   distorted). Text blocks and links keep their natural height and a full page is unchanged. Undo:
   delete the "Spare height goes to the rows" block of theme.css (the sparkline keeps its
   non-scaling strokes).
+- **R91.** An `fyi` channel whose card is one screen of plain text or unlinked list rows has no page
+  of its own when its In brief item already says all of it: the screen title and every line equal
+  the tile's fact or detail (case, spacing and a final period aside), and both are shown uncut at
+  both phone sizes. An item with a `warn` or `bad` tone carries the front page's stamp before its
+  name. Undo: make `_said_by_item` return False.
 
 ## 13. Deferred
 

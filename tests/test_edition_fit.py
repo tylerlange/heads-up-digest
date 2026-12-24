@@ -529,7 +529,7 @@ class TestBriefBalance(unittest.TestCase):
 
     @staticmethod
     def pages(n, detail=None):
-        tile = types.SimpleNamespace(detail=detail)
+        tile = types.SimpleNamespace(tone=None, detail=detail)
         briefed = [{"id": f"f{i}"} for i in range(n)]
         cards = {e["id"]: types.SimpleNamespace(tile=tile) for e in briefed}
         return [len(pg) for pg in site._brief_pages(briefed, cards)]
@@ -725,7 +725,7 @@ class TestEveryPageFits(unittest.TestCase):
                 c.goto(srv.url(site._brief_file(k)))
                 need = c.eval(NEED_JS)
                 est = site.BRIEF_CHROME_PX + sum(
-                    site._brief_item_px(cards[e["id"]].tile.detail, size[0], i == 0)
+                    site._brief_item_px(cards[e["id"]].tile, size[0], i == 0)
                     for i, e in enumerate(page))
                 with self.subTest(page=k, size=size):
                     self.assertGreaterEqual(est, need - 1, "estimate under Chrome")

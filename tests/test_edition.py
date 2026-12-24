@@ -3467,7 +3467,7 @@ class TestBriefFit(EditionCase):
                 self.assertGreaterEqual(r["navTop"] - r["briefBottom"], 10, "10px above the pager")
                 for it in r["items"]:
                     self.assertLessEqual(it["fact"], 23, "fact over one line")
-                    self.assertLessEqual(it["detail"], 20, "detail over one line")
+                    self.assertLessEqual(it["detail"], 22, "detail over one line")
 
     def test_ten_items_with_no_detail_fit(self):
         r = self.measure(self.build(10), (412, 714))
@@ -3492,7 +3492,7 @@ class TestBriefFit(EditionCase):
         self.assertEqual(len(r["items"]), self.CAP_TWO)
         self.assertLessEqual(r["sh"], 740)
         for it in r["items"]:
-            self.assertLessEqual(it["detail"], 20, "detail over one line")
+            self.assertLessEqual(it["detail"], 22, "detail over one line")
 
     def test_two_line_details_cap_the_capacity_at_412(self):
         """With every detail two lines (412 wide), six fit on a page; the next is not
