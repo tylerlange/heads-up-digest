@@ -233,6 +233,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .index--compact .row-body .row-fact {   /* beats `.row-body span`; one line */
   display: block; flex: 1 1 0; min-width: 0; -webkit-line-clamp: unset;
   line-height: 1.2; white-space: nowrap; text-overflow: ellipsis;
+  padding-bottom: 3px; margin-bottom: -3px;   /* the clip leaves room for g and y; the row keeps its height */
 }
 .index--compact .row-body .row-note { flex: 0 0 100%; margin-top: 0; }
 

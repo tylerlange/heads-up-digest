@@ -350,6 +350,17 @@ class TestItemSaysAllOfTheCard(unittest.TestCase):
             self.assertRegex(files["brief.html"], r'<div class="brief-item tile-[a-z]+ tone-warn">')
             self.assertEqual(dead_links(files), [])
 
+    def test_a_stamped_item_comes_first_and_the_front_page_row_says_it(self):
+        quiet = [(f"f{i}", "ok", fit.fyi_card(i)) for i in (1, 2)]
+        with tempfile.TemporaryDirectory() as t:
+            files = site_of([("c0", "ok", plain(0))] + quiet + [("pump", "ok", short())], t)[1]
+        self.assertRegex(files["index.html"], r'class="row tile-grey tone-warn row-brief".*?row-fact">Garden pump offline<')
+        names = re.findall(r'brief-fact">([^<]*)', files["brief.html"])
+        self.assertEqual(names[0], "Garden pump offline")
+        with tempfile.TemporaryDirectory() as t:
+            files = site_of([("c0", "ok", plain(0))] + quiet, t)[1]
+        self.assertIn('class="row tile-grey row-brief"', files["index.html"])
+
     def test_a_calm_item_has_no_stamp(self):
         self.assertNotIn("tone-", self.render(short(tone="info"))["brief.html"].split('class="brief"')[1])
 

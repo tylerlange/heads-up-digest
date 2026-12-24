@@ -516,7 +516,8 @@ requirements were added as it was built and keep their numbers.
   of its own when its In brief item already says all of it: the screen title and every line equal
   the tile's fact or detail (case, spacing and a final period aside), and both are shown uncut at
   both phone sizes. An item with a `warn` or `bad` tone carries the front page's stamp before its
-  name. Undo: make `_said_by_item` return False.
+  name and comes first on that page, and the front page's In brief row takes the stamp and says
+  that item's fact in place of the titles. Undo: make `_said_by_item` return False.
 
 ## 13. Deferred
 

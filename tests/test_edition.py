@@ -2959,12 +2959,12 @@ class TestFrontFit(EditionCase):
             self.assertGreaterEqual(row["h"], 30 if compact else 56)
             if compact:
                 self.assertLessEqual(row["h"], 40, "compact row over one line")
-                self.assertLessEqual(row["fact"], 21, "compact fact over one line")   # 17px x 1.2
+                self.assertLessEqual(row["fact"], 24, "compact fact over one line")   # 17px x 1.2, 3px of clip room
             if row["min"] is not None:                                     # long rows only
                 self.assertLessEqual(row["min"], 24, "minutes wrapped")    # one 16px line
                 self.assertGreaterEqual(row["minw"], 24)
             self.assertLessEqual(row["name"], 24, "channel name wrapped")
-            self.assertLessEqual(row["fact"], 21 if compact else 45, "fact over its line limit")
+            self.assertLessEqual(row["fact"], 24 if compact else 45, "fact over its line limit")
             if row["sk"]:   # A fixed cell that never makes the row taller or leaves it
                 self.assertTrue(row["sk"]["in"], "spark outside its row")
                 self.assertLessEqual(row["sk"]["h"], 22 if compact else 26)
