@@ -804,7 +804,7 @@ class TestGraphicsFit(unittest.TestCase):
                 c.goto(srv.url("brief.html"))
                 need = c.eval(fit.NEED_JS)
                 est = site.BRIEF_CHROME_PX + sum(
-                    site._brief_item_px(cards[e["id"]].tile.detail, size[0], i == 0)
+                    site._brief_item_px(cards[e["id"]].tile, size[0], i == 0)
                     for i, e in enumerate(items)) + sum(
                     site._days_px(site._days_of(cards[i]), f) for i, f in forms.items())
                 with self.subTest(items=n, size=size):

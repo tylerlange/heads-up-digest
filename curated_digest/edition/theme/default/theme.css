@@ -200,12 +200,15 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 /* Attention: a stamp, a white chip with black ink, before the name (the lead's
    tag). It survives a reader that flattens the accent. */
 .tone-warn .row-name::before, .tone-bad .row-name::before,
+.tone-warn .brief-name::before, .tone-bad .brief-name::before,
 .lead.tone-warn .lead-tag::before, .lead.tone-bad .lead-tag::before {
   display: inline-block; border: 2px solid var(--ink); padding: 1px 4px; margin-right: 6px; line-height: 1;
   background: var(--paper); color: var(--ink); font-weight: 900; letter-spacing: 0;
 }
 .tone-warn .row-name::before, .lead.tone-warn .lead-tag::before { content: "!"; }
 .tone-bad .row-name::before, .lead.tone-bad .lead-tag::before { content: "\00d7"; }
+.tone-warn .brief-name::before { content: "!"; }
+.tone-bad .brief-name::before { content: "\00d7"; }
 @media (max-width: 380px) {
   .lead { padding: 8px 10px 9px; }
 }
@@ -230,6 +233,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .index--compact .row-body .row-fact {   /* beats `.row-body span`; one line */
   display: block; flex: 1 1 0; min-width: 0; -webkit-line-clamp: unset;
   line-height: 1.2; white-space: nowrap; text-overflow: ellipsis;
+  padding-bottom: 3px; margin-bottom: -3px;   /* the clip leaves room for g and y; the row keeps its height */
 }
 .index--compact .row-body .row-note { flex: 0 0 100%; margin-top: 0; }
 
@@ -269,7 +273,7 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .brief-body span { display: block; min-width: 0; overflow-wrap: anywhere; }
 .brief-body .brief-name { font-size: var(--size-small); line-height: 1.1; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brief-body .brief-fact { font-size: 17px; line-height: 1.3; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.brief-body .brief-detail { font-size: var(--size-small); line-height: 1.15; font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.brief-body .brief-detail { font-size: var(--size-small); line-height: 1.15; font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: 2px; margin-bottom: -2px; }
 @media (max-width: 380px) { .brief-body .brief-detail { -webkit-line-clamp: 1; } }   /* A row is as tall at 360 as at 412 */
 
 .blocks { flex: 1 0 auto; }

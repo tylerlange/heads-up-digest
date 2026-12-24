@@ -2920,11 +2920,32 @@ def _fyi(e, cards) -> bool:
     return (e["id"] in cards and cards[e["id"]].tile.fyi is True and not _not_ok(e))
 
 
-def _brief_row(briefed) -> str:
+def _briefed(chans, cards) -> list:
+    """The fyi channels in edition order, the ones with an attention stamp first (R91)."""
+    return sorted((e for e in chans if _fyi(e, cards)), key=lambda e: cards[e["id"]].tile.tone not in STAMPS)
+
+
+def _brief_line(briefed, cards) -> str:
+    """What the In brief row says: the channels' titles, or only the facts of its stamped items
+    when there are any (the titles after them would cut the fact on a narrow phone)."""
+    stamped = [_row_fact(e["title"], cards[e["id"]].tile.fact) for e in briefed
+               if cards[e["id"]].tile.tone in STAMPS]
+    return ", ".join(stamped or [e["title"] for e in briefed])
+
+
+def _brief_tone(briefed, cards):
+    """The stamp the In brief row carries: the strongest of its items', or None."""
+    tones = {cards[e["id"]].tile.tone for e in briefed}
+    return next((t for t in ("bad", "warn") if t in tones), None)
+
+
+def _brief_row(briefed, cards) -> str:
     """The last index row, a link to the In brief page. The fact is the titles
-    of the fyi channels; CSS clamps it like any fact. Neutral accent, no stamp."""
-    titles = ", ".join(e["title"] for e in briefed)
-    return (f'<a class="row tile-{BRIEF_ACCENT} row-brief" href="{BRIEF_FILE}">'
+    of the fyi channels; CSS clamps it like any fact. Neutral accent; when an item on
+    that page carries a stamp, the row takes it and says that item's fact instead."""
+    titles = _brief_line(briefed, cards)
+    tone = _brief_tone(briefed, cards)
+    return (f'<a class="row tile-{BRIEF_ACCENT}{_tone(tone) if tone else ""} row-brief" href="{BRIEF_FILE}">'
             '<span class="row-bar" aria-hidden="true"></span><span class="row-body">'
             f'<span class="row-name">{BRIEF_TITLE}</span>'
             f'<span class="row-fact">{_e(titles)}</span></span></a>')
@@ -2989,10 +3010,11 @@ def _index_row_px(e, cards, compact, vw) -> float:
 
 
 def _brief_row_px(titles, vw, compact) -> float:
+    """Its height with a stamp or without: the 3px a stamp adds are always counted."""
     if compact:
-        return ROW_MIN_COMPACT_PX + 1
+        return max(ROW_MIN_COMPACT_PX, 6 + 19.2 + 3) + 1
     w = vw - 2 * _side(vw) - 8 - ROW_GAP_PX
-    return max(ROW_MIN_ROOMY_PX, 4 + 19.2 + 20.4 * min(ROW_LINES, _wrap(titles, w, 17, True))) + 1
+    return max(ROW_MIN_ROOMY_PX, 4 + 19.2 + 3 + 20.4 * min(ROW_LINES, _wrap(titles, w, 17, True))) + 1
 
 
 def _front_px(vw, fresh_ok, lead_px, rows, briefed_titles, compact, cards) -> float:
@@ -3020,7 +3042,7 @@ def _front_plan(chans, cards, fresh_ok=True) -> _Front:
     screen of plain paragraphs has them drawn in its block in place of the detail line when the
     whole front page fits both phone sizes, with the normal index and then with the compact one
     (R88); a lead that does not fit is as any other, and one with no detail then is no lead."""
-    briefed = [e for e in chans if _fyi(e, cards)]
+    briefed = _briefed(chans, cards)
     listed = [e for e in chans if not _fyi(e, cards)]
     for e in listed:
         if e.get("lead") is not True or e["id"] not in cards:
@@ -3031,7 +3053,7 @@ def _front_plan(chans, cards, fresh_ok=True) -> _Front:
         if paras:
             card = cards[e["id"]]
             headline = _lead_inline_headline(e, card, paras)
-            titles = ", ".join(x["title"] for x in briefed)
+            titles = _brief_line(briefed, cards)
             for form in ([compact] if compact else [False, True]):
                 if all(_front_px(vw, fresh_ok, _lead_inline_px(vw, e, card, headline, paras),
                                  others, titles, form, cards) <= vh - FRONT_SLACK_PX
@@ -3052,14 +3074,14 @@ def _front(chans, cards, fresh_ok=True, plan=None) -> str:
     out = _lead_block(plan.lead, cards, plan.inline) if plan.lead else ""
     rows = [_index_row(e, cards, plan.compact) for e in plan.others]
     if plan.briefed:
-        rows.append(_brief_row(plan.briefed))
+        rows.append(_brief_row(plan.briefed, cards))
     cls = "index" + (" index--compact" if plan.compact else "")
     return out + (f'<div class="{cls}">{"".join(rows)}</div>' if rows else "")
 
 
 def _brief_item(e, cards, link=True) -> str:
     """One fyi channel on the In brief page, one link to its first screen (a plain block when
-    the channel has no page, R89):
+    the channel has no page, R89, R91; a warn or bad tone puts the stamp before the name):
     accent bar, the channel title, the tile fact on one line, the tile detail (two
     lines at most) when there is one. The fact loses a leading channel name as on a row."""
     c = cards[e["id"]]
@@ -3069,7 +3091,8 @@ def _brief_item(e, cards, link=True) -> str:
     if detail:
         body += f'<span class="brief-detail">{_e(detail)}</span>'
     tag, attrs = ("a", f' href="{_e(_screen_file(e["id"], 1))}"') if link else ("div", "")
-    return (f'<{tag} class="brief-item tile-{_e(_accent(e))}"{attrs}>'
+    tone = _tone(c.tile.tone) if c.tile.tone in STAMPS else ""
+    return (f'<{tag} class="brief-item tile-{_e(_accent(e))}{tone}"{attrs}>'
             f'<span class="brief-bar" aria-hidden="true"></span>'
             f'<span class="brief-body">{body}</span></{tag}>')
 
@@ -3833,14 +3856,15 @@ def _brief_file(n) -> str:
 
 
 BRIEF_CHROME_PX = HEAD_PX + 2 + 10 + NAV_BORDER_PX + 24   # band, padding, pager margin, pager, foot
+BRIEF_STAMP_PX = 24   # the name line with the attention stamp before it
 BRIEF_SLACK_PX = 1    # the rows are exact to 0.2px
 
 
-def _brief_item_px(detail, vw, first) -> float:
-    """One In brief item: the name and the fact are one line each, the detail at most two
-    (one on a narrow phone, so a row is as tall at 360 as at 412)."""
-    h = 9 + 17.6 + 22.1
-    detail = (detail or "").strip()
+def _brief_item_px(tile, vw, first) -> float:
+    """One In brief item: the name (taller with a stamp) and the fact are one line each, the detail
+    at most two (one on a narrow phone, so a row is as tall at 360 as at 412)."""
+    h = 9 + (BRIEF_STAMP_PX if tile.tone in STAMPS else 17.6) + 22.1
+    detail = (tile.detail or "").strip()
     if detail:
         h += 18.4 * (1 if vw <= NARROW_PX else min(2, _wrap(detail, vw - 2 * _side(vw) - 18, 16)))
     return max(48.0, h + (0 if first else 1))
@@ -3862,11 +3886,37 @@ def _days_only(e, card) -> bool:
             and not card.screens[0].react and not _not_ok(e))
 
 
+def _said_by_item(e, card) -> bool:
+    """The card is one screen of plain text or unlinked list rows, and its title and every line
+    are already the tile's fact or detail, each shown uncut at both phone sizes: a page of its
+    own would be that item again on an empty page (R91)."""
+    if len(card.screens) != 1 or card.screens[0].react or _not_ok(e):
+        return False
+    fact, detail = card.tile.fact, card.tile.detail or ""
+    if any(_wrap(_row_fact(e["title"], fact), vw - 2 * _side(vw) - 18, 17 * 1.1) > 1
+           or _wrap(detail, vw - 2 * _side(vw) - 18, 16) > 1 for vw, _ in FIT_VIEWPORTS):
+        return False
+    lines = [card.screens[0].title]
+    for b in card.screens[0].blocks:
+        if isinstance(b, cardmod.Text) and not (b.role or b.figure or b.caption or b.mark):
+            lines.append(b.text)
+        elif isinstance(b, cardmod.ListBlock) and not any(i.url for i in b.items):
+            lines += [i.text for i in b.items]
+        else:
+            return False
+
+    def norm(t):
+        return " ".join(t.split()).rstrip(".").casefold()
+    return {norm(t) for t in lines} <= {norm(fact), norm(detail)}
+
+
 def _brief_pageless(items, cards, graphics) -> set:
-    """The ids of one In brief page's items whose graphic is drawn there in full or compact
-    form and whose card holds nothing else: they get no page of their own (R89)."""
+    """The ids of one In brief page's items that get no page of their own: the graphic is drawn
+    there in full or compact form and the card holds nothing else (R89), or the item already
+    says all of the card (R91)."""
     return {e["id"] for e in items
-            if (graphics or {}).get(e["id"]) in ("full", "compact") and _days_only(e, cards[e["id"]])}
+            if ((graphics or {}).get(e["id"]) in ("full", "compact") and _days_only(e, cards[e["id"]]))
+            or _said_by_item(e, cards[e["id"]])}
 
 
 def _brief_graphics(items, cards) -> dict:
@@ -3879,7 +3929,7 @@ def _brief_graphics(items, cards) -> dict:
         return {}
 
     def fits(forms):
-        return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile.detail, vw, k == 0)
+        return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile, vw, k == 0)
                                          for k, e in enumerate(items))
                    + sum(_days_px(_days_of(cards[i]), f) for i, f in forms.items())
                    <= vh - BRIEF_SLACK_PX for vw, vh in FIT_VIEWPORTS)
@@ -3899,7 +3949,7 @@ def _brief_pages(briefed, cards):
     """The fyi channels as lists, one per In brief page, each of which fits both
     phone sizes."""
     def fits(items):
-        return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile.detail, vw, k == 0)
+        return all(BRIEF_CHROME_PX + sum(_brief_item_px(cards[e["id"]].tile, vw, k == 0)
                                          for k, e in enumerate(items)) <= vh - BRIEF_SLACK_PX
                    for vw, vh in FIT_VIEWPORTS)
     pages, cur = [], []
@@ -4487,13 +4537,13 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     if ret and not any(e["id"] in cards for e in chans):
         ret = None   # Nothing to go on to, so no panel to choose with
     live = [e for e in chans if e["id"] in cards]
-    briefed = [e for e in live if _fyi(e, cards)]
+    briefed = _briefed(live, cards)
     listed = [e for e in live if not _fyi(e, cards)]
     brief_pages = _brief_pages(briefed, cards)      # In brief is paged like a card
     brief_of = {e["id"]: _brief_file(k) for k, pg in enumerate(brief_pages, 1) for e in pg}
     brief_gfx = [_brief_graphics(pg, cards) for pg in brief_pages]
     # A channel whose whole card the front page or the In brief page already draws has no page
-    # of its own (R88, R89): nothing links to it and no chain passes through it.
+    # of its own (R88, R89, R91): nothing links to it and no chain passes through it.
     pageless = ({plan.lead["id"]} if plan.inline else set())
     for pg, gfx in zip(brief_pages, brief_gfx):
         pageless |= _brief_pageless(pg, cards, gfx)

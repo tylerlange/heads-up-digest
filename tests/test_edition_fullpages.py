@@ -1,4 +1,4 @@
-"""Pages that are full, and pages that are not (R88, R89, R90).
+"""Pages that are full, and pages that are not (R88 to R91).
 
 A lead whose card is one screen of plain paragraphs may be drawn on the front page with no
 page of its own (`inline`); a forecast the In brief page already draws in full has no page of
@@ -327,6 +327,60 @@ class TestBriefGraphicDrawnOnce(unittest.TestCase):
         self.assertEqual(dead_links(files), [])
 
 
+def short(blocks=None, title="Garden pump offline", fact="Garden pump offline",
+          detail="Check the outdoor outlet", tone="warn", **kw):
+    c = fit.card("pump", (title, blocks or [{"type": "text", "text": "Check the outdoor outlet."}]), fyi=True)
+    c["tile"].update(fact=fact, detail=detail, tone=tone)
+    c["screens"][0].update(kw)
+    return c
+
+
+class TestItemSaysAllOfTheCard(unittest.TestCase):
+    """R91: a page that would only repeat its In brief item is not built."""
+
+    def render(self, card):
+        with tempfile.TemporaryDirectory() as t:
+            return site_of([("c0", "ok", plain(0)), ("pump", "ok", card)], t)[1]
+
+    def test_no_page_when_the_item_says_it_all(self):
+        rows = [{"type": "list", "items": [{"text": "Check the outdoor outlet", "tone": "warn"}]}]
+        for card in (short(), short(rows)):
+            files = self.render(card)
+            self.assertNotIn("pump-1.html", "".join(files.values()))
+            self.assertRegex(files["brief.html"], r'<div class="brief-item tile-[a-z]+ tone-warn">')
+            self.assertEqual(dead_links(files), [])
+
+    def test_a_stamped_item_comes_first_and_the_front_page_row_says_it(self):
+        quiet = [(f"f{i}", "ok", fit.fyi_card(i)) for i in (1, 2)]
+        with tempfile.TemporaryDirectory() as t:
+            files = site_of([("c0", "ok", plain(0))] + quiet + [("pump", "ok", short())], t)[1]
+        self.assertRegex(files["index.html"], r'class="row tile-grey tone-warn row-brief".*?row-fact">Garden pump offline<')
+        names = re.findall(r'brief-fact">([^<]*)', files["brief.html"])
+        self.assertEqual(names[0], "Garden pump offline")
+        with tempfile.TemporaryDirectory() as t:
+            files = site_of([("c0", "ok", plain(0))] + quiet, t)[1]
+        self.assertIn('class="row tile-grey row-brief"', files["index.html"])
+
+    def test_a_calm_item_has_no_stamp(self):
+        self.assertNotIn("tone-", self.render(short(tone="info"))["brief.html"].split('class="brief"')[1])
+
+    def test_anything_more_keeps_the_page(self):
+        line = {"type": "text", "text": "Check the outdoor outlet."}
+        long = "Check the outdoor outlet behind the shed and then the timer in the garage cupboard"
+        for name, card in {
+            "another line": short([line, {"type": "text", "text": "It ran until Tuesday."}]),
+            "a title of its own": short(title="The pump by the shed"),
+            "a role": short([{**line, "role": "Needs a look"}]),
+            "a link": short([{"type": "list", "items": [{"text": "Check the outdoor outlet", "url": "https://example.org/"}]}]),
+            "a detail the item cuts": short([{"type": "text", "text": long}], detail=long),
+        }.items():
+            with self.subTest(name):
+                files = self.render(card)
+                self.assertIn('href="pump-1.html"', files["brief.html"])
+                self.assertIn("pump-1.html", files)
+                self.assertEqual(dead_links(files), [])
+
+
 class TestEveryLinkResolves(unittest.TestCase):
     """No dead link in a built site: the whole fictional sweep of the fit tests, and the shapes
     this change adds."""
@@ -464,6 +518,37 @@ class TestBriefPageFits(unittest.TestCase):
                     with self.subTest(items=n, size=size):
                         self.assertLessEqual(r["h"], size[1])
                         self.assertEqual(r["small"], [])
+
+
+    def test_a_stamped_item_is_estimated_high_and_shows_its_text_uncut(self):
+        ents = [("wx", "ok", wx())]
+        for i in range(3):
+            c = short(fact=f"Garden pump {i} is offline", title=f"Garden pump {i} is offline")
+            c["channel"] = f"p{i}"
+            ents.append((f"p{i}", "ok", c))
+        with tempfile.TemporaryDirectory() as t:
+            out, files = site_of(ents, t)
+            self.assertNotIn("p1-1.html", files)
+            _, cards = site._load(Path(t) / "ed" / fit.DAY)
+            srv = browser.SiteServer(out)
+            self.addCleanup(srv.close)
+            for size in SIZES:
+                c = browser.Chrome(_chrome(), size)
+                self.addCleanup(c.close)
+                c.goto(srv.url("brief.html"))
+                got = json.loads(c.eval("""JSON.stringify({h: document.documentElement.scrollHeight,
+                  items: [...document.querySelectorAll('.brief-item.tone-warn')].map(e => e.getBoundingClientRect().height),
+                  cut: [...document.querySelectorAll('.brief-body > *')].filter(e => e.scrollWidth > e.clientWidth
+                        || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent),
+                  stamp: getComputedStyle(document.querySelector('.tone-warn .brief-name'), '::before').content})"""))
+                with self.subTest(size=size):
+                    self.assertLessEqual(got["h"], size[1])
+                    self.assertEqual(got["cut"], [])
+                    self.assertEqual(got["stamp"], '"!"')
+                    for h in got["items"]:
+                        est = site._brief_item_px(cards["p0"].tile, size[0], False)
+                        self.assertGreaterEqual(est, h - 0.2)
+                        self.assertLessEqual(est - h, 6)
 
 
 def mk_quotes_page(n, before=0, after=0, chips=True):
