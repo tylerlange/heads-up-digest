@@ -3288,11 +3288,11 @@ def _quotes_px(b, vw, w) -> float:
         if compact and not narrow:
             head = 26.4          # name and value share a line
         elif compact:
-            head = 20.4 + 25.2
+            head = 22.1 + 25.2
         else:
             head = 19.2 + 30.8
-        gap = 12 if narrow and compact else 10 if compact else 14
-        room = w - 28 - (98 if compact and not narrow and i.spark else 0)   # the spark spans both rows
+        gap = 12 if narrow and compact else 6 if compact else 14
+        room = w - 28 - (80 if compact and not narrow and i.spark else 0)   # the spark spans both rows
         chg = ((0 if compact else 1) + 19.2 * _chip_lines(i.changes, room, gap)
                if i.changes else 0)
         total += pad + head + chg
@@ -3839,7 +3839,7 @@ BRIEF_SLACK_PX = 1    # the rows are exact to 0.2px
 def _brief_item_px(detail, vw, first) -> float:
     """One In brief item: the name and the fact are one line each, the detail at most two
     (one on a narrow phone, so a row is as tall at 360 as at 412)."""
-    h = 9 + 17.6 + 19.55
+    h = 9 + 17.6 + 22.1
     detail = (detail or "").strip()
     if detail:
         h += 18.4 * (1 if vw <= NARROW_PX else min(2, _wrap(detail, vw - 2 * _side(vw) - 18, 16)))

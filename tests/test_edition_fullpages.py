@@ -560,6 +560,47 @@ class TestQuotesFillThePage(unittest.TestCase):
                     self.assertLessEqual(sum(now["rows"]) - sum(nat["rows"]), max(0, nat["spare"]) + 1,
                                          "rows grew by more than the page had to give")
 
+    def test_changes_that_fit_one_line_stay_on_one_line_and_rows_are_equally_tall(self):
+        card = mk_quotes_page(5)
+        for k, (day, month) in enumerate((("+0.8%", "+1.7%"), ("0.00 pt", "+0.10 pt"), ("-2.0%", "-23.2%"),
+                                          ("+1.2%", "-9.7%"), ("+0.8%", "+1.9%"))):
+            card["screens"][0]["blocks"][0]["items"][k]["changes"] = [
+                {"label": "day", "text": day, "dir": "flat" if day.startswith("0") else "up"},
+                {"label": "month", "text": month, "dir": "up"}]
+        srv, _ = self.site(card)
+        for size in SIZES:
+            c = self.chrome(size)
+            c.goto(srv.url("mk-1.html"))
+            got = json.loads(c.eval("""JSON.stringify({
+              chg: [...document.querySelectorAll('.q-changes')].map(e => e.getBoundingClientRect().height),
+              rows: [...document.querySelectorAll('.q')].map(e => e.getBoundingClientRect().height)})"""))
+            with self.subTest(size=size):
+                self.assertLess(max(got["chg"]), 25, "a changes line wrapped")
+                self.assertLessEqual(max(got["rows"]) - min(got["rows"]), 1.5)
+
+    def test_a_grown_row_centres_its_two_text_lines_as_one_group(self):
+        srv, _ = self.site(mk_quotes_page(4))
+        c = self.chrome(SIZES[0])
+        c.goto(srv.url("mk-1.html"))
+        got = json.loads(c.eval("""JSON.stringify((() => { const q = document.querySelector('.q').getBoundingClientRect(),
+          n = document.querySelector('.q-name').getBoundingClientRect(), g = document.querySelector('.q-changes').getBoundingClientRect();
+          return {above: n.top - q.top, below: q.bottom - g.bottom, hole: g.top - n.bottom}; })())"""))
+        self.assertLess(abs(got["above"] - got["below"]), 6)
+        self.assertLess(got["hole"], 12)
+
+    def test_text_that_is_clipped_has_room_for_its_descenders(self):
+        """The brief fact and a compact quote's name are clipped (ellipsis); a line under 1.25
+        cut the tails of g and y."""
+        srv, _ = self.site(mk_quotes_page(4))
+        for size in SIZES:
+            c = self.chrome(size)
+            c.goto(srv.url("mk-1.html"))
+            lh = json.loads(c.eval("""JSON.stringify(['.q-name'].map(s => { const e = getComputedStyle(document.querySelector(s));
+              return parseFloat(e.lineHeight) / parseFloat(e.fontSize); }))"""))
+            self.assertGreaterEqual(lh[0], 1.28)
+        css = (Path(channels.DEFAULT_THEME) / "theme.css").read_text()
+        self.assertRegex(css, r"\.brief-body \.brief-fact \{[^}]*line-height: 1\.3")
+
     def test_the_sparkline_stroke_is_not_distorted_when_the_row_grows(self):
         srv, _ = self.site(mk_quotes_page(4))
         for size in SIZES:

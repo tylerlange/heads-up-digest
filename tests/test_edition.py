@@ -3466,7 +3466,7 @@ class TestBriefFit(EditionCase):
                 self.assertLessEqual(r["sh"], size[1], "the page scrolls")
                 self.assertGreaterEqual(r["navTop"] - r["briefBottom"], 10, "10px above the pager")
                 for it in r["items"]:
-                    self.assertLessEqual(it["fact"], 21, "fact over one line")
+                    self.assertLessEqual(it["fact"], 23, "fact over one line")
                     self.assertLessEqual(it["detail"], 20, "detail over one line")
 
     def test_ten_items_with_no_detail_fit(self):
@@ -3481,7 +3481,7 @@ class TestBriefFit(EditionCase):
                 r = self.measure(files, size)
                 self.assertEqual(r["over"], [])
                 for it in r["items"]:
-                    self.assertLessEqual(it["fact"], 21)
+                    self.assertLessEqual(it["fact"], 23)
                     self.assertLessEqual(it["detail"], 40)   # 16px x 1.2 x 2 lines
 
     def test_a_detail_is_one_line_on_a_narrow_phone(self):
