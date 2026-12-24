@@ -131,6 +131,8 @@ def build(date, *, cfg=None, now=None) -> dict:
                  "status": "ok", "stale_since": None, "error": None}
         if ch.lead:
             entry["lead"] = True
+            if ch.inline:
+                entry["inline"] = True
         if not ch.end_feedback:  # Left out of the end-page ask; stored only when false
             entry["end_feedback"] = False
         if ch.returns:      # Laid out as the Home panel and the catch-up page, stored only when set

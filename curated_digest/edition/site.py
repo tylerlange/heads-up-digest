@@ -136,7 +136,7 @@ def _trend(values) -> str:
     return "up" if values[-1] > values[0] else "down" if values[-1] < values[0] else "flat"
 
 
-def _spark_svg(values, w, h, pad, cls, label, *, dot=4.5, decor=False) -> str:
+def _spark_svg(values, w, h, pad, cls, label, *, dot=4.5, decor=False, stretch=False) -> str:
     """The small sparkline of a quotes row: one polyline in a fixed viewBox,
     last point marked, no axes, no text. Card text reaches the SVG only through
     `_e` in aria-label. The full chart of a `spark` block is `_spark_chart`.
@@ -144,7 +144,9 @@ def _spark_svg(values, w, h, pad, cls, label, *, dot=4.5, decor=False) -> str:
     dropped at the design gate: five stacked rows of hairlines read as noise).
     `decor` is for the front page's mini trends (tile.trend): the row already
     states the fact in text, so the svg is hidden from readers and carries no
-    label."""
+    label. `stretch` is for a sparkline that grows with its row (quotes): the plot is stretched
+    to its box (preserveAspectRatio="none"), so the last point is a round-capped stroke of no
+    length that the stylesheet keeps round, not a circle that would be drawn as an ellipse."""
     lo, hi = min(values), max(values)
     span = (hi - lo) or 1.0
     n = len(values)
@@ -158,10 +160,13 @@ def _spark_svg(values, w, h, pad, cls, label, *, dot=4.5, decor=False) -> str:
     area = f"{line} {_n(pts[-1][0])},{base} {_n(pts[0][0])},{base}"
     aria = (' aria-hidden="true"' if decor else
             f' role="img" aria-label="{_e(f"{label}: from {_label_num(values[0])} to {_label_num(values[-1])}")}"')
-    return (f'<svg class="{cls}" viewBox="0 0 {w} {h}"{aria} focusable="false">'
+    end = f"{_n(pts[-1][0])},{_n(pts[-1][1])}"
+    mark = (f'<polyline class="spark-pip-halo" points="{end} {end}"/><polyline class="spark-pip" points="{end} {end}"/>'
+            if stretch else f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="{dot}"/>')
+    fit = ' preserveAspectRatio="none"' if stretch else ""
+    return (f'<svg class="{cls}" viewBox="0 0 {w} {h}"{fit}{aria} focusable="false">'
             f'<polygon class="spark-area" points="{area}"/>'
-            f'<polyline class="spark-line" points="{line}"/>'
-            f'<circle class="spark-dot" cx="{_n(pts[-1][0])}" cy="{_n(pts[-1][1])}" r="{dot}"/></svg>')
+            f'<polyline class="spark-line" points="{line}"/>{mark}</svg>')
 
 
 def _quotes(b) -> str:
@@ -169,7 +174,8 @@ def _quotes(b) -> str:
     for i in b.items:
         chips = "".join(_chip(c.dir, c.text, c.label, c.tone) for c in i.changes)
         spark = (_spark_svg(i.spark, 120, 48, 6,
-                              f"spark q-spark {_ct(i.tone)} {_dir_cls(_trend(i.spark))}", i.name)
+                              f"spark q-spark {_ct(i.tone)} {_dir_cls(_trend(i.spark))}", i.name,
+                              stretch=True)
                  if i.spark else "")
         rows.append(
             f'<li class="q{" q-nospark" if not spark else ""}">'
@@ -179,6 +185,8 @@ def _quotes(b) -> str:
             + spark + "</li>")
     # 4 or more rows use the compact band.
     cls = "b-quotes q-compact" if len(b.items) >= 4 else "b-quotes"
+    if len(b.items) >= 4 and not any(i.changes for i in b.items):
+        cls += " q-bare"     # its rows are shorter, so the stylesheet lets them grow less
     return f'<ul class="{cls}">{"".join(rows)}</ul>'
 
 
@@ -2720,22 +2728,26 @@ def read_minutes(card) -> int:
     return max(1, -(-_words(card.screens) // READ_WORDS_PER_MIN))
 
 
-def _lead(chans, cards):
-    """The lead channel is the first `lead: true` entry that has a card
-    and a tile detail (the block is a headline plus a dek). One that is
-    unavailable or has no detail stays in the index as an ordinary row; no other
-    channel is promoted in its place. A sat-out lead is not in `chans`."""
-    for e in chans:
-        if e.get("lead") is True and e["id"] in cards and _dek(cards[e["id"]]):
-            return e
-    return None
-
-
 def _dek(card) -> str:
     """The lead's dek: the tile detail, unless it only states the read time the
     tag already carries ("16 min read")."""
     d = (card.tile.detail or "").strip()
     return "" if DECLARED_READ_RE.fullmatch(d) else d
+
+
+def _inline_text(e, card):
+    """The paragraphs a lead may carry on the front page in place of its detail line, or None
+    (R88): the channel opted in (`inline`), it is healthy, and its card is one screen of plain
+    paragraphs only (no role, figure, mark, ask, link, reaction row or chart) and nothing else."""
+    if e.get("inline") is not True or e.get("lead") is not True or _not_ok(e) or len(card.screens) != 1:
+        return None
+    s = card.screens[0]
+    if s.react or s.react_then or not s.blocks:
+        return None
+    if not all(isinstance(b, cardmod.Text) and b.role is None and b.figure is None
+               and b.caption is None and b.mark is None for b in s.blocks):
+        return None
+    return [b.text for b in s.blocks]
 
 
 def _row_fact(title, fact) -> str:
@@ -2826,18 +2838,23 @@ def _spark_fits(title, fact, stamp, mins_text, compact) -> bool:
             <= min(_wrap_lines(fact, bare, _FACT_MAP, ROW_FACT_PX), ROW_LINES))
 
 
-def _lead_block(e, cards) -> str:
+def _lead_block(e, cards, inline=None) -> str:
     """The day's headline as one bordered block, one link to the channel's
     first page. A tone adds a stamp to the tag, nothing else. A tile `trend`
-    adds a mini sparkline at the right of the dek line."""
+    adds a mini sparkline at the right of the dek line. With `inline` (headline, paragraphs)
+    the block is a plain div that holds the channel's whole text in place of the dek line (R88):
+    nothing in it leads anywhere, and it has no sparkline."""
     c = cards[e["id"]]
     cls = f"lead tile-{_e(_accent(e))}" + (_tone(c.tile.tone) if c.tile.tone in STAMPS else "")
-    if c.tile.trend:
+    if c.tile.trend and not inline:
         cls += " lead--spark"
     mins = read_minutes(c)
     tag = _e(e["title"]) + (f" \u00b7 {mins} min" if mins >= SHOW_MINUTES_FROM else "")
     inner = (f'<span class="lead-tag">{tag}</span>'
-             f'<span class="lead-fact">{_e(c.tile.fact)}</span>')
+             f'<span class="lead-fact">{_e(inline[0] if inline else c.tile.fact)}</span>')
+    if inline:
+        inner += "".join(f'<p class="lead-text">{_e(t)}</p>' for t in inline[1])
+        return f'<div class="{cls} lead--inline">{inner}</div>'
     # The dek is dropped when it only states the read time the tag already carries.
     if _dek(c):
         inner += f'<span class="lead-detail">{_e(_dek(c))}</span>'
@@ -2846,6 +2863,14 @@ def _lead_block(e, cards) -> str:
     if c.tile.trend:   # Decoration of the stated fact, so hidden from readers
         inner += _spark_svg(c.tile.trend, *LEAD_SPARK, "spark lead-spark", None, dot=4, decor=True)
     return f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{inner}</a>'
+
+
+def _row_spark(e, c, compact) -> bool:
+    """Whether a row draws its mini sparkline (tile.trend, and the text fits beside it)."""
+    mins = read_minutes(c)
+    return bool(c.tile.trend) and _spark_fits(
+        e["title"], _row_fact(e["title"], c.tile.fact), c.tile.tone in STAMPS,
+        f"{mins} m" if mins >= SHOW_MINUTES_FROM else "", compact)
 
 
 def _index_row(e, cards, compact=False) -> str:
@@ -2869,8 +2894,7 @@ def _index_row(e, cards, compact=False) -> str:
     cell = f'<span class="row-min">{mins} m</span>' if mins >= SHOW_MINUTES_FROM else ""
     spark = ""
     # A mini trend between the text and the minutes, only where the text fits beside it
-    if c.tile.trend and _spark_fits(e["title"], _row_fact(e["title"], c.tile.fact),
-                                    c.tile.tone in STAMPS, f"{mins} m" if cell else "", compact):
+    if _row_spark(e, c, compact):
         cls += " row--spark" + (" row--min" if cell else "")
         spark = _spark_svg(c.tile.trend, *ROW_SPARK, "spark row-spark", None, dot=3.5, decor=True)
     return (f'<a class="{cls}" href="{_e(_screen_file(e["id"], 1))}">{bar}'
@@ -2906,27 +2930,136 @@ def _brief_row(briefed) -> str:
             f'<span class="row-fact">{_e(titles)}</span></span></a>')
 
 
-def _front(chans, cards) -> str:
+# The front page's height, estimated like a card page so that a lead can carry its text (R88).
+# Numbers are the default theme's (theme.css "Front page"); tests.test_edition_fit pins the
+# estimate against Chrome. Like every estimate here it errs high.
+LEAD_FACT_LINE_PX = 29.12      # 26px at 1.12
+LEAD_FACT_MAX_LINES = 3        # the clamp
+LEAD_TEXT_LINE_PX = 22.1       # 17px at 1.3
+LEAD_TEXT_GAP_PX = 6           # between paragraphs
+LEAD_CHROME_PX = 6 + 8 + 10 + 20 + 3 + 4 + 8   # borders, padding, tag, fact margin and padding, margin below
+LEAD_STAMP_PX = 4              # the stamp before the tag is a little taller than the line
+ROW_MIN_ROOMY_PX, ROW_MIN_COMPACT_PX = 56, 38
+FRONT_SLACK_PX = 4          # kept clear below the estimate (FIT_SLACK_PX and a little more)
+
+
+def _lead_inner_w(vw) -> float:
+    return vw - 2 * _side(vw) - 6 - 2 * (10 if vw <= NARROW_PX else 12)
+
+
+def _lead_inline_headline(e, card, paras):
+    """The inline lead's headline: the screen title when it is not just the channel's name and
+    takes two lines at most at both phone sizes, else the tile fact (which the block clamps at
+    three lines)."""
+    title = card.screens[0].title.strip()
+    redundant = (title.casefold() in (e["title"].strip().casefold(), "today")
+                 or title.casefold() in {f"{e['title'].strip().casefold()} {w}" for w in GENERIC_TITLE_WORDS})
+    if title and not redundant and all(_wrap(title, _lead_inner_w(vw), 26, True) <= 2
+                                       for vw, _vh in FIT_VIEWPORTS):
+        return title
+    return card.tile.fact
+
+
+def _lead_inline_px(vw, e, card, headline, paras) -> float:
+    w = _lead_inner_w(vw)
+    lines = min(LEAD_FACT_MAX_LINES, _wrap(headline, w, 26, True))
+    text = sum(LEAD_TEXT_LINE_PX * _wrap(t, w, 17) for t in paras) + LEAD_TEXT_GAP_PX * (len(paras) - 1)
+    return (LEAD_CHROME_PX + LEAD_FACT_LINE_PX * lines + text
+            + (LEAD_STAMP_PX if card.tile.tone in STAMPS else 0))
+
+
+def _index_row_px(e, cards, compact, vw) -> float:
+    """One index row's height at a phone `vw` wide, its top rule included."""
+    stamp = 3 if (e["id"] in cards and cards[e["id"]].tile.tone in STAMPS) else 0
+    if e["status"] == "unavailable" or e["id"] not in cards:
+        return (50.8 if compact else 56) + 1
+    c = cards[e["id"]]
+    note = e["status"] == "stale"
+    if compact:
+        return max(ROW_MIN_COMPACT_PX, 6 + 19.2 + stamp + (20.4 if note else 0)) + 1
+    mins = read_minutes(c)
+    w = vw - 2 * _side(vw) - 8 - ROW_GAP_PX
+    if mins >= SHOW_MINUTES_FROM:
+        w -= ROW_GAP_PX + _tw(f"{mins} m", 16)
+    if _row_spark(e, c, False):
+        w -= ROW_GAP_PX + ROW_SPARK[0]
+    fact = _row_fact(e["title"], c.tile.fact)
+    lines = min(ROW_LINES, _wrap(fact, w, 17, True))
+    return max(ROW_MIN_ROOMY_PX, 4 + 19.2 + stamp + 20.4 * lines + (21.4 if note else 0)) + 1
+
+
+def _brief_row_px(titles, vw, compact) -> float:
+    if compact:
+        return ROW_MIN_COMPACT_PX + 1
+    w = vw - 2 * _side(vw) - 8 - ROW_GAP_PX
+    return max(ROW_MIN_ROOMY_PX, 4 + 19.2 + 20.4 * min(ROW_LINES, _wrap(titles, w, 17, True))) + 1
+
+
+def _front_px(vw, fresh_ok, lead_px, rows, briefed_titles, compact, cards) -> float:
+    """The front page's height at a phone `vw` wide: masthead, the lead block, the index
+    (the rows, then the In brief row), the bottom margin."""
+    index = sum(_index_row_px(e, cards, compact, vw) for e in rows)
+    if briefed_titles:
+        index += _brief_row_px(briefed_titles, vw, compact)
+    # each row counts its rule above; the first has none, the index has one below: they cancel
+    return (MASTHEAD_PX + (0 if fresh_ok else MASTHEAD_WARN_PX) + lead_px + index
+            + TIERS[False]["bottom"])
+
+
+class _Front(NamedTuple):
+    lead: dict | None       # the lead entry
+    inline: tuple | None    # (headline, paragraphs) when the lead carries its text, else None
+    others: list            # the index rows' entries
+    briefed: list
+    compact: bool
+
+
+def _front_plan(chans, cards, fresh_ok=True) -> _Front:
+    """What the front page shows. The lead is the first `lead: true` entry with a tile detail,
+    or one that may carry its text. A lead that opted in with `inline` and whose card is one
+    screen of plain paragraphs has them drawn in its block in place of the detail line when the
+    whole front page fits both phone sizes, with the normal index and then with the compact one
+    (R88); a lead that does not fit is as any other, and one with no detail then is no lead."""
+    briefed = [e for e in chans if _fyi(e, cards)]
+    listed = [e for e in chans if not _fyi(e, cards)]
+    for e in listed:
+        if e.get("lead") is not True or e["id"] not in cards:
+            continue
+        others = [x for x in listed if x is not e]
+        compact = len(others) + bool(briefed) > COMPACT_INDEX_ABOVE
+        paras = _inline_text(e, cards[e["id"]])
+        if paras:
+            card = cards[e["id"]]
+            headline = _lead_inline_headline(e, card, paras)
+            titles = ", ".join(x["title"] for x in briefed)
+            for form in ([compact] if compact else [False, True]):
+                if all(_front_px(vw, fresh_ok, _lead_inline_px(vw, e, card, headline, paras),
+                                 others, titles, form, cards) <= vh - FRONT_SLACK_PX
+                       for vw, vh in FIT_VIEWPORTS):
+                    return _Front(e, (headline, paras), others, briefed, form)
+        if _dek(cards[e["id"]]):
+            return _Front(e, None, others, briefed, compact)
+    return _Front(None, None, listed, briefed, len(listed) + bool(briefed) > COMPACT_INDEX_ABOVE)
+
+
+def _front(chans, cards, fresh_ok=True, plan=None) -> str:
     """The front page: the lead block (when there is one), then an index
     of every other channel, in edition order. Above COMPACT_INDEX_ABOVE rows
     the index gets `index--compact` (one line per row, set here, no script).
     Fyi channels are not listed; one last row, "In brief", links to them, and
     counts toward the compact threshold. The lead is chosen among listed entries."""
-    briefed = [e for e in chans if _fyi(e, cards)]
-    listed = [e for e in chans if not _fyi(e, cards)]
-    lead = _lead(listed, cards)
-    out = _lead_block(lead, cards) if lead else ""
-    others = [e for e in listed if e is not lead]
-    compact = len(others) + bool(briefed) > COMPACT_INDEX_ABOVE
-    rows = [_index_row(e, cards, compact) for e in others]
-    if briefed:
-        rows.append(_brief_row(briefed))
-    cls = "index" + (" index--compact" if compact else "")
+    plan = plan or _front_plan(chans, cards, fresh_ok)
+    out = _lead_block(plan.lead, cards, plan.inline) if plan.lead else ""
+    rows = [_index_row(e, cards, plan.compact) for e in plan.others]
+    if plan.briefed:
+        rows.append(_brief_row(plan.briefed))
+    cls = "index" + (" index--compact" if plan.compact else "")
     return out + (f'<div class="{cls}">{"".join(rows)}</div>' if rows else "")
 
 
-def _brief_item(e, cards) -> str:
-    """One fyi channel on the In brief page, one link to its first screen:
+def _brief_item(e, cards, link=True) -> str:
+    """One fyi channel on the In brief page, one link to its first screen (a plain block when
+    the channel has no page, R89):
     accent bar, the channel title, the tile fact on one line, the tile detail (two
     lines at most) when there is one. The fact loses a leading channel name as on a row."""
     c = cards[e["id"]]
@@ -2935,17 +3068,20 @@ def _brief_item(e, cards) -> str:
     detail = (c.tile.detail or "").strip()
     if detail:
         body += f'<span class="brief-detail">{_e(detail)}</span>'
-    return (f'<a class="brief-item tile-{_e(_accent(e))}" href="{_e(_screen_file(e["id"], 1))}">'
+    tag, attrs = ("a", f' href="{_e(_screen_file(e["id"], 1))}"') if link else ("div", "")
+    return (f'<{tag} class="brief-item tile-{_e(_accent(e))}"{attrs}>'
             f'<span class="brief-bar" aria-hidden="true"></span>'
-            f'<span class="brief-body">{body}</span></a>')
+            f'<span class="brief-body">{body}</span></{tag}>')
 
 
 def _brief(briefed, cards, graphics=None) -> str:
     """The In brief page's items; a channel in `graphics` (id -> "full" | "compact") has its
-    days block drawn under its item."""
+    days block drawn under its item, and one whose card holds nothing else has no page to
+    link to (`_brief_pageless`)."""
     out = []
+    own = _brief_pageless(briefed, cards, graphics)
     for e in briefed:
-        out.append(_brief_item(e, cards))
+        out.append(_brief_item(e, cards, link=e["id"] not in own))
         form = (graphics or {}).get(e["id"])
         if form:
             out.append(f'<div class="brief-graphic tile-{_e(_accent(e))}">'
@@ -3152,11 +3288,11 @@ def _quotes_px(b, vw, w) -> float:
         if compact and not narrow:
             head = 26.4          # name and value share a line
         elif compact:
-            head = 20.4 + 25.2
+            head = 22.1 + 25.2
         else:
             head = 19.2 + 30.8
-        gap = 12 if narrow and compact else 10 if compact else 14
-        room = w - 28 - (98 if compact and not narrow and i.spark else 0)   # the spark spans both rows
+        gap = 12 if narrow and compact else 6 if compact else 14
+        room = w - 28 - (80 if compact and not narrow and i.spark else 0)   # the spark spans both rows
         chg = ((0 if compact else 1) + 19.2 * _chip_lines(i.changes, room, gap)
                if i.changes else 0)
         total += pad + head + chg
@@ -3703,7 +3839,7 @@ BRIEF_SLACK_PX = 1    # the rows are exact to 0.2px
 def _brief_item_px(detail, vw, first) -> float:
     """One In brief item: the name and the fact are one line each, the detail at most two
     (one on a narrow phone, so a row is as tall at 360 as at 412)."""
-    h = 9 + 17.6 + 19.55
+    h = 9 + 17.6 + 22.1
     detail = (detail or "").strip()
     if detail:
         h += 18.4 * (1 if vw <= NARROW_PX else min(2, _wrap(detail, vw - 2 * _side(vw) - 18, 16)))
@@ -3717,6 +3853,20 @@ def _days_of(card):
         return None
     found = [b for b in card.screens[0].blocks if isinstance(b, cardmod.Days)]
     return found[0] if len(found) == 1 else None
+
+
+def _days_only(e, card) -> bool:
+    """The card is one screen of nothing but its days block, so a page of its own would only
+    repeat that graphic."""
+    return (_days_of(card) is not None and len(card.screens[0].blocks) == 1
+            and not card.screens[0].react and not _not_ok(e))
+
+
+def _brief_pageless(items, cards, graphics) -> set:
+    """The ids of one In brief page's items whose graphic is drawn there in full or compact
+    form and whose card holds nothing else: they get no page of their own (R89)."""
+    return {e["id"] for e in items
+            if (graphics or {}).get(e["id"]) in ("full", "compact") and _days_only(e, cards[e["id"]])}
 
 
 def _brief_graphics(items, cards) -> dict:
@@ -3933,7 +4083,7 @@ def _close_asks(live, paged, date, answers_base, token_for) -> list:
     for e in live:
         if _not_ok(e):
             continue
-        for n, page in enumerate(paged[e["id"]], 1):
+        for n, page in enumerate(paged.get(e["id"], ()), 1):   # a channel with no page has no ask
             for b in page.blocks:
                 if not isinstance(b, cardmod.Ask):
                     continue
@@ -4211,7 +4361,8 @@ def _close_unopened(listed, date, token_for) -> str:
     """The candidates for the "Not opened" row: each listed channel with a card, healthy, that
     has a not-worth-it toggle still unmarked. Hidden always; the script learns from the
     service which of them the reader never opened and fills the row in. A channel the reader
-    briefed on (fyi) or that sat out is not here. Empty when there is nothing to offer."""
+    briefed on (fyi), that sat out or that has no page (an inline lead, R88) is not here: it
+    cannot have a view of its own. Empty when there is nothing to offer."""
     items = []
     for e in listed:
         if _not_ok(e):
@@ -4330,7 +4481,8 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     fresh, fresh_ok = freshness(manifest)
     fresh_html = (f'<p class="freshness{"" if fresh_ok else " freshness-warn"}">'
                   f"{_e(fresh)}</p>")
-    front = _front(chans, cards)
+    plan = _front_plan(chans, cards, fresh_ok)
+    front = _front(chans, cards, fresh_ok, plan)
     tiles_class = f"tiles-n-{len(chans)}"
     if ret and not any(e["id"] in cards for e in chans):
         ret = None   # Nothing to go on to, so no panel to choose with
@@ -4339,10 +4491,19 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
     listed = [e for e in live if not _fyi(e, cards)]
     brief_pages = _brief_pages(briefed, cards)      # In brief is paged like a card
     brief_of = {e["id"]: _brief_file(k) for k, pg in enumerate(brief_pages, 1) for e in pg}
+    brief_gfx = [_brief_graphics(pg, cards) for pg in brief_pages]
+    # A channel whose whole card the front page or the In brief page already draws has no page
+    # of its own (R88, R89): nothing links to it and no chain passes through it.
+    pageless = ({plan.lead["id"]} if plan.inline else set())
+    for pg, gfx in zip(brief_pages, brief_gfx):
+        pageless |= _brief_pageless(pg, cards, gfx)
+    chain = [e for e in listed if e["id"] not in pageless]   # the listed channels that have pages
     if ret:
         # a row's `goto` is a channel id: its first page today (a briefed channel's is the In brief
         # page, the return channel's its catch-up page); a channel not in today's edition has none
         targets = {e["id"]: brief_of.get(e["id"]) or _screen_file(e["id"], 1) for e in live}
+        if plan.inline:     # the lead's text is on the front page itself
+            targets[plan.lead["id"]] = HOME_TODAY
         targets[ret["id"]] = _screen_file(ret["id"], 1)
         rcard = dataclasses.replace(cards[ret["id"]], screens=tuple(
             _link_goto(s, targets) for s in cards[ret["id"]].screens))
@@ -4361,28 +4522,28 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
         tiles=front,
         tiles_class=tiles_class, css=css_href)
 
-    # The page chain is the listed channels, then the In brief page (when any
-    # channel is fyi), then the end. A fyi channel's screens hang off the In brief page.
+    # The page chain is the listed channels that have pages (not an inline lead, R88), then the
+    # In brief page (when any channel is fyi), then the end. A fyi channel's screens hang off the In brief page.
     # Each card screen becomes one or more pages that fit; counts and links follow.
     paged = {e["id"]: cap_pages([pg for s in cards[e["id"]].screens
                                  for pg in paginate(e["title"], s, answers=bool(answers_base),
                                                     stale=e["status"] == "stale")])
-             for e in live}
+             for e in live if e["id"] not in pageless}
     if ret:   # The catch-up page is the card's second screen; the first is the panel
         paged[ret["id"]] = cap_pages([pg for s in rcard.screens[1:]
                                       for pg in paginate(ret["title"], s,
                                                          answers=bool(answers_base))])
-    for e in live + ([ret] if ret else []):
+    for e in [x for x in live if x["id"] not in pageless] + ([ret] if ret else []):
         card = cards[e["id"]]
         total = len(paged[e["id"]])
         is_ret = e is ret
         is_fyi = not is_ret and _fyi(e, cards)
         nxt_chan = None
         if is_ret:   # The catch-up page goes on to today's first page
-            nxt_chan = listed[0] if listed else None
+            nxt_chan = chain[0] if chain else None
         elif not is_fyi:
-            li = listed.index(e)
-            nxt_chan = listed[li + 1] if li + 1 < len(listed) else None
+            li = chain.index(e)
+            nxt_chan = chain[li + 1] if li + 1 < len(chain) else None
         notice = ""
         if e["status"] == "stale":
             notice = (f'<p class="notice">Not updated since '
@@ -4449,7 +4610,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
 
     if briefed:   # After the last listed channel, before the end
         for k, pg in enumerate(brief_pages, 1):
-            back = (_screen_file(listed[-1]["id"], len(paged[listed[-1]["id"]])) if listed
+            back = (_screen_file(chain[-1]["id"], len(paged[chain[-1]["id"]])) if chain
                     else "index.html") if k == 1 else _brief_file(k - 1)
             nxt, label = ((_brief_file(k + 1), "Next") if k < len(brief_pages)
                           else ("end.html", "End"))
@@ -4465,7 +4626,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
                 heading=f'<h1 class="screen-title brief-title">{_e(BRIEF_TITLE)}</h1>',
                 doc_title=_e(_doc_title(BRIEF_TITLE, manifest["title"])),
                 accent=_e("accent-" + BRIEF_ACCENT), notice="",
-                blocks=_brief(pg, cards, _brief_graphics(pg, cards)),
+                blocks=_brief(pg, cards, brief_gfx[k - 1]),
                 nav=_nav(back, count, nxt, label), position=count, css=css_href)
 
     fbs = answersmod.feedback_asks(stored_channels) if (end_feedback and answers_base) else []
@@ -4481,7 +4642,7 @@ def render(edition_dir: Path, theme_dir: Path, *, answers_base=None,
             nav=(f'<nav class="nav nav-close"><a class="nav-back" href="{CLOSE_FILE}">Back</a>'
                  '<a class="nav-last" href="index.html">Home</a></nav>'),
             position=_e(_short_date(date)), css=css_href)
-    close = _close_page(live, listed, cards, paged, manifest, answers_base, token_for,
+    close = _close_page(live, chain, cards, paged, manifest, answers_base, token_for,
                         end_feedback and bool(fbs), views)
     home = '<a class="nav-last" href="index.html">Home</a>'
     nav = (f'<nav class="nav nav-close nav-split"><a class="nav-side" href="{NOT_USEFUL_FILE}">'

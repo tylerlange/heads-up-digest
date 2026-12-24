@@ -489,6 +489,30 @@ requirements were added as it was built and keep their numbers.
   long goal on its flag) in flat, high-contrast colours, with no animation. A card's size limit
   for a writer's output is raised by the base64 of those pictures (`MAX_CARD_BYTES`).
 
+- **R88.** A channel may say `inline: true` (needs `lead: true`; validated; carried into the
+  edition manifest like `lead`). When it is the lead, healthy, and its card is one screen of plain
+  `text` blocks only (no role, figure or mark, no ask, link, chart, reaction row, notice), the
+  front page draws the paragraphs in the lead block in place of the detail line when the front
+  page, with them, fits 412 x 714 and 360 x 740 without scrolling, estimated with the normal
+  index and then the compact one. The headline is the screen's title when it is not the channel's
+  own name or a generic word and takes two lines at most at both sizes, else the tile fact. The
+  block is the same bordered block, not a link, with no sparkline, and the channel has no page:
+  nothing links to one, the pager skips it, it is not a "No open recorded" candidate (its Not
+  useful toggle stays), a return row that names it goes to the front page, and the page name from
+  an earlier edition is the usual `data-moved` redirect. When the text does not fit, nothing
+  changes. Undo: drop `inline: true` from the channel file; or delete `_inline_text` and its
+  use in `_front_plan` (site.py), which restores the front page and the page of its own.
+- **R89.** On the In brief page, an `fyi` channel whose card is one screen holding only a `days`
+  block, and whose forecast the page draws in the full or the compact form (R86), has no page of
+  its own: its item is a block, not a link, and nothing links to one. When the page does not
+  draw it, the item links to its page as before. Undo: make `_brief_pageless` return an empty set.
+- **R90.** A compact `quotes` panel (four rows or more) takes the spare height of its page: its
+  rows grow, up to about twice their natural height, and a row's sparkline grows with it (the
+  plot is stretched; its line and last point are strokes that do not scale, so they are not
+  distorted). Text blocks and links keep their natural height and a full page is unchanged. Undo:
+  delete the "Spare height goes to the rows" block of theme.css (the sparkline keeps its
+  non-scaling strokes).
+
 ## 13. Deferred
 
 Market data, long-form news and arbitrary web pages as source types; the
