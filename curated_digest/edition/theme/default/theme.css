@@ -647,13 +647,13 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
 .q-compact .q-spark { width: 72px; height: 40px; }
 /* Spare height goes to the rows (site._quotes_fill_px; a page that is full has none to give). The
    panel takes the spare height of the page like a days block does, its rows share it, and the
-   panel stops growing at --qn rows of --qrow (about 1.6 times a row's natural height); the text
+   panel stops growing at --qn rows of --qrow (up to about twice a row's natural height); the text
    blocks and links under it keep theirs. A sparkline grows with its row: the plot is stretched
    (preserveAspectRatio="none") and its stroke and last-point mark are not (vector-effect). */
 .blocks:has(.q-compact) { display: flex; flex-direction: column; }
 .blocks:has(.q-compact) > * { flex: none; }
 .blocks:has(.q-compact) > .b-quotes {
-  --qn: 4; --qrow: 87px;
+  --qn: 4; --qrow: 104px;
   flex: 1 1 auto; display: flex; flex-direction: column;
   min-height: min-content; max-height: calc(var(--qn) * var(--qrow) + 4px);
 }

@@ -507,7 +507,7 @@ requirements were added as it was built and keep their numbers.
   its own: its item is a block, not a link, and nothing links to one. When the page does not
   draw it, the item links to its page as before. Undo: make `_brief_pageless` return an empty set.
 - **R90.** A compact `quotes` panel (four rows or more) takes the spare height of its page: its
-  rows grow, up to about 1.6 times their natural height, and a row's sparkline grows with it (the
+  rows grow, up to about twice their natural height, and a row's sparkline grows with it (the
   plot is stretched; its line and last point are strokes that do not scale, so they are not
   distorted). Text blocks and links keep their natural height and a full page is unchanged. Undo:
   delete the "Spare height goes to the rows" block of theme.css (the sparkline keeps its

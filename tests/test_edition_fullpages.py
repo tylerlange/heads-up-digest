@@ -509,7 +509,7 @@ class TestQuotesFillThePage(unittest.TestCase):
         self.addCleanup(c.close)
         return c
 
-    def test_rows_grow_into_spare_height_up_to_about_one_point_six_times(self):
+    def test_rows_grow_into_spare_height_up_to_about_twice(self):
         for n in (4, 5, 8):
             for chips in (True, False):
                 srv, files = self.site(mk_quotes_page(n, chips=chips))
@@ -522,7 +522,7 @@ class TestQuotesFillThePage(unittest.TestCase):
                         self.assertLessEqual(now["h"], size[1], "page scrolls")
                         for a, b in zip(now["rows"], nat["rows"]):
                             self.assertGreaterEqual(a, b - 0.5)
-                            self.assertLessEqual(a, 1.65 * b)
+                            self.assertLessEqual(a, 2 * b)
                         self.assertGreater(sum(now["rows"]), 1.15 * sum(nat["rows"]), "rows did not grow")
                         self.assertGreater(max(now["spark"]), max(nat["spark"]) + 4, "sparkline did not grow")
 
@@ -534,7 +534,7 @@ class TestQuotesFillThePage(unittest.TestCase):
             with self.subTest(size=size):
                 ratio = max(a / b for a, b in zip(now["rows"], nat["rows"]))
                 self.assertGreater(ratio, 1.45)
-                self.assertLessEqual(ratio, 1.65)
+                self.assertLessEqual(ratio, 2)
                 self.assertGreater(now["gap"], 20, "no spare height was left over")
 
     def test_text_and_links_keep_their_height_and_nothing_moves_the_page_taller(self):

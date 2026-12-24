@@ -52,7 +52,7 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   `vector-effect: non-scaling-stroke` strokes (`spark-pip-halo`, `spark-pip`), so a row may grow
   without distorting them. A compact panel (`q-compact`, four rows or more) takes the spare height
   of its page: the page is a flex column, the panel grows and its rows share the height up to
-  `--qn` rows of `--qrow` (about 1.6 times a row's natural height; `q-bare` when no row has
+  `--qn` rows of `--qrow` (up to about twice a row's natural height; `q-bare` when no row has
   change chips, whose rows are shorter), the text and links under it keep their height,
   and a full page has none to give; `site.py` knows nothing of it),
   `b-bars` with `chart-title`, `chart-unit`, `bar-list` (a 3-column grid: label, svg,

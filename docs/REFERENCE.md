@@ -150,7 +150,7 @@ Besides `heading`, `text`, `list`, `figures`, `table`, `quote`, `link` and `ask`
 {"tile": {"fact": "Up 3% this week", "trend": [14, 15.2, 18.2, 17, 19], "fyi": true}}
 ```
 
-A `quotes` panel of four rows or more (the compact form) takes the spare height of its page: its rows grow to about 1.6 times their height and the sparklines grow with them; text and links under it keep theirs, and a full page is unchanged.
+A `quotes` panel of four rows or more (the compact form) takes the spare height of its page: its rows grow to up to about twice their height and the sparklines grow with them; text and links under it keep theirs, and a full page is unchanged.
 
 Limits: `quotes` 1 to 8 items, up to 2 `changes` each, `spark` 2 to 60 numbers; `bars` 1 to 8 items, `text` at most 16 characters, `tone` one of good/warn/bad/info/neutral; `spark` 2 to 60 `values`. `dir` is `up`, `down` or `flat` and is never inferred from text.
 
