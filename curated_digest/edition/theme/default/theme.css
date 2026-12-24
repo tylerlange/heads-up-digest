@@ -653,12 +653,13 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
 .blocks:has(.q-compact) { display: flex; flex-direction: column; }
 .blocks:has(.q-compact) > * { flex: none; }
 .blocks:has(.q-compact) > .b-quotes {
-  --qn: 4; --qrow: 104px;
+  --qrow: 104px;
   flex: 1 1 auto; display: flex; flex-direction: column;
   min-height: min-content; max-height: calc(var(--qn) * var(--qrow) + 4px);
 }
 .blocks:has(.q-compact) > .b-quotes.q-bare { --qrow: 76px; }   /* no change chips: a row is about 47px
    (54px with them) */
+.q-compact { --qn: 4; }
 .q-compact:has(> :nth-child(5)) { --qn: 5; }
 .q-compact:has(> :nth-child(6)) { --qn: 6; }
 .q-compact:has(> :nth-child(7)) { --qn: 7; }

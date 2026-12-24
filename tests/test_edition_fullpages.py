@@ -537,6 +537,14 @@ class TestQuotesFillThePage(unittest.TestCase):
                 self.assertLessEqual(ratio, 2)
                 self.assertGreater(now["gap"], 20, "no spare height was left over")
 
+    def test_five_rows_are_allowed_as_much_each_as_four(self):
+        """The cap counts the rows there are: a panel of five once stopped at the height of four."""
+        for size in SIZES:
+            c = self.chrome(size)
+            with self.subTest(size=size):
+                four, five = (self.measure(c, self.site(mk_quotes_page(n))[0]) for n in (4, 5))
+                self.assertGreater(sum(five["rows"]), sum(four["rows"]) + 20)
+
     def test_text_and_links_keep_their_height_and_nothing_moves_the_page_taller(self):
         card = mk_quotes_page(5, before=0, after=200)
         card["screens"][0]["blocks"].append(fit.link("Example Daily Review", 1))
