@@ -1023,7 +1023,8 @@ class TestRicherCharts(unittest.TestCase):
         self.assertEqual(h.count('<polygon class="spark-area"'), 1)
         self.assertLess(h.index("spark-area"), h.index("spark-line"))
         self.assertNotIn("spark-ref", h)        # dropped at the design gate: hairline noise
-        self.assertLess(h.index("spark-line"), h.index("spark-dot"))              # the end dot stays, on top
+        self.assertLess(h.index("spark-line"), h.index("spark-pip-halo"))        # the end dot stays, on top
+        self.assertLess(h.index("spark-pip-halo"), h.index('class="spark-pip"'))     # (a stroke, not an ellipse)
         area = re.search(r'<polygon class="spark-area" points="([^"]+)"', h).group(1).split()
         self.assertEqual(len(area), 4 + 2)
         self.assertIn('role="img"', h)                                              # still labelled

@@ -47,7 +47,14 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   `b-quote-source`, `b-link` (holding a `btn`, or `src` when rendered alone), `b-sources` (one strip per screen holding `src-label` and `src-chip` links or spans, with `src-n` numbers when there are two or more; `src-mark` is the small bold `[n]` after a paragraph), `b-ask` (see Asks below).
   Figures also have `fig-delta` (holding a `chip`).
 - Data graphics: `b-quotes` (a `ul`; each `li.q` holds `q-name`, `q-value`,
-  `q-changes`, and an svg `spark q-spark`; `q-nospark` when the row has no series),
+  `q-changes`, and an svg `spark q-spark`; `q-nospark` when the row has no series; the svg is
+  stretched to its box (`preserveAspectRatio="none"`) with its line and last point as
+  `vector-effect: non-scaling-stroke` strokes (`spark-pip-halo`, `spark-pip`), so a row may grow
+  without distorting them. A compact panel (`q-compact`, four rows or more) takes the spare height
+  of its page: the page is a flex column, the panel grows and its rows share the height up to
+  `--qn` rows of `--qrow` (about 1.6 times a row's natural height; `q-bare` when no row has
+  change chips, whose rows are shorter), the text and links under it keep their height,
+  and a full page has none to give; `site.py` knows nothing of it),
   `b-bars` with `chart-title`, `chart-unit`, `bar-list` (a 3-column grid: label, svg,
   value; each `li.bar` is `display: contents`), `li.bar` (`bar-label`, svg `bar-svg`
   with `bar-rect` plus `tone-*` and `bar-neg`, `bar-gap` stripes, `bar-zero` (always
@@ -118,7 +125,9 @@ animation) turns a tap on an answer into a `fetch` and marks the ask in place; s
   `days-sky`, `days-lo`, `div.days-p`, `days-hi` and `days-c` chance. In `days-p` the bar is the
   outline `days-o` over a white part `days-w` and an accent part `days-a`, `days-pin` stands for a
   null low and `days-fz` is the mark line; `div.days-key` holds its text `days-kt`. On In brief the
-  graphic sits in `div.brief-graphic` under its `brief-item`.
+  graphic sits in `div.brief-graphic` under its `brief-item`. When the page draws the graphic and the
+  card is that block and nothing else, the item is a `<div class="brief-item">`, not a link: the
+  channel has no page of its own.
 - Panels: `div.b-panels` (`pn-n1` or `pn-n2`, `role="group"`) of `figure.pn` (`pn-sky` or `pn-sand`
   for the ground; `pn-grow` when its text is taller than 304px) holding `div.pn-art` (`span.pn-floor`,
   the white floor under a black rule, and `img.pn-img`, a `data:` URI with the card's `alt`) and
@@ -292,7 +301,13 @@ rows fit without scrolling. `tiles-n-<count>` is only a hook. At 360, 412
 and 480px nothing is wider than the screen; names, minutes and the tag are single
 lines. A row fact that begins with the channel's own name drops it ("Desk not prepared"
 under DESK reads "Not prepared"). A lead needs a tile detail; without one the channel is
-a row. A lead dek that only says "N min read" is not shown.
+a row. A lead dek that only says "N min read" is not shown. A lead with `inline: true` in its
+channel file whose card is one screen of plain paragraphs is `<div class="lead tile-<accent>
+lead--inline">` when the whole front page fits both phone sizes with them (the estimate
+`site._front_px`, with the normal index and then the compact one): `lead-tag`, `lead-fact` (the
+screen title when it takes two lines at most, else the tile fact), then one `p.lead-text` per
+paragraph (17px at 1.3) in place of `lead-detail`; no link and no sparkline. The channel then has no
+page (`<channel>-1.html` is not written).
 
 ## Close page
 

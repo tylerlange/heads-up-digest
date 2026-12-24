@@ -160,6 +160,10 @@ h1 { font-size: var(--size-title); line-height: var(--leading-title); margin: 0;
 .row-spark .spark-dot, .lead-spark .spark-dot { fill: var(--ink); stroke: var(--paper); }
 .lead-detail { font-size: 17px; line-height: 1.3; }
 .lead-note { margin-top: 2px; font-size: 17px; font-weight: 700; }
+/* An inline lead (site._front_plan, R88): the channel's whole text in the block, in place of the
+   detail line. A div, not a link: the same border, no sparkline. Paragraphs are 17px at 1.3. */
+.lead .lead-text { margin: 0; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.lead .lead-text + .lead-text { margin-top: 6px; }
 .index { display: block; border-bottom: var(--rule); }
 .row {
   display: grid;
@@ -638,6 +642,30 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
 .q-compact .q-changes { margin-top: 0; }
 .q-compact .q-changes { column-gap: 10px; }
 .q-compact .q-spark { width: 90px; height: 40px; }
+/* Spare height goes to the rows (site._quotes_fill_px; a page that is full has none to give). The
+   panel takes the spare height of the page like a days block does, its rows share it, and the
+   panel stops growing at --qn rows of --qrow (about 1.6 times a row's natural height); the text
+   blocks and links under it keep theirs. A sparkline grows with its row: the plot is stretched
+   (preserveAspectRatio="none") and its stroke and last-point mark are not (vector-effect). */
+.blocks:has(.q-compact) { display: flex; flex-direction: column; }
+.blocks:has(.q-compact) > * { flex: none; }
+.blocks:has(.q-compact) > .b-quotes {
+  --qn: 4; --qrow: 116px;
+  flex: 1 1 auto; display: flex; flex-direction: column;
+  min-height: min-content; max-height: calc(var(--qn) * var(--qrow) + 4px);
+}
+.blocks:has(.q-compact) > .b-quotes.q-bare { --qrow: 77px; }   /* no change chips: a row is about 48px
+   (73px with them) */
+.q-compact:has(> :nth-child(5)) { --qn: 5; }
+.q-compact:has(> :nth-child(6)) { --qn: 6; }
+.q-compact:has(> :nth-child(7)) { --qn: 7; }
+.q-compact:has(> :nth-child(8)) { --qn: 8; }
+.q-compact .q { flex: 1 0 auto; }
+.blocks .q-compact .q-spark { align-self: stretch; height: auto; min-height: 40px; }
+.q-spark .spark-line { vector-effect: non-scaling-stroke; stroke-width: 2.4px; }
+.q-spark .spark-pip-halo, .q-spark .spark-pip { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.q-spark .spark-pip-halo { stroke: var(--paper); stroke-width: 11px; }
+.q-spark .spark-pip { stroke: var(--ct, var(--ink)); stroke-width: 7.5px; }
 /* A screen that carries a compact panel gives the prose and the pager less air
    so a paragraph of two or three sentences fits beside five rows. */
 .blocks:has(.q-compact) > .b-text { line-height: 1.3; margin-bottom: 4px; }
@@ -733,6 +761,9 @@ button.ask-answer.ask-answer-chosen.tone-warn::before, button.ask-answer.ask-ans
   .q-compact .q-value { justify-self: start; align-self: start; }
   .q-compact .q-changes { column-gap: 12px; }
   .b-quotes .q-spark, .q-compact .q-spark { width: 88px; height: 44px; }
+  .blocks .q-compact .q-spark { min-height: 44px; }
+  .blocks:has(.q-compact) > .b-quotes { --qrow: 120px; }
+  .blocks:has(.q-compact) > .b-quotes.q-bare { --qrow: 89px; }
 }
 
 /* Pages that fit. A card page is measured to fit a 412 x 714 and a 360 x 740 phone

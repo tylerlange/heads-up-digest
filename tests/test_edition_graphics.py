@@ -662,15 +662,22 @@ class TestBrief(unittest.TestCase):
             self.assertIsNone(site._days_of(cards["wx"]))
         self.assertIsNotNone(site._days_of(self.cards([("wx", "ok", wx())])["wx"]))
 
-    def test_the_page_draws_the_graphic_under_its_item_and_links_the_item(self):
+    def test_the_page_draws_the_graphic_under_its_item_and_does_not_link_it(self):
+        """A card that is only that graphic has no page of its own when the page draws it (R89)."""
         entries = brief_entries(2)
         with tempfile.TemporaryDirectory() as t:
             out, files = fit.render(entries, t, answers=False)
         page = files["brief.html"]
         self.assertLess(page.index("brief-item"), page.index("brief-graphic"))
         self.assertLess(page.index("brief-graphic"), page.index('href="f1-1.html"'))
-        self.assertIn('href="wx-1.html"', page)
-        self.assertNotIn("brief-graphic", fit.render(brief_entries(8), tempfile.mkdtemp(), answers=False)[1]["brief.html"])
+        self.assertNotIn('href="wx-1.html"', page)
+        self.assertIn('<div class="brief-item tile-blue">', page)
+        self.assertNotIn("wx-1.html", files)
+        # drawn nowhere (eight items do not fit it): the plain item that links to its page
+        files = fit.render(brief_entries(8), tempfile.mkdtemp(), answers=False)[1]
+        self.assertNotIn("brief-graphic", files["brief.html"])
+        self.assertIn('href="wx-1.html"', files["brief.html"])
+        self.assertIn("wx-1.html", files)
 
 
 CROWD = dots("Warm-up ladder", "kg", pts(("2026-10-01", 50), ("2026-10-20", 60)), sets=[

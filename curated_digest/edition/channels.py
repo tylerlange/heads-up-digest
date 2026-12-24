@@ -4,7 +4,7 @@
                                            optional theme, site_dir, limits,
                                            and the answers keys
   <config home>/edition/channels/<id>.yaml id, title, writer, optional
-                                           max_screens (1..6), accent, lead, return
+                                           max_screens (1..6), accent, lead, inline, return
 
 R9 in spirit: a broken channel file is reported against that file and the
 other channels still load. Unknown keys are errors, not ignored, so a typo
@@ -151,6 +151,10 @@ class Channel:
     # after missed days, its second the catch-up page. At most one per edition;
     # it is in no list, count or page chain of the day's own edition.
     returns: bool = False
+    # A `lead` whose card is one screen of plain paragraphs may be drawn in the front
+    # page's lead block in place of its detail line, with no page of its own, when
+    # the text fits there (R88). Needs `lead`; opt-in.
+    inline: bool = False
 
 
 @dataclass(frozen=True)
@@ -312,7 +316,7 @@ def load_channel(path, position=0) -> Channel:
     path = Path(path)
     d = _yaml(path)
     _keys(d, path, {"id", "title", "writer"},
-          {"max_screens", "accent", "lead", "placeholder", "end_feedback", "return"})
+          {"max_screens", "accent", "lead", "inline", "placeholder", "end_feedback", "return"})
     cid = d["id"]
     if not isinstance(cid, str) or not ID_RE.fullmatch(cid):
         raise EditionConfigError(path, f"id must match {ID_RE.pattern}")
@@ -348,6 +352,11 @@ def load_channel(path, position=0) -> Channel:
     lead = d.get("lead", False)
     if not isinstance(lead, bool):
         raise EditionConfigError(path, "lead must be true or false")
+    inline = d.get("inline", False)
+    if not isinstance(inline, bool):
+        raise EditionConfigError(path, "inline must be true or false")
+    if inline and not lead:
+        raise EditionConfigError(path, "inline needs lead: true")
     placeholder = d.get("placeholder", False)
     if not isinstance(placeholder, bool):
         raise EditionConfigError(path, "placeholder must be true or false")
@@ -364,7 +373,7 @@ def load_channel(path, position=0) -> Channel:
             raise EditionConfigError(path, "a return channel has no end feedback")
         end_fb = False
     return Channel(cid, _text(d, "title", path), dict(w), n, accent, lead, placeholder,
-                   end_fb, returns)
+                   end_fb, returns, inline)
 
 
 def load(edition_dir=None):
